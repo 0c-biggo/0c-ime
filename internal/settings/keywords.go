@@ -54,6 +54,8 @@ func keywords(key string) []string {
 		return []string{"全半形", "英文標點", "括號"}
 	case "cjk-latin-space":
 		return []string{"空白", "間距", "排版", "盤古"}
+	case "cjk-left-space":
+		return []string{"空白", "間距", "盤古", "前文"}
 	case "zhuyin-error-hint":
 		return []string{"嗶聲", "音效", "錯誤", "聲音"}
 	case "shift-tap-ms":

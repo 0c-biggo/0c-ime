@@ -116,6 +116,10 @@ type Settings struct {
 	// 「中英文之間」；舊版把它關掉時，這一欄的殘值不會讓新版變成兩種都補（讀取時兩者取 AND）。沒有「只補數字」這個選項。
 	// 預設 false（缺欄位時也是）。
 	CJKDigitSpace bool `json:"cjk_digit_space"`
+	// CJKLeftSpace：「游標前的英數後也加空格」：游標前已經在文件裡的英文、數字或半形符號（輸入法送出的，或英文模式打的）
+	// 接著打中文時，中文前面也補一個半形空格（先送出 archlinux 再打「很好」得到「archlinux 很好」）。補哪些跟著「自動加空格」：
+	// 中英文之間只看英文字母，中英文與數字之間也看數字與符號；自動加空格關閉時沒有作用。預設 false（缺欄位時也是）。
+	CJKLeftSpace bool `json:"cjk_left_space"`
 	// ZhuyinErrorHint：打錯注音時提示（#300）。按了聲調但讀音沒有字（模糊音的近音也沒有）時不收這個聲調，注音停住等修改，
 	// Windows、macOS 發出提示音，Linux 在組字區標示；緊接著再按一次同一個聲調照舊原樣留下。只有一個注音符號時不擋。預設 true（缺欄位時也是）。
 	// 中英混打與不打聲調時不作用。不屬於輸入習慣風格，任何風格都能單獨開關。
@@ -405,7 +409,7 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 	for _, field := range []struct {
 		key string
 		dst *bool
-	}{{"punctuation", &s.Punctuation}, {"document_context", &s.DocumentContext}, {"mixed_input", &s.MixedInput}, {"english_autocomplete", &s.EnglishAutocomplete}, {"left_shift", &s.LeftShift}, {"esc_clear", &s.EscClear}, {"space_selects", &s.SpaceSelects}, {"advance_after_select", &s.AdvanceAfterSelect}, {"emoji_equals_first", &s.EmojiEqualsFirst}, {"output_simplified", &s.OutputSimplified}, {"simplified_hotkey", &s.SimplifiedHotkey}, {"ctrl_punctuation", &s.CtrlPunctuation}, {"shift_symbol_halfwidth", &s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", &s.AllSymbolsHalfwidth}, {"cjk_latin_space", &s.CJKLatinSpace}, {"cjk_digit_space", &s.CJKDigitSpace}, {"zhuyin_error_hint", &s.ZhuyinErrorHint}, {"personal_learning", &s.PersonalLearning}, {"caps_lock_english", &s.CapsLockEnglish}, {"toneless", &s.Toneless}} {
+	}{{"punctuation", &s.Punctuation}, {"document_context", &s.DocumentContext}, {"mixed_input", &s.MixedInput}, {"english_autocomplete", &s.EnglishAutocomplete}, {"left_shift", &s.LeftShift}, {"esc_clear", &s.EscClear}, {"space_selects", &s.SpaceSelects}, {"advance_after_select", &s.AdvanceAfterSelect}, {"emoji_equals_first", &s.EmojiEqualsFirst}, {"output_simplified", &s.OutputSimplified}, {"simplified_hotkey", &s.SimplifiedHotkey}, {"ctrl_punctuation", &s.CtrlPunctuation}, {"shift_symbol_halfwidth", &s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", &s.AllSymbolsHalfwidth}, {"cjk_latin_space", &s.CJKLatinSpace}, {"cjk_digit_space", &s.CJKDigitSpace}, {"cjk_left_space", &s.CJKLeftSpace}, {"zhuyin_error_hint", &s.ZhuyinErrorHint}, {"personal_learning", &s.PersonalLearning}, {"caps_lock_english", &s.CapsLockEnglish}, {"toneless", &s.Toneless}} {
 		if raw, ok := take(field.key); ok {
 			var v bool
 			if json.Unmarshal(raw, &v) == nil {
@@ -519,7 +523,7 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 	for _, field := range []struct {
 		key   string
 		value any
-	}{{"selection", s.Selection}, {"punctuation", s.Punctuation}, {"document_context", s.DocumentContext}, {"mixed_input", s.MixedInput}, {"english_autocomplete", s.EnglishAutocomplete}, {"left_shift", s.LeftShift}, {"esc_clear", s.EscClear}, {"space_selects", s.SpaceSelects}, {"candidate_cursor", s.CandidateCursor}, {"advance_after_select", s.AdvanceAfterSelect}, {"candidate_layout", s.CandidateLayout}, {"emoji_shortcut", s.EmojiShortcut}, {"emoji_equals_first", s.EmojiEqualsFirst}, {"keyboard_layout", s.KeyboardLayout}, {"selection_keys", s.SelectionKeys}, {"toggle_key", s.ToggleKey}, {"shift_tap_ms", s.ShiftTapMillis()}, {"mode_memory", s.ModeMemory}, {"start_mode", s.StartMode}, {"output_simplified", s.OutputSimplified}, {"simplified_hotkey", s.SimplifiedHotkey}, {"ctrl_punctuation", s.CtrlPunctuation}, {"shift_symbol_halfwidth", s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", s.AllSymbolsHalfwidth}, {"cjk_latin_space", s.CJKLatinSpace}, {"cjk_digit_space", s.CJKDigitSpace}, {"zhuyin_error_hint", s.ZhuyinErrorHint}, {"personal_learning", s.PersonalLearning}, {"caps_lock_english", s.CapsLockEnglish}, {"toneless", s.Toneless}} {
+	}{{"selection", s.Selection}, {"punctuation", s.Punctuation}, {"document_context", s.DocumentContext}, {"mixed_input", s.MixedInput}, {"english_autocomplete", s.EnglishAutocomplete}, {"left_shift", s.LeftShift}, {"esc_clear", s.EscClear}, {"space_selects", s.SpaceSelects}, {"candidate_cursor", s.CandidateCursor}, {"advance_after_select", s.AdvanceAfterSelect}, {"candidate_layout", s.CandidateLayout}, {"emoji_shortcut", s.EmojiShortcut}, {"emoji_equals_first", s.EmojiEqualsFirst}, {"keyboard_layout", s.KeyboardLayout}, {"selection_keys", s.SelectionKeys}, {"toggle_key", s.ToggleKey}, {"shift_tap_ms", s.ShiftTapMillis()}, {"mode_memory", s.ModeMemory}, {"start_mode", s.StartMode}, {"output_simplified", s.OutputSimplified}, {"simplified_hotkey", s.SimplifiedHotkey}, {"ctrl_punctuation", s.CtrlPunctuation}, {"shift_symbol_halfwidth", s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", s.AllSymbolsHalfwidth}, {"cjk_latin_space", s.CJKLatinSpace}, {"cjk_digit_space", s.CJKDigitSpace}, {"cjk_left_space", s.CJKLeftSpace}, {"zhuyin_error_hint", s.ZhuyinErrorHint}, {"personal_learning", s.PersonalLearning}, {"caps_lock_english", s.CapsLockEnglish}, {"toneless", s.Toneless}} {
 		if err := typed(field.key, field.value); err != nil {
 			return nil, err
 		}
@@ -574,7 +578,7 @@ func (s Settings) notes() []string {
 	if s.extra != "" {
 		_ = json.Unmarshal([]byte(s.extra), &kept)
 	}
-	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "candidate_layout", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "cjk_latin_space", "cjk_digit_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "toneless"} {
+	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "candidate_layout", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "cjk_latin_space", "cjk_digit_space", "cjk_left_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "toneless"} {
 		if raw, ok := kept[key]; ok {
 			out = append(out, fmt.Sprintf("%s：本版不認得 %s，暫用預設值，存檔時保留原值", strings.ReplaceAll(key, "_", "-"), raw))
 			delete(kept, key)
@@ -892,6 +896,10 @@ func (s Settings) disabledReasonOn(goos, key string) string {
 		if s.ToggleKey == ToggleNone {
 			return shiftTapUnusedReason
 		}
+	case "cjk-left-space":
+		if !s.CJKLatinSpace {
+			return cjkLeftSpaceOffReason
+		}
 	case "zhuyin-error-hint":
 		// 聲調選填（#150）與中英混打（#78）有自己處理沒有字的注音的方式，這一項不作用（#300）。
 		// 兩者本身停用（倚天、許氏、所有符號鍵打半形、輸入習慣衝突）時照常；聲調選填開著時混打也停用，原因寫聲調選填。
@@ -917,6 +925,9 @@ const zhuyinHintMixedReason = "中英混打時關閉"
 // mixedSpaceReason：中英混打開著時空白輸入空格、改按 ↓ 選字，空白鍵選字不起作用（#288）。
 const mixedSpaceReason = "中英混打時關閉，按 ↓ 選字"
 
+// cjkLeftSpaceOffReason：「游標前的英數後也加空格」補哪些跟著「自動加空格」，那一項關閉時沒有作用。
+const cjkLeftSpaceOffReason = "自動加空格關閉時沒有作用"
+
 // startModeLockedReason：不用 Shift 切換時沒有鍵能從英文切回注音，所以固定從注音開始（#184）。
 const startModeLockedReason = "不用 Shift 切換時固定從注音開始"
 
@@ -940,6 +951,8 @@ func disabledBy(reason string) string {
 		return "shift-symbol-halfwidth"
 	case mixedSpaceReason, zhuyinHintMixedReason: // #288、#300
 		return "mixed-input"
+	case cjkLeftSpaceOffReason:
+		return "cjk-latin-space"
 	}
 	return ""
 }
@@ -1006,6 +1019,9 @@ func specs() []spec {
 	// #365：擴成三選一（數字旁也補），鍵名與 on／off 的意思不變，舊的命令與設定檔照舊。
 	out = append(out, spec{"cjk-latin-space", cjkSpaceLabel, cjkSpaceDescription, "off", []string{"off", "on", "all"},
 		func(s Settings) string { return s.cjkSpace() }})
+	// 同上放在最後；設定程式排在「自動加空格」下面。
+	out = append(out, spec{"cjk-left-space", "游標前的英數後也加空格", cjkLeftSpaceDescription, "off", []string{"on", "off"},
+		func(s Settings) string { return onOff(s.CJKLeftSpace) }})
 	// #300：同上放在最後；設定程式排在「不打聲調也能選字」上面。
 	out = append(out, spec{"zhuyin-error-hint", "打錯注音時提示", zhuyinErrorHintDescription(runtime.GOOS), "on", []string{"on", "off"},
 		func(s Settings) string { return onOff(s.ZhuyinErrorHint) }})
@@ -1077,6 +1093,8 @@ const (
 const (
 	cjkSpaceLabel       = "自動加空格"
 	cjkSpaceDescription = "送出時在中文與英文、數字之間補半形空格，只看同一次送出的字。"
+	// cjkLeftSpaceDescription 是「游標前的英數後也加空格」的說明。
+	cjkLeftSpaceDescription = "游標前是英文、數字或符號時，接著打的中文前面也補一個空格。"
 )
 
 // zhuyinErrorHintDescription 是「打錯注音時提示」（#300）的說明：Windows、macOS 發提示音，Linux 的 Fcitx5、IBus
@@ -1428,6 +1446,9 @@ func (s *Settings) set(key, value string) error {
 		s.CJKDigitSpace = value == "all"
 		s.forget("cjk_latin_space")
 		s.forget("cjk_digit_space")
+	case "cjk-left-space":
+		s.CJKLeftSpace = value == "on"
+		s.forget("cjk_left_space")
 	case "zhuyin-error-hint":
 		s.ZhuyinErrorHint = value == "on"
 		s.forget("zhuyin_error_hint")

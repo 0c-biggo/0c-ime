@@ -189,6 +189,9 @@ type Session struct {
 	// CJKDigitSpace 由宿主在「自動加空格」選「中英文與數字之間」時設定（#365，預設關）：同 CJKLatinSpace，補的是漢字與
 	// 半形數字之間。這裡兩者各自獨立；設定只提供「關閉／中英文之間／中英文與數字之間」（internal/settings）。零值時不補。
 	CJKDigitSpace bool
+	// CJKLeftSpace 由宿主依「游標前的英數後也加空格」設定（預設關）：游標前已在文件裡的英文、數字、符號接著打的中文，
+	// 前面也補一個半形空格（left_space.go）；補哪些跟著 CJKLatinSpace、CJKDigitSpace。零值時不補。
+	CJKLeftSpace bool
 	// NoLearning 由宿主依「記住我選的字詞」設定（#297，預設開；關閉時為 true）：送出、手選、選表情與符號都不寫進個人資料
 	// （詞的學習、更正、英文單字、中英混打的注音文、最近用過的表情與符號、= 選單的分頁）。其他照常：神經選字、
 	// 依前文選字、英文自動補字的建議，已經學到的資料也照常參與排序；「我的詞彙」的加詞、移除與不再學照常。
@@ -220,6 +223,7 @@ type Session struct {
 	neuralLeft         string   // 外殼確認後的自身提交文字（最多 rerank.MaxContextRunes 字），只給宣告需要前文的評分器
 	pendingNeural      string
 	digitLeft          bool                   // 游標前一個字是阿拉伯數字（#337，digit_before.go）；只在記憶體
+	leftRune           rune                   // 核心確定在游標前面的那個字（left_space.go），0 是不知道；只在記憶體
 	rerankCache        map[string]rerankEntry // 分段神經決策快取；提交／取消時清空
 	rerankMemo         map[int]segMemo        // 段級輸入摘要：輸入全同的段整段跳過（含 N-best）；提交／取消時清空
 	rerankMemoHits     int                    // rerankMemo 命中次數，只給測試確認打字時真的命中
@@ -414,6 +418,11 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 	}
 	if r.DigitBefore != nil && !s.composing() {
 		s.digitLeft = *r.DigitBefore // 外殼讀到的游標前一個字（#337）；組字中游標前是組字，不看
+		if *r.DigitBefore {
+			s.leftRune = '0' // 自動加空格只看是不是數字（left_space.go）
+		} else if isASCIIDigit(s.leftRune) {
+			s.leftRune = 0
+		}
 	}
 	s.model.SyncTime()
 	if r.Type != proto.Key {
@@ -574,7 +583,11 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 		// #273：整個送出的字串一起補，含 Shift＋字母送出組字再打的字母（commit()+k）與符號表直接送出的組字，
 		// 同輸出簡體字；commit() 已用原文學過、記好前文。#365：「我的片語」選進來的內容照原樣，內部不補。
 		commit = spaceCommit(commit, s.CJKLatinSpace, s.CJKDigitSpace, s.verbatimTexts())
+		if s.CJKLeftSpace {
+			commit = s.leftSpace(commit) // 跟游標前已在文件裡的英文、數字、符號之間（left_space.go）
+		}
 	}
+	s.noteLeftRune(r, commit, !handled && (r.Type == proto.Key || r.Type == proto.Backspace), private)
 	if !s.composing() {
 		s.verbatim = nil // 送出或取消之後：下一段組字裡手打的同樣文字照一般規則補
 	}

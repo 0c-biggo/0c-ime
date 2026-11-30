@@ -9,7 +9,7 @@ import (
 // 補一個半形空格：「今天用VS Code寫Python」→「今天用 VS Code 寫 Python」、「API文件」→「API 文件」。
 // 只看相鄰的兩個字元，所以已有空白（半形、全形）、全形標點（「Python，接著」）、半形標點（「C++寫」）、
 // 數字（「Python3」「3月」）、換行與全形英數字旁都不補；英文字內部、大小寫與原有的空白不動。
-// 前一次送出的字看不到（L1，跟前面已在文件裡的字之間不補），句首、句尾也就不會多出空格。
+// 這裡只看同一次送出的字；跟游標前已在文件裡的字之間由 leftSpace（left_space.go）補，句尾不會多出空格。
 func spaceCJKLatin(text string) string { return spaceCJK(text, true, false) }
 
 // spaceCJK 是 spaceCJKLatin 的一般形：latin 時漢字與 ASCII 英文字母之間補，digits 時（設定「自動加空格」選

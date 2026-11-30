@@ -95,7 +95,8 @@ func listSettings(w io.Writer, r settings.Report, path string) {
 	symbolWidth, _ := s.Value("shift-symbol-halfwidth")
 	fmt.Fprintf(w, "shift-symbol-halfwidth=%s（標點寬度：off 全形標點；on Shift＋符號打半形，例如 Shift＋, 打 ,、Shift＋9 打 (，[ ] 照舊打「」；all 所有符號鍵打按鍵上的字，例如 Shift＋- 打 _、[ 打 [，這時 Ctrl＋標點固定開、聲調選填暫停。全形改按 Ctrl＋符號或 ↓）\n", symbolWidth)
 	cjkSpace, _ := s.Value("cjk-latin-space")
-	fmt.Fprintf(w, "cjk-latin-space=%s（自動加空格：off 不補；on 送出時在中文字和英文字母相連處補半形空格，例如「用Python寫」送出「用 Python 寫」，數字旁不補；all 數字旁也補，例如「第2版」送出「第 2 版」、「有50%%的人」送出「有 50%% 的人」。已有空格與標點旁不補，也不跟前面已送出的字補；數字要在組字裡打才補得到；「我的片語」照原樣送出）\n", cjkSpace)
+	fmt.Fprintf(w, "cjk-latin-space=%s（自動加空格：off 不補；on 送出時在中文字和英文字母相連處補半形空格，例如「用Python寫」送出「用 Python 寫」，數字旁不補；all 數字旁也補，例如「第2版」送出「第 2 版」、「有50%%的人」送出「有 50%% 的人」。已有空格與標點旁不補，不跟前面已送出的字補（要補的話開 cjk-left-space）；數字要在組字裡打才補得到；「我的片語」照原樣送出）\n", cjkSpace)
+	fmt.Fprintf(w, "cjk-left-space=%s（游標前的英數後也加空格：游標前已經在文件裡的英文、數字或符號（輸入法送出的，或英文模式打的），接著打的中文前面也補半形空格，例如先送出 archlinux 再打「很好」得到「archlinux 很好」；補哪些跟著 cjk-latin-space，off 時沒有作用；按過 Enter、方向鍵或點滑鼠之後不補）\n", onOff(s.CJKLeftSpace))
 	fmt.Fprintf(w, "zhuyin-error-hint=%s（打錯注音時提示：按了聲調但讀音沒有字時不收聲調、注音留著修改並提示；緊接著再按同一個聲調照舊留下注音；中英混打與不打聲調時不作用）\n", onOff(s.ZhuyinErrorHint))
 	fmt.Fprintf(w, "personal-learning=%s（記住我選的字詞：關閉時照常選字、神經選字與已學到的照常使用，只是不再記下新的選擇、英文單字和最近用過的符號；我的詞彙不受影響）\n", onOff(s.PersonalLearning))
 	if settings.CapsLockEnglishSetting(runtime.GOOS) {

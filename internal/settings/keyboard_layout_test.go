@@ -70,6 +70,7 @@ func TestKeyboardLayoutUnknownValueKept(t *testing.T) {
 // 倚天 41 鍵時，中英混打與 Emoji 選單（含子選項）標為停用並附原因；值保留，切回標準排列就照舊可改。
 func TestETenDisablesMixedAndEmojiItems(t *testing.T) {
 	s := Default()
+	s.CJKLatinSpace = true // 自動加空格關閉時「游標前的英數後也加空格」也停用；這裡只看排列
 	s.MixedInput = true
 	s.Set("toggle-key", ToggleRight) // macOS 預設不用 Shift，開始模式另外停用（#184）；這裡只看倚天
 	disabled := func(s Settings) map[string]string {
@@ -109,6 +110,7 @@ func TestETenDisablesMixedAndEmojiItems(t *testing.T) {
 // #183：許氏只停用中英混打（聲調在字母鍵上）與只限標準排列的不打聲調（#150）；= 不是注音鍵，Emoji 選單照舊。值保留，切回標準排列照舊。
 func TestHsuDisablesOnlyMixedInput(t *testing.T) {
 	s := Default()
+	s.CJKLatinSpace = true // 自動加空格關閉時「游標前的英數後也加空格」也停用；這裡只看排列
 	s.MixedInput = true
 	s.Set("toggle-key", ToggleRight)
 	if err := s.Set("keyboard-layout", "hsu"); err != nil {
@@ -136,6 +138,7 @@ func TestHsuDisablesOnlyMixedInput(t *testing.T) {
 // 不打聲調就完成），打錯注音時提示也照常（拼音的聲調收不成音節時用它提示）。值保留，切回標準排列照舊。
 func TestPinyinDisablesOnlyMixedInput(t *testing.T) {
 	s := Default()
+	s.CJKLatinSpace = true // 自動加空格關閉時「游標前的英數後也加空格」也停用；這裡只看排列
 	s.MixedInput, s.Toneless = true, true
 	s.Set("toggle-key", ToggleRight)
 	if err := s.Set("keyboard-layout", "pinyin"); err != nil {
@@ -165,6 +168,7 @@ func TestPinyinDisablesOnlyMixedInput(t *testing.T) {
 // 打錯注音時提示也照常。值存得回 settings.json，切回標準排列照舊。
 func TestXiaoheDisablesOnlyMixedInput(t *testing.T) {
 	s := Default()
+	s.CJKLatinSpace = true // 自動加空格關閉時「游標前的英數後也加空格」也停用；這裡只看排列
 	s.MixedInput, s.Toneless = true, true
 	s.Set("toggle-key", ToggleRight)
 	if err := s.Set("keyboard-layout", LayoutXiaohe); err != nil {

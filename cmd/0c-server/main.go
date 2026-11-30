@@ -164,6 +164,7 @@ func serve() string {
 	eng.AllSymbolsHalfwidth = config.AllSymbolsHalfwidth   // #282
 	eng.CJKLatinSpace = config.CJKLatinSpace               // #273
 	eng.CJKDigitSpace = config.CJKDigitSpace               // #365：只在 CJKLatinSpace 也開著時是 true（settings 讀取時取 AND）
+	eng.CJKLeftSpace = config.CJKLeftSpace                 // 游標前的英數後也加空格
 	eng.ZhuyinErrorHint = config.ZhuyinErrorHint           // #300
 	eng.NoLearning = !config.PersonalLearning              // #297
 	// #173：Windows、Linux 的設定；macOS 開 Caps Lock 一律切到英文（#84），不看設定檔的值。
@@ -483,6 +484,7 @@ func serve() string {
 		// #365：「自動加空格」選「中英文與數字之間」；同上，外殼不用看，0c-update 把兩項合成 off／on／all 跟設定檔比較。
 		// 舊引擎沒有這一項時 0c-update 當成 on，選 all 的人看到待套用。
 		"cjk_digit_space": fmt.Sprint(eng.CJKDigitSpace),
+		"cjk_left_space":  fmt.Sprint(eng.CJKLeftSpace),
 		// #300：打錯注音時提示；外殼不用看（快照的 bell 說這一鍵要提示），0c-update 拿它跟設定檔比較。
 		"zhuyin_error_hint": fmt.Sprint(eng.ZhuyinErrorHint),
 		// #297：記住我選的字詞；外殼不用看（不學的是引擎），0c-update 拿它跟設定檔比較。
