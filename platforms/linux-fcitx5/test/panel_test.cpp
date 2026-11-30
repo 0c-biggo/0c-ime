@@ -127,6 +127,12 @@ int main() {
     zuin::Snapshot empty;
     EXPECT(zuin::panelAux(empty, false).up.empty() && zuin::panelAux(empty, false).down.empty());
 
+    // 送出文字前先清組字：只在網址欄位、應用程式畫著組字時（Chrome 網址列的推薦網址才不會被刪）。
+    EXPECT(zuin::clearPreeditBeforeCommit(true, true, true));
+    EXPECT(!zuin::clearPreeditBeforeCommit(true, false, true));  // 一般欄位、終端機：照舊先送出再清，xterm.js 才不會送兩次
+    EXPECT(!zuin::clearPreeditBeforeCommit(true, true, false));  // 沒有組字（直接送出的標點）：沒有東西要清
+    EXPECT(!zuin::clearPreeditBeforeCommit(false, true, true));  // 組字畫在面板上：應用程式沒有組字
+
     if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     std::puts("panel_test ok");
     return 0;

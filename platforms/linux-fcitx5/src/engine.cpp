@@ -403,7 +403,7 @@ public:
         if (snap.ok && !snap.commit.empty() &&
             (event.type() != fcitx::EventType::InputContextFocusOut ||
              !ic->capabilityFlags().test(fcitx::CapabilityFlag::Preedit))) {
-            ic->commitString(snap.commit);
+            commit(ic, snap.commit);
         }
         clear(ic);
         state(ic)->session.presented(snap.traceSequence, zuin::Trace::monotonicMicros() - started);
@@ -505,6 +505,19 @@ private:
         ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
     }
 
+    // 送出文字（render 與切換輸入法時的 deactivate 共用）。網址欄位先清掉應用程式畫的組字再送出，
+    // Chrome 網址列補上的推薦網址才不會被刪（panel.h 的 clearPreeditBeforeCommit）。
+    void commit(fcitx::InputContext *ic, const std::string &text) {
+        auto &panel = ic->inputPanel();
+        const auto caps = ic->capabilityFlags();
+        if (zuin::clearPreeditBeforeCommit(caps.test(fcitx::CapabilityFlag::Preedit), caps.test(fcitx::CapabilityFlag::Url),
+                                           !panel.clientPreedit().empty())) {
+            panel.setClientPreedit(fcitx::Text());
+            ic->updatePreedit();
+        }
+        ic->commitString(text);
+    }
+
     void render(fcitx::InputContext *ic, const zuin::Snapshot &snap) {
         if (!snap.ok) {
             return;
@@ -515,7 +528,7 @@ private:
             auto *s = state(ic);
             s->context.committed(s->session.contextAllowed() ? document(ic) : zuin::DocumentContext::Text{}, snap.commit, snap.contextID);
             if (s->session.contextAllowed()) { s->session.traceEvent("document_context", {{"state", "offered"}, {"token_available", snap.contextID != 0}, {"tracked", s->context.tracked()}}); }
-            ic->commitString(snap.commit);
+            commit(ic, snap.commit);
         }
         auto &panel = ic->inputPanel();
         panel.reset();
