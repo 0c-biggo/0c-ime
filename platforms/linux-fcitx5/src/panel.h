@@ -103,4 +103,18 @@ inline PanelAux panelAux(const Snapshot &snap, bool clientPreedit) {
     return {"", hint + "　" + page};
 }
 
+// 送出文字前要不要先清掉應用程式畫的組字：網址欄位（Fcitx 的 CapabilityFlag::Url）正顯示組字時要。
+//
+// Chrome 網址列在送出的文字後面補上推薦網址並選取它。KWin 送出文字時一併送空組字（text-input-v3 的
+// preedit_string(nil)＋commit_string＋done），Chromium 先插入文字、補上推薦，再把組字從原本的「ant」改成空的；
+// 這時沒有組字又有選取，它刻意用空組字刪掉選取（InputMethodAuraLinux::UpdateCompositionIfTextSelected，b/223500609），
+// 推薦網址就不見了，再按 Enter 只會搜尋打的字。先送一次空組字，送出文字時組字已經是空的，沒有改變，Chromium 不再處理組字，
+// 推薦留著。Windows 的 TSF 結束組字不經過這一步，沒有這個問題。
+//
+// 只限網址欄位：先清組字再提交，Chromium 把它當成組字取消、之後一般的文字輸入，xterm.js 這類終端機會把同一段字送兩次
+// （cmd/0c-ibus/engine.go 的 render）；終端機不會是網址欄位。組字畫在輸入法面板上（沒有 clientPreedit）時不必。
+inline bool clearPreeditBeforeCommit(bool clientPreedit, bool urlField, bool preeditShown) {
+    return clientPreedit && urlField && preeditShown;
+}
+
 } // namespace zuin
