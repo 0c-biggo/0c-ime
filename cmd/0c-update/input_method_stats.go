@@ -10,6 +10,8 @@ import (
 // macOS 輸入法外殼的診斷計數（#266）：外殼寫在個人資料目錄的 input-method-stats.json（platforms/macos/Sources/ShellStats.swift），
 // 匯出狀態時附在 shell.input_method_stats。只有次數、時間與浮動組字（#84）用在哪些 App 的 bundle ID，沒有按鍵或文字內容。
 // secure_input 是安全輸入被背景程式卡住的次數、提醒過幾次與最近的時間（#349），不記是哪個程式；舊外殼沒有這一項。
+// main_thread_stalls 是主執行緒上一段工作做了 0.3 秒以上的次數、最長幾毫秒、各來源（key、menu 等固定名稱）的次數與最近一次（#391）；
+// 舊外殼沒有這一項。
 // 只照抄認得的欄位，檔案太大、壞掉或不存在時不附。
 const (
 	inputMethodStatsFile  = "input-method-stats.json"
@@ -53,6 +55,13 @@ func inputMethodStats(base string) map[string]any {
 			LastStuckAt    string `json:"last_stuck_at"`
 			LastReleasedAt string `json:"last_released_at"`
 		} `json:"secure_input"`
+		MainThreadStalls *struct {
+			Count      int            `json:"count"`
+			LongestMs  int            `json:"longest_ms"`
+			Sources    map[string]int `json:"sources"`
+			LastAt     string         `json:"last_at"`
+			LastSource string         `json:"last_source"`
+		} `json:"main_thread_stalls"`
 	}
 	if json.Unmarshal(data, &raw) != nil || raw.Schema != 1 {
 		return nil
@@ -86,6 +95,25 @@ func inputMethodStats(base string) map[string]any {
 			}
 		}
 		out["secure_input"] = secure
+	}
+	if m := raw.MainThreadStalls; m != nil {
+		sources := map[string]int{}
+		for id, n := range m.Sources {
+			if len(sources) == inputMethodStatsApps {
+				break
+			}
+			if len(id) <= 32 {
+				sources[id] = n
+			}
+		}
+		stalls := map[string]any{"count": m.Count, "longest_ms": m.LongestMs, "sources": sources}
+		if m.LastAt != "" {
+			stalls["last_at"] = m.LastAt
+		}
+		if m.LastSource != "" && len(m.LastSource) <= 32 {
+			stalls["last_source"] = m.LastSource
+		}
+		out["main_thread_stalls"] = stalls
 	}
 	return out
 }

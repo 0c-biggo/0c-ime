@@ -253,6 +253,10 @@ final class EngineSession {
     static func note(_ snapshot: Snapshot) {
         if simplifiedLive { outputSimplified = snapshot.outputSimplified ?? false } // 引擎在關閉時省略這一項
     }
+    // 「切換中英時在游標旁提示」（#388，info 的 mode_switch_hint）：false 時單按 Shift、開關 Caps Lock 不畫「中」「英」。
+    // 更新方式同 simplifiedHotkey（open、切回 App 時與每 5 秒的背景 health）。舊引擎沒有這一項，照舊提示。
+    private static var modeSwitchHintSetting = true
+    var modeSwitchHint: Bool { Self.modeSwitchHintSetting }
     // 這個行程是否已從引擎拿到過上面的設定（open 或 health 的回覆）。
     private static var settingsKnown = false
 
@@ -272,6 +276,9 @@ final class EngineSession {
         simplifiedLive = info["output_simplified_live"] == "true"
         simplifiedHotkeySetting = info["simplified_hotkey"] == "true"
         outputSimplified = simplifiedLive && info["output_simplified"] == "true"
+        modeSwitchHintSetting = info["mode_switch_hint"] != "false"
+        // 候選字大小（#396，info 的 candidate_font_size）：面板下一次顯示時照新的字級排版；舊引擎沒有這一項時是標準 18。
+        CandidateSize.fontSize = CandidateSize.fontSize(from: info)
         settingsKnown = true
     }
 

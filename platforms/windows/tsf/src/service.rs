@@ -621,7 +621,7 @@ impl TextService_Impl {
         zdebug!("located {:?}", applied.caret.map(|r| (r.left, r.top, r.right, r.bottom)));
         let placed = if show { self.place(&applied.caret, view.as_ref(), owner) } else { None };
         let caret = placed.map(|(r, _)| r);
-        let (target, revision) = {
+        let (target, revision, font_size) = {
             let mut st = self.state.borrow_mut();
             st.revision = st.revision.wrapping_add(1).max(1);
             st.selection = if show {
@@ -632,6 +632,8 @@ impl TextService_Impl {
             (
                 st.callback.as_ref().map(|w| w.handle()).unwrap_or(0),
                 st.revision,
+                // 候選字大小（#396）：引擎 open 時回報的字級，0c-ui 與宿主行程內的候選窗都照它放大。
+                st.session.candidate_font_size(),
             )
         };
         let message = UiMessage {
@@ -664,6 +666,7 @@ impl TextService_Impl {
             owner: std::process::id(),
             target,
             revision,
+            font_size,
         };
         let document = ctx.and_then(|c| unsafe { c.GetDocumentMgr() }.ok());
         {
@@ -1328,6 +1331,49 @@ impl TextService_Impl {
         false
     }
 
+    /// 組字還在、這一鍵卻要交給程式（#400）。要交給程式的鍵本來都先由引擎結束組字（commit_before_host_key、英文單字的邊界鍵），
+    /// 會走到這裡的是引擎沒有回應：連不上、逾時（handle 放棄）、正在重啟。這時程式會直接改組字範圍裡的字——Chromium、
+    /// VS Code 在組字中照樣處理退格，畫面上的組字被一個個刪掉——引擎卻還留著原本的組字與重播紀錄；下一個交給引擎的鍵
+    /// （或重連後的重播）把引擎的組字整段寫回文件，刪掉的「測試test」又跟著新打的 1 出現。所以交給程式之前照畫面結束組字：
+    /// 文件留著畫面上的字（引擎沒回應，不學習），清掉外殼狀態與重播紀錄，程式接著改的是一般文字，之後也不會再放回來。
+    /// Shift 等修飾鍵、鎖定鍵與 IME 控制鍵本來就在組字中直接交給程式（#106），不結束組字。
+    fn release_to_host(&self, ctx: Option<&ITfContext>, vk: u32) {
+        if keys::is_modifier(vk) || keys::is_lock_or_ime(vk) {
+            return;
+        }
+        let (composition, client_id, ending) = {
+            let st = self.state.borrow();
+            // 正在請相容層完成組字（#66）：由 complete_via_cuas 收尾，這裡不動。
+            if !st.composing || st.completing.is_some() {
+                return;
+            }
+            (st.composition.clone(), st.client_id, st.ending_composition.clone())
+        };
+        zlog!("組字中的按鍵交給程式（引擎沒有處理）：照畫面結束組字、不再重播 exe={}", crate::log::exe_name());
+        if let Some(composition) = composition {
+            // 結束在組字範圍本身的 context（宿主可能已經把組字搬到別的文件）；拿不到才用這一鍵的。
+            let target = unsafe { composition.GetRange().and_then(|r| r.GetContext()).ok() }.or_else(|| ctx.cloned());
+            match target {
+                Some(target) => {
+                    edit::end_in_place(&target, client_id, composition, ending);
+                }
+                None => zlog!("組字中的按鍵交給程式：沒有 context 可以結束組字"),
+            }
+        }
+        self.forget_candidates();
+        {
+            let mut st = self.state.borrow_mut();
+            st.selection = None;
+            st.ui.hide();
+            st.session.reset();
+            st.composing = false;
+            st.composition = None;
+            st.left_from = None;
+            st.click_context = None;
+        }
+        click::follow(self, None);
+    }
+
     /// #322：Chromium 的視窗組字中按下滑鼠（click.rs 的 hook，點擊交給程式之前）：照失焦的規則送出組字，
     /// 瀏覽器接著處理這次點擊時已經沒有組字可定案，打到一半的注音不會留在網頁裡。套用快照、請相容層完成組字的途中
     /// （宿主在我們的呼叫裡取訊息）或狀態正被借用時不動，照舊由宿主終止組字的路徑收尾。
@@ -1467,6 +1513,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         crate::guarded("Activate", || {
             // 開頭與結尾各記一行：宿主在 Activate 中途崩潰時，紀錄只有開頭（#89）。
             zlog!("activate 開始 exe={} tid={}{}", crate::log::exe_name(), tid, if crate::layout::IS_32BIT { " x86" } else { "" });
+            crate::replaced::note(); // 更新前留下的舊 DLL（#392）：記在 activate 開始之後，狀態摘要以此判斷
             let tm = ptim.ok()?.clone();
             let callback = CandidateWindow::new(self).ok();
             let mut opened = None;
@@ -1516,14 +1563,14 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                 st.openclose_value = openclose_value;
                 // 候選窗程式不在就先啟動，但不在宿主 UI 執行緒上等它（#89）；第一次顯示候選時才連線。
                 st.ui.warm_up();
-                // 只有以 UI-less 啟用的執行緒（自行繪製候選的遊戲等）把候選交給宿主；一般程式即使回 pbShow=FALSE
-                // （例如清掉了 ISC_SHOWUICANDIDATEWINDOW 的 IMM32 程式）也照常顯示靈犀的候選窗。
+                // 每個執行緒都以候選清單 UI 元件通知宿主候選窗開、換、關（#394）：IMM32 程式經相容層收到
+                // IMN_OPENCANDIDATE 等通知、讀得到 ImmGetCandidateList。宿主回 pbShow=FALSE 時由它自己畫候選。
+                let ui_less = st.ui_less;
                 let elements = st
                     .thread_mgr
                     .as_ref()
-                    .filter(|_| st.ui_less)
                     .and_then(|tm| tm.cast::<ITfUIElementMgr>().ok())
-                    .map(Elements::new);
+                    .map(|mgr| Elements::new(mgr, ui_less));
                 st.ui.set_elements(elements);
                 // 新開的程式從開始時的中英模式起（#160）：引擎已在執行就先問，中／英指示一開始就對；不為此啟動引擎。
                 st.session.learn_mode(false);
@@ -1701,6 +1748,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 None => self.wants_key(vk, lparam.0),
             };
             zdebug!("OnTestKeyDown vk={} -> {}", wparam.0, wants);
+            if !wants {
+                self.release_to_host(pic.as_ref(), vk);
+            }
             self.state.borrow_mut().key_tested.record(vk, wants);
             Ok(wants.into())
         })
@@ -1798,6 +1848,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 if literal_fallback {
                     return Ok(self.type_literal(pic.as_ref(), vk, lparam.0).into());
                 }
+                self.release_to_host(pic.as_ref(), vk);
                 return Ok(false.into());
             }
             let (vocab, english) = {
@@ -1827,6 +1878,8 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             zdebug!("OnKeyDown vk={} handled={}", vk, eaten);
             if eaten {
                 self.state.borrow_mut().eaten.insert(vk);
+            } else {
+                self.release_to_host(pic.as_ref(), vk);
             }
             Ok(eaten.into())
         })
@@ -2249,6 +2302,10 @@ mod imm32_order_tests;
 #[cfg(test)]
 #[path = "terminate_host_tests.rs"]
 mod terminate_host_tests;
+
+#[cfg(test)]
+#[path = "engine_lost_host_tests.rs"]
+mod engine_lost_host_tests;
 
 #[cfg(test)]
 mod shift_tests {

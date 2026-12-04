@@ -49,6 +49,27 @@ func TestInputMethodStats(t *testing.T) {
 	if b, _ := json.Marshal(got); strings.Contains(string(b), "不該出現") {
 		t.Fatalf("only known secure input fields are copied: %s", b)
 	}
+	if _, ok := got["main_thread_stalls"]; ok {
+		t.Fatal("older shells have no main_thread_stalls")
+	}
+	// #391：主執行緒停頓的次數、最長、來源與最近一次照抄，來源名稱太長的不抄。
+	write(`{"schema":1,"keys":1,"main_thread_stalls":{"count":3,"longest_ms":2500,"sources":{"key":2,"menu":1,"` + strings.Repeat("x", 40) + `":1},"last_at":"2026-12-01T10:00:00Z","last_source":"menu","text":"不該出現"}}`)
+	got = inputMethodStats(base)
+	stalls, _ := got["main_thread_stalls"].(map[string]any)
+	sources, _ := stalls["sources"].(map[string]int)
+	if stalls == nil || stalls["count"] != 3 || stalls["longest_ms"] != 2500 || stalls["last_at"] != "2026-12-01T10:00:00Z" ||
+		stalls["last_source"] != "menu" || len(sources) != 2 || sources["key"] != 2 || sources["menu"] != 1 {
+		t.Fatalf("main thread stalls: %#v", got["main_thread_stalls"])
+	}
+	if b, _ := json.Marshal(got); strings.Contains(string(b), "不該出現") {
+		t.Fatalf("only known stall fields are copied: %s", b)
+	}
+	write(`{"schema":1,"keys":1,"main_thread_stalls":{"count":0,"longest_ms":0,"sources":{}}}`)
+	if stalls, _ := inputMethodStats(base)["main_thread_stalls"].(map[string]any); stalls == nil || stalls["count"] != 0 {
+		t.Fatalf("no stalls yet: %#v", stalls)
+	} else if _, ok := stalls["last_at"]; ok {
+		t.Fatal("missing stall time stays missing")
+	}
 	write(`{"schema":2,"keys":1}`)
 	if inputMethodStats(base) != nil {
 		t.Fatal("unknown schema is not attached")

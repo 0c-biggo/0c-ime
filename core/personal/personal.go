@@ -55,8 +55,9 @@ func DefaultParams() Params {
 // 4 加入有上限且獨立於詞彙學習的 EmojiRecent；5 加入表情的常用分數 EmojiStats 與上次選用的
 // = 選單分頁 PaletteTab，EmojiRecent 改為保存（含遲滯的）顯示順序，舊版照樣讀得懂（#124）；
 // 6 加入多字詞的手選紀錄 Confirmed（#218，舊檔由留下的更正推回）與中英混打選過的注音文 ZhuyinKeys（#208，舊檔沒有這份紀錄）；
-// 7 加入符號選單「最近」分頁的順序 SymbolRecent 與常用分數 SymbolStats（#290，舊檔沒有，讀進來是空的）。
-const StoreFormat = 7
+// 7 加入符號選單「最近」分頁的順序 SymbolRecent 與常用分數 SymbolStats（#290，舊檔沒有，讀進來是空的）；
+// 8 加入計數的讀音 BiReadings、UniReadings（#375，見 readings.go）：舊檔沒有，舊計數全部是「不分讀音」，效果與格式 7 相同。
+const StoreFormat = 8
 
 // NewerFormatError 表示個人資料由較新版本寫成；呼叫端不得以目前的結構寫回。
 type NewerFormatError struct{ Format int }
@@ -75,6 +76,10 @@ type Store struct {
 	Ctx              map[string]float64 // 左詞 → 權重和
 	Uni              map[string]float64
 	Total            float64
+	// BiReadings、UniReadings 是 Bi、Uni 各筆計數裡用哪個讀音打出來的部分（"左詞\t詞"、詞 → 讀音鍵 → 權重和，#375）；
+	// 沒有記的部分不分讀音，絕大多數的詞沒有這筆資料（見 readings.go）。隨 Bi、Uni 一起衰減、清理與移除。
+	BiReadings  map[string]ReadingCounts
+	UniReadings map[string]ReadingCounts
 	// Uses 保留舊版提交統計以相容存檔；不再當作補全信心。
 	Uses              map[string]float64
 	EvidenceByContext map[string]UsageEvidence // "左詞\t詞" → 有來源、時間的證據
@@ -108,6 +113,7 @@ func NewStore() *Store {
 	return &Store{
 		Corrections: map[string]Correction{},
 		Bi:          map[string]float64{}, Ctx: map[string]float64{}, Uni: map[string]float64{}, Uses: map[string]float64{},
+		BiReadings: map[string]ReadingCounts{}, UniReadings: map[string]ReadingCounts{},
 		EvidenceByContext: map[string]UsageEvidence{}, EvidenceByWord: map[string]UsageEvidence{},
 		Picked: map[string][]string{}, PhraseSeen: map[string]int{}, Phrases: map[string]string{},
 		Tombstones: map[string]bool{}, Readings: map[string]bool{}, Rejects: map[string]int{}, Confirmed: map[string]UsageEvidence{},
@@ -122,6 +128,7 @@ func (s *Store) Clone() *Store {
 	c := *s
 	c.Corrections = maps.Clone(s.Corrections)
 	c.Bi, c.Ctx, c.Uni, c.Uses = maps.Clone(s.Bi), maps.Clone(s.Ctx), maps.Clone(s.Uni), maps.Clone(s.Uses)
+	c.BiReadings, c.UniReadings = maps.Clone(s.BiReadings), maps.Clone(s.UniReadings) // 內容不就地修改，可以共用
 	c.EvidenceByContext, c.EvidenceByWord = maps.Clone(s.EvidenceByContext), maps.Clone(s.EvidenceByWord)
 	c.Picked = make(map[string][]string, len(s.Picked))
 	for k, v := range s.Picked {
@@ -164,6 +171,7 @@ func LoadStore(r io.Reader) (*Store, error) {
 	if s.ZhuyinKeys == nil {
 		s.ZhuyinKeys = map[string]UsageEvidence{}
 	}
+	s.cleanReadings()
 	if s.Format < 6 { // 格式 5 以前沒有手選紀錄：由留下的更正推回
 		s.seedConfirmed()
 	}
@@ -206,6 +214,11 @@ type Model struct {
 	prunedDay int64
 	// undo 是 Undoable 執行期間記錄改動的複本；其餘時候是 nil（見 recording）。
 	undo *Undo
+	// charFreq 是含詞內的字頻表（charfreq.go，#374），用到才建、同一份詞庫與語言模型的 Model 共用；不存檔。
+	charFreq *charTable
+	// tierMemo 是詞 → 讀音分級（readings.go 的 tiers），只跟詞庫 tierLex 有關。
+	tierMemo map[string]wordTiers
+	tierLex  lexicon.Source
 }
 
 func NewModel(lex lexicon.Source, sys lm.System) *Model {
@@ -565,6 +578,10 @@ func (m *Model) dropBi(left, w string) {
 	noteFloat(r.ctx, m.Store.Ctx, left)
 	m.Store.Ctx[left] -= before
 	delete(m.Store.Bi, k)
+	if _, ok := m.Store.BiReadings[k]; ok {
+		note(r.biReadings, m.Store.BiReadings, k)
+		delete(m.Store.BiReadings, k)
+	}
 	if valid {
 		m.changeBi(left, before, 0)
 	}
@@ -667,6 +684,9 @@ func (m *Model) Learn(c Commit) {
 		}
 		l := left(k)
 		m.observe(l, g.Word, w)
+		if g.Start >= 0 && g.End <= len(c.Syls) && g.Start < g.End {
+			m.noteReading(l, g.Word, learnedReading(c.Syls[g.Start:g.End]), w) // 這筆計數是用哪個讀音打出來的（#375）
+		}
 		m.observeEvidence(l, g.Word, w)
 		// 片語晉升：手動選取的區間與左鄰合併
 		if g.Manual && l != lm.BOS && runeLen(l)+runeLen(g.Word) <= m.P.PhraseMaxLen {
@@ -801,6 +821,10 @@ func (m *Model) UnlearnAll(ws []string) {
 		s.Total -= s.Uni[w]
 		delete(s.Uni, w)
 		delete(s.Uses, w)
+		if _, ok := s.UniReadings[w]; ok {
+			note(r.uniReadings, s.UniReadings, w)
+			delete(s.UniReadings, w)
+		}
 	}
 	for _, w := range ws {
 		dropUni(w)

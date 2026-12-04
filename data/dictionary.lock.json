@@ -6,20 +6,24 @@
       "sha256": "0cf028486e3af3d5f618acda0a09fe9c3de4edd6277558dc4f256088ac6d842d"
     },
     "english/NOTICE.txt": {
-      "size": 5365,
-      "sha256": "7ba52a087290ab270a73486f24b0385a5c80aa22ccf285ef70cea6a31afbe621"
+      "size": 5426,
+      "sha256": "241846280e0171a26fcec31106abc484a76cf41258171ed234b2fd89c8394c3d"
+    },
+    "english/bigram.bin": {
+      "size": 579225,
+      "sha256": "5e11bda0d56278a846b815333bb6af68c3c16373ff7c7e56df306052174f7a95"
     },
     "english/manifest.json": {
-      "size": 1316,
-      "sha256": "83427160c73b81c4f17185c87b974bc159f115881c1aa22b6d5fa3c0060c060a"
+      "size": 2580,
+      "sha256": "23d176492b636cc82cf1419f115e3096c108dfdc8ee0d0894186e4450266aa70"
     },
     "english/words.bin": {
-      "size": 1522028,
-      "sha256": "aa03049852110645bce87b5a7bcb9a383a1b0748e59465827148adb534701782"
+      "size": 1530900,
+      "sha256": "bb95079a2160d44da25d59033e1b7376d8ed81ce4fbd34c4cbab41245307f0dc"
     },
     "lexicon.bin": {
-      "size": 8791446,
-      "sha256": "c2b4790e648d9461f9f92c6e99d83a6c6200c4f6985791b3b28e5e1dd3c93195"
+      "size": 8791556,
+      "sha256": "d051084c3a81baac1a157770b724b670ae0515d931b876f6fa1be476bcf2bda4"
     },
     "lm.bin": {
       "size": 52766147,
@@ -27,11 +31,11 @@
     },
     "manifest.json": {
       "size": 7158,
-      "sha256": "f2fa260f9c48f9c8f9371c63b4521105ba488f462bd06e13be42543d067177d1"
+      "sha256": "ca4b67c28479e829127478651cebf2ae2033b5c9080f0f680ddf556beb011108"
     },
     "report.txt": {
       "size": 2134,
-      "sha256": "2d7c4cc8943386662d0bff74bc83f2bb2321580726a9d57550f9a9631926758b"
+      "sha256": "ab370e6b9ee01d6573ce7e1fdcf626fc0686088015dfdbe758db0e6d1a94c078"
     }
   }
 }

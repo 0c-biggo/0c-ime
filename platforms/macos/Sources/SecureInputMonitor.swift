@@ -44,6 +44,8 @@ final class SecureInputMonitor: NSObject {
     }
 
     func check() {
+        let started = ShellStats.shared.mark()
+        defer { ShellStats.shared.noteStall("secure_input", since: started) }
         let secure = IsSecureEventInputEnabled()
         var observation = SecureInputWatch.Observation(secure: secure, paused: paused())
         if secure, !observation.paused, let pid = Self.holderPID() {

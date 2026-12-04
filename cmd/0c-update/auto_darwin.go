@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
@@ -97,12 +99,36 @@ func appAgent(app string) string { return bundledAgentPlist(app) }
 
 func installedApp() string { return filepath.Join(paths().InputMethods, update.MacApp) }
 
+// agentTimeout：一次排程查詢或變更最久等多久。平常一秒內完成；系統的背景項目服務卡住時（sfltool dumpbtm 也一樣不回），
+// 0c --update-agent 會一直等下去（#393）。
+var agentTimeout = 20 * time.Second
+
+// errAgentService：系統的背景項目服務沒有回應（排程查詢或變更逾時）。
+var errAgentService = errors.New("系統的背景項目服務沒有回應")
+
+// agentLeftNotice：解除安裝時排程沒能取消（背景項目服務沒有回應），其餘已照常移除。
+const agentLeftNotice = "自動更新排程沒能取消：系統的背景項目服務沒有回應。App 已移除；「系統設定 → 一般 → 登入項目與延伸功能」裡可能還留著「靈犀注音」。重新開機後再執行一次 0c-update uninstall 就會清掉。"
+
+// agentServiceStuck：這次執行已經有一次排程查詢逾時。之後的查詢直接回 errAgentService，不再每次等 agentTimeout：
+// 解除安裝原本要先取消、搬移後再重試取消十次，服務卡住時要等三分多鐘（#393）。
+var agentServiceStuck atomic.Bool
+
 // agentState 以 App 本身的執行檔查詢或變更 SMAppService 排程（SMAppService 依呼叫者的 main bundle 找 plist）。
 // 回傳 enabled、requires-approval（使用者在系統設定關閉了背景執行）、not-registered、not-found。
+// 逾時時結束那個 0c（不留在背景）並回 errAgentService。
 func agentState(app, action string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if agentServiceStuck.Load() {
+		return "", fmt.Errorf("排程狀態查詢失敗：%w（這次執行已等過 %v）", errAgentService, agentTimeout)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), agentTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, filepath.Join(app, "Contents/MacOS/0c"), "--update-agent", action).Output()
+	cmd := exec.CommandContext(ctx, filepath.Join(app, "Contents/MacOS/0c"), "--update-agent", action)
+	cmd.WaitDelay = 2 * time.Second
+	out, err := cmd.Output()
+	if ctx.Err() == context.DeadlineExceeded {
+		agentServiceStuck.Store(true)
+		return "", fmt.Errorf("排程狀態查詢失敗：%w（%v 沒有完成）", errAgentService, agentTimeout)
+	}
 	state := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 	if state == "" {
 		if err == nil {
@@ -114,17 +140,23 @@ func agentState(app, action string) (string, error) {
 }
 
 // unregisterMovedAgent 以移入備份的 App 取消註冊。App 剛搬走時系統還沒登記新位置，取消不會生效
-// （macOS 26 實測，稍後再取消即可），所以重試到狀態不再是啟用，最多約 10 秒。
-func unregisterMovedAgent(app string) {
+// （macOS 26 實測，稍後再取消即可），所以重試到狀態不再是啟用，最多約 10 秒。背景項目服務沒有回應時不再重試，
+// 回 errAgentService 讓呼叫端說明。
+func unregisterMovedAgent(app string) error {
 	if !fileExists(appAgent(app)) {
-		return
+		return nil
 	}
 	for i := 0; i < 10; i++ {
-		if state, err := agentState(app, "unregister"); err == nil && state != "enabled" {
-			return
+		state, err := agentState(app, "unregister")
+		if err == nil && state != "enabled" {
+			return nil
+		}
+		if errors.Is(err, errAgentService) {
+			return err
 		}
 		time.Sleep(time.Second)
 	}
+	return nil
 }
 
 func xmlEscape(s string) string {
@@ -244,6 +276,9 @@ func removeSchedule() error {
 		}
 	}
 	removeLegacyAgent()
+	if agentServiceStuck.Load() {
+		return nil // 解除安裝已說明排程沒能取消（agentLeftNotice），不再說已移除（#393）
+	}
 	fmt.Println("已移除自動更新排程")
 	return nil
 }

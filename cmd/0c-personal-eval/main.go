@@ -288,6 +288,7 @@ func printStats(s *personal.Store) {
 		v    any
 	}{
 		{"Bi", len(s.Bi), s.Bi}, {"Ctx", len(s.Ctx), s.Ctx}, {"Uni", len(s.Uni), s.Uni}, {"Uses", len(s.Uses), s.Uses},
+		{"BiReadings", len(s.BiReadings), s.BiReadings}, {"UniReadings", len(s.UniReadings), s.UniReadings},
 		{"EvidenceByContext", len(s.EvidenceByContext), s.EvidenceByContext}, {"EvidenceByWord", len(s.EvidenceByWord), s.EvidenceByWord},
 		{"Confirmed", len(s.Confirmed), s.Confirmed}, {"ZhuyinKeys", len(s.ZhuyinKeys), s.ZhuyinKeys}, {"Corrections", len(s.Corrections), s.Corrections}, {"PhraseSeen", len(s.PhraseSeen), s.PhraseSeen}, {"Phrases", len(s.Phrases), s.Phrases},
 		{"Readings", len(s.Readings), s.Readings}, {"Picked", len(s.Picked), s.Picked}, {"Tombstones", len(s.Tombstones), s.Tombstones},

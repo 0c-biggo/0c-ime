@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/updatew"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -45,8 +47,34 @@ func shellDiagnostics() map[string]any {
 		out["updater_launcher"] = s
 	}
 	// 最近用過輸入法的程式與輸入法在各程式的判定（#257）：只有程式檔名、時間與判定種類，不含輸入內容。
-	if apps := tsfAppsFromFile(filepath.Join(basePath(), "tsf.log"), time.Now()); apps != nil {
+	if apps := tsfAppsFromFile(filepath.Join(basePath(), "tsf.log"), time.Now(), processStillRunning); apps != nil {
 		out["tsf_log"] = apps
 	}
 	return out
+}
+
+// processStillRunning：tsf.log 在 at 記下舊 DLL 的行程 pid 是否還在跑（#392）。行程不在、已結束、在那之後才建立
+// （pid 被重複使用）或執行檔不是 exe 都算不在；權限不足查不到時當成還在。只用 PROCESS_QUERY_LIMITED_INFORMATION，
+// 不讀其他行程的記憶體。
+func processStillRunning(pid int, exe string, at time.Time) bool {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return err == windows.ERROR_ACCESS_DENIED
+	}
+	defer windows.CloseHandle(h)
+	var code uint32
+	if windows.GetExitCodeProcess(h, &code) == nil && code != uint32(windows.STATUS_PENDING) {
+		return false // STILL_ACTIVE（259）＝STATUS_PENDING
+	}
+	var created, exited, kernel, user windows.Filetime
+	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) == nil &&
+		time.Unix(0, created.Nanoseconds()).After(at.Add(time.Second)) {
+		return false
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(buf))
+	if windows.QueryFullProcessImageName(h, 0, &buf[0], &size) == nil {
+		return strings.EqualFold(baseName(windows.UTF16ToString(buf[:size])), exe)
+	}
+	return true
 }

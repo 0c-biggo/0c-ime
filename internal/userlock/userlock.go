@@ -77,3 +77,21 @@ func Owner(dir string) string {
 	}
 	return strings.TrimSpace(string(b))
 }
+
+// Held 回報 dir 的寫入者鎖此刻是不是有人持有，不留下任何改變（不建立鎖檔、不改寫裡面的 pid）。
+// 引擎在載入資料包之前就取得這把鎖、最後一次存檔之後才放開，所以「鎖有人持有、端點卻連不上」就是引擎正在啟動
+// 或正在收尾；0c-update 套用設定時據此分辨「沒有引擎」與「引擎還沒開始服務」（#378）。
+// 探測時自己會短暫拿到鎖再放開：同時啟動的引擎在 claimWriter 裡隔 50 毫秒重試，不受影響。
+// 鎖檔不存在、開不了或這個系統鎖不了都回 false（照沒有引擎處理）。
+func Held(dir string) bool {
+	f, err := os.OpenFile(filepath.Join(dir, FileName), os.O_RDWR, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if err := lockFile(f); err != nil {
+		return errors.Is(err, ErrBusy)
+	}
+	unlockFile(f)
+	return false
+}

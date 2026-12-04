@@ -9,12 +9,14 @@ LOCK = "data/dictionary.lock.json"
 DIRECTORY = "assets/data"
 FILES = {"manifest.json", "lexicon.bin", "lm.bin", "NOTICE.txt", "report.txt",
          "english/manifest.json", "english/words.bin", "english/NOTICE.txt"}
+# The frequency-ranked English package (format 2) adds its pair table; format 1 dictionaries do not have it.
+ENGLISH_BIGRAM = "english/bigram.bin"
 
 
 def read_lock(root):
     from source_release import SHA256
     lock = json.loads((root / LOCK).read_text(encoding="utf-8"))
-    if lock.get("schema") != 1 or set(lock.get("files", {})) != FILES:
+    if lock.get("schema") != 1 or set(lock.get("files", {})) - {ENGLISH_BIGRAM} != FILES:
         raise ValueError("dictionary lock must contain the complete Chinese and English packages")
     for name, entry in lock["files"].items():
         if (not SHA256.fullmatch(entry.get("sha256", ""))
@@ -28,7 +30,7 @@ def check(directory, lock):
     paths = list(directory.rglob("*"))
     if any(p.is_symlink() for p in paths) or directory.is_symlink():
         raise ValueError("dictionary package must not contain symlinks")
-    if {p.relative_to(directory).as_posix() for p in paths if p.is_file()} != FILES:
+    if {p.relative_to(directory).as_posix() for p in paths if p.is_file()} != set(lock["files"]):
         raise ValueError("unexpected or missing dictionary file")
     # Source attribution is checked even if a caller changes a lock file.
     check_data(directory, public=True)

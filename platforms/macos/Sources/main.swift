@@ -20,6 +20,10 @@ if arguments.count == 3, arguments[1] == "--update-agent" {
 if arguments.count == 2, arguments[1] == "--update-notice" {
     exit(UpdateNotification.run())
 }
+if arguments.count == 2, arguments[1] == ShellProbe.flag,
+   let name = Bundle.main.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String {
+    ShellProbe.run(name: name)
+}
 
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)

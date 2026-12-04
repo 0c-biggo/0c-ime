@@ -14,6 +14,9 @@ func isolateResidentEngine() func() {
 	observeMacShells = func(string) ([]uiProcess, error) { return nil, nil }
 	userAway = func() bool { return false }
 	launchMacShell = func(string) {}
+	helper, probe := stuckShellHelper, probeMacShell
+	stuckShellHelper = func(string) string { return "" } // 不問、不結束這台機器上的輸入法程式（#393）
+	probeMacShell = func(string) shellProbe { return probeUnknown }
 	checkInputSource := checkInputSourceAfterHandover
 	checkInputSourceAfterHandover = func(string) {} // 不查、不重新登記這台機器的輸入來源（#351）
 	followUp, spawnFollowUp := followUpInputSource, spawnInputSourceFollowUp
@@ -29,6 +32,7 @@ func isolateResidentEngine() func() {
 	launchctlPrintAgent = func() (string, error) { return "", fmt.Errorf("isolated launchctl") }
 	return func() {
 		listMacShells, observeMacShells, userAway, launchMacShell = list, observe, away, launch
+		stuckShellHelper, probeMacShell = helper, probe
 		checkInputSourceAfterHandover = checkInputSource
 		followUpInputSource, spawnInputSourceFollowUp = followUp, spawnFollowUp
 		completeLegacyInputMode = legacyMode

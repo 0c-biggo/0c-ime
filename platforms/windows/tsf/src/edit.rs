@@ -258,6 +258,55 @@ pub(crate) fn request_locate(
     hr.ok()
 }
 
+/// 讀寫 edit session：照文件現在的樣子結束組字（不改文字、不動插入點），清掉組字的顯示屬性（#400）。
+#[implement(ITfEditSession)]
+struct EndInPlace {
+    composition: ITfComposition,
+    ending: Rc<Cell<bool>>,
+}
+
+impl Drop for EndInPlace {
+    fn drop(&mut self) {
+        crate::object_destroyed();
+    }
+}
+
+impl ITfEditSession_Impl for EndInPlace_Impl {
+    fn DoEditSession(&self, ec: u32) -> windows_core::Result<()> {
+        crate::guarded("EndInPlace", || unsafe {
+            if let Ok(range) = self.composition.GetRange() {
+                if let Ok(prop) = range.GetContext().and_then(|ctx| ctx.GetProperty(&GUID_PROP_ATTRIBUTE)) {
+                    let _ = prop.Clear(ec, &range);
+                }
+            }
+            let _ending = Ending::new(self.ending.clone());
+            self.composition.EndComposition(ec)
+        })
+    }
+}
+
+/// 組字中按鍵要交給程式、引擎卻沒辦法先結束組字時（引擎沒有回應，#400）：文件留著畫面上的組字、結束組字，
+/// 程式接著處理的按鍵（例如退格）改的是一般文字。同步不被允許時改排非同步。回傳要求有沒有送出。
+pub(crate) fn end_in_place(ctx: &ITfContext, client_id: u32, composition: ITfComposition, ending: Rc<Cell<bool>>) -> bool {
+    crate::object_created();
+    let es: ITfEditSession = ComObject::new(EndInPlace { composition, ending }).into_interface();
+    let sync = unsafe { ctx.RequestEditSession(client_id, &es, TF_ES_SYNC | TF_ES_READWRITE) };
+    if matches!(sync, Ok(hr) if hr.is_ok()) {
+        return true;
+    }
+    match unsafe { ctx.RequestEditSession(client_id, &es, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE) } {
+        Ok(hr) if hr.is_ok() => true,
+        Ok(hr) => {
+            zlog!("結束組字的 edit session 回傳 {:?}", hr);
+            false
+        }
+        Err(e) => {
+            zlog!("結束組字的 RequestEditSession 失敗：{}", e.code());
+            false
+        }
+    }
+}
+
 /// 以同步的讀寫 edit session 套用快照；回傳套用後仍在進行的組字（沒有就是 None）與游標矩形。
 /// 有組字時每一鍵都查游標矩形（同一次組字的位置退路要跟著游標走）；沒有組字時只有 `want_caret`
 /// （這一鍵要顯示候選窗或提示，例如空組字的 Emoji 選單、提交後的提示）才查選取的插入點。
@@ -284,7 +333,7 @@ pub fn apply(
         preedit: snapshot.text().encode_utf16().collect(),
         cursor: snapshot.cursor_utf16,
         attr_atoms,
-        styles: style_ranges(&snapshot.preedit).unwrap_or_default(),
+        styles: style_ranges(&snapshot.preedit, snapshot.cursor_utf16).unwrap_or_default(),
         caret: RefCell::new(Err(Miss::NotRun)),
         want_caret,
         ending,
@@ -651,6 +700,25 @@ pub(crate) mod tests {
         /// 結束組字、文字留在文件裡成為已提交（系統相容層替程式完成組字，#66）。
         pub(crate) fn end_composition(&self) {
             *self.live.borrow_mut() = None;
+        }
+        /// 宿主自己處理沒被輸入法吃下的退格（#400）：刪掉插入點前一個字。插入點在組字範圍裡時組字範圍跟著縮短，
+        /// 同 Chromium 在組字中照樣刪字、組字還留著。
+        pub(crate) fn host_backspace(&self) {
+            let at = self.caret.get();
+            if at == 0 {
+                return;
+            }
+            self.text.borrow_mut().remove(at - 1);
+            self.caret.set(at - 1);
+            if let Some(span) = self.live.borrow().as_ref() {
+                if span.start.get() < at && at <= span.end.get() {
+                    span.end.set(span.end.get() - 1);
+                }
+            }
+        }
+        /// 整份文件的文字。
+        pub(crate) fn all_text(&self) -> String {
+            String::from_utf16(&self.text.borrow()).unwrap()
         }
         /// 已提交的文字：整份文件扣掉進行中的組字。IMM32 程式只看得到這部分（系統相容層的結果字串）。
         pub(crate) fn committed(&self) -> String {

@@ -15,6 +15,15 @@ pub const GUID_DISPLAY_ATTR_CORRECTED: GUID =
 pub const GUID_DISPLAY_ATTR_MARKED: GUID = GUID::from_u128(0x7f850af6_4e7a_4b41_a24f_baeca02ce683);
 /// 中英混打時按空白會組成中文的數字（#162）。
 pub const GUID_DISPLAY_ATTR_READING: GUID = GUID::from_u128(0xcbedd798_5d14_4f4d_9917_26b934dfa003);
+/// 游標所在的字（#394）：同上四種的外觀，屬性改成 TF_ATTR_TARGET_CONVERTED（比照微軟注音）。
+pub const GUID_DISPLAY_ATTR_INPUT_TARGET: GUID =
+    GUID::from_u128(0xac9148f5_fc4a_44fa_82a0_d55480b1555d);
+pub const GUID_DISPLAY_ATTR_LOCKED_TARGET: GUID =
+    GUID::from_u128(0x1ff0693e_26ab_4326_b0aa_e9729078e57f);
+pub const GUID_DISPLAY_ATTR_CORRECTED_TARGET: GUID =
+    GUID::from_u128(0x3a6cb9b5_ec18_4bb2_b782_226ba45a988d);
+pub const GUID_DISPLAY_ATTR_READING_TARGET: GUID =
+    GUID::from_u128(0x0ed0f49b_bd35_4ce4_b1fb_549e401e91b5);
 
 /// zh-TW。
 pub const LANGID: u16 = 0x0404;

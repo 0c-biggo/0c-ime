@@ -94,9 +94,10 @@ final class LingxiInputController: IMKInputController {
     }
 
     private func showModeHint(_ client: IMKTextInput) {
+        // #388：設定「切換中英時在游標旁提示」關閉時不畫（選單列的圖示照常）。
         // #146：Caps 關閉不一定回注音；只顯示核心已確認的模式。
         // 冷啟動／排隊時快照仍可能是舊的，與 Shift 一樣不先猜測提示。
-        guard !queued.isProcessing, queued.isEmpty, let mode = snapshot?.mode else { return }
+        guard session.modeSwitchHint, !queued.isProcessing, queued.isEmpty, let mode = snapshot?.mode else { return }
         hint.level = panel.level
         hint.showHint(mode == "english" ? "英" : "中", at: caretRect(client))
     }
@@ -136,6 +137,9 @@ final class LingxiInputController: IMKInputController {
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        // 主執行緒停頓（#391）：這個鍵連同引擎往返與對 App 的呼叫花了 0.3 秒以上就記一次（ShellStats）。
+        let started = ShellStats.shared.mark()
+        defer { ShellStats.shared.noteStall("key", since: started) }
         guard let event, let client = sender as? IMKTextInput else { return false }
         RetireMonitor.shared.noteKey()
         if event.type == .keyDown {
@@ -184,6 +188,8 @@ final class LingxiInputController: IMKInputController {
     // 系統每次組字更新後都會要一次選單（一個按鍵一次），這裡只讀快取、不做同步查詢，查詢都丟到背景並節流（#148）：
     // 主執行緒卡住時系統把按鍵原樣交給 App（變英文），選單裡靈犀的項目只剩「……」。
     override func menu() -> NSMenu! {
+        let started = ShellStats.shared.mark()
+        defer { ShellStats.shared.noteStall("menu", since: started) }
         let menu = NSMenu()
         menu.autoenablesItems = false
         UpdateMenuMonitor.shared.refreshForMenu()
@@ -234,6 +240,8 @@ final class LingxiInputController: IMKInputController {
     /// 引擎寫設定檔），在游標旁提示「已切換為輸出簡體字／繁體字」。IMKit 的 sender 是 infoDictionary，這裡不需要它。
     /// 舊引擎或引擎還沒起來時退回 0c-update set output-simplified … -apply -notify。
     @objc func simplifiedMenuAction(_ sender: Any?) {
+        let started = ShellStats.shared.mark()
+        defer { ShellStats.shared.noteStall("menu_action", since: started) }
         let on = !(Self.simplifiedState() ?? false)
         // 跟按鍵一樣在 queued.perform 裡請求與畫出：組字中切換時 render 要把換過字的組字交給 App（queued.present），
         // 不在 perform 裡就踩到 RequestQueue 的 precondition，整個輸入法當掉（#347）。
@@ -262,6 +270,8 @@ final class LingxiInputController: IMKInputController {
     }
 
     override func activateServer(_ sender: Any!) {
+        let started = ShellStats.shared.mark()
+        defer { ShellStats.shared.noteStall("activate", since: started) }
         ShellStats.shared.noteActivate()
         floating.reset()
         compositionAnchor = nil
@@ -283,6 +293,8 @@ final class LingxiInputController: IMKInputController {
     }
 
     override func deactivateServer(_ sender: Any!) {
+        let started = ShellStats.shared.mark()
+        defer { ShellStats.shared.noteStall("deactivate", since: started) }
         ShellStats.shared.noteDeactivate()
         dropQueued()
         capsMode = false
@@ -304,6 +316,8 @@ final class LingxiInputController: IMKInputController {
     /// App 要求結束組字（點到別處、網頁把輸入框 blur 等）。輸入法自己因按鍵、失焦送出組字走 commitNow，不經過這裡。
     /// 剛把組字交給 App 就被結束的是 App 自己結束的（#84）：這段組字不送出，改畫在面板。
     override func commitComposition(_ sender: Any!) {
+        let started = ShellStats.shared.mark()
+        defer { ShellStats.shared.noteStall("commit", since: started) }
         toggleArmed = false // 點到別處等由系統結束組字的時機；沒有組字時也不再放回注音
         guard let client = sender as? IMKTextInput else { return }
         forgetDigit(client) // 點到別處：游標不一定還在剛打的數字後面（#337）；組字中由下面的送出清掉
@@ -417,6 +431,8 @@ final class LingxiInputController: IMKInputController {
         let started = ProcessInfo.processInfo.systemUptime
         retry = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             guard let self else { return }
+            let tick = ShellStats.shared.mark() // 不能叫 started：下面的 5 秒放棄用的是排程開始的時間
+            defer { ShellStats.shared.noteStall("replay", since: tick) }
             guard !self.bypassSecureInput(client), !self.queued.isProcessing, !self.rendering else { return }
             if self.session.ready() {
                 self.retry?.invalidate()

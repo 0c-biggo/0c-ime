@@ -66,3 +66,39 @@ func TestMissingDirectoryIsNotBusy(t *testing.T) {
 		t.Errorf("錯誤應指出鎖檔：%v", err)
 	}
 }
+
+// Held 只探測、不留痕跡（#378）：0c-update 用它分辨「沒有引擎」與「引擎還沒開始服務」。
+func TestHeldProbesWithoutTakingOverTheLock(t *testing.T) {
+	dir := t.TempDir()
+	if Held(dir) {
+		t.Fatal("沒有鎖檔時不算有人持有")
+	}
+	if _, err := os.Stat(filepath.Join(dir, FileName)); !os.IsNotExist(err) {
+		t.Fatalf("探測不應建立鎖檔：%v", err)
+	}
+	l, err := TryLock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := Owner(dir)
+	if !Held(dir) || !Held(dir) {
+		t.Fatal("引擎握著鎖時要回報持有，探測幾次都一樣")
+	}
+	if Owner(dir) != owner {
+		t.Fatalf("探測不應改寫持有者：%q → %q", owner, Owner(dir))
+	}
+	if _, err := TryLock(dir); !errors.Is(err, ErrBusy) {
+		t.Fatalf("探測之後鎖仍在原持有者手上：%v", err)
+	}
+	if err := l.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if Held(dir) {
+		t.Fatal("放開之後不算持有")
+	}
+	again, err := TryLock(dir)
+	if err != nil {
+		t.Fatalf("探測沒有留下鎖：%v", err)
+	}
+	again.Release()
+}

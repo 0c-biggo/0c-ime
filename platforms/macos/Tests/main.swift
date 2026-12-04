@@ -415,6 +415,31 @@ func run() throws {
         .write(to: directory.appendingPathComponent("settings.json"))
     _ = try key(" ")
     check(session.simplifiedHotkey, "open reply carries simplified_hotkey=true once the setting is on")
+    check(session.modeSwitchHint, "mode_switch_hint defaults on when the settings file has no such field")
+    session.reset()
+    stop()
+
+    // #388：「切換中英時在游標旁提示」關閉後引擎重啟，open 回報 mode_switch_hint=false，外殼就不畫「中」「英」；
+    // 舊引擎沒有這一項時照舊提示。
+    try Data(#"{"schema":1,"selection":"statistical","punctuation":false,"mode_switch_hint":false}"#.utf8)
+        .write(to: directory.appendingPathComponent("settings.json"))
+    _ = try key(" ")
+    check(!session.modeSwitchHint, "open reply carries mode_switch_hint=false once the setting is off")
+    EngineSession.update(from: ["left_shift": "false"])
+    check(session.modeSwitchHint, "an engine without mode_switch_hint keeps the hint")
+    check(CandidateSize.fontSize == 18, "an engine without candidate_font_size draws the standard 18pt candidates")
+    session.reset()
+    stop()
+
+    // #396：「候選字大小」選特大後引擎重啟，open 回報 candidate_font_size=32，面板照 32 點排版；讀不懂或舊引擎是 18。
+    try Data(#"{"schema":1,"selection":"statistical","punctuation":false,"candidate_size":"extra-large"}"#.utf8)
+        .write(to: directory.appendingPathComponent("settings.json"))
+    _ = try key(" ")
+    check(CandidateSize.fontSize == 32 && CandidateSize.scale > 1.7, "open reply carries candidate_font_size=32 for extra-large")
+    EngineSession.update(from: ["candidate_font_size": "999"])
+    check(CandidateSize.fontSize == 64, "an out-of-range size is clamped")
+    EngineSession.update(from: ["candidate_font_size": "big"])
+    check(CandidateSize.fontSize == 18, "an unreadable size falls back to standard")
     session.reset()
     stop()
 

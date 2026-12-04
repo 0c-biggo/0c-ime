@@ -53,6 +53,13 @@ func Longest(src Source) int {
 	return 0
 }
 
+// BySurface 是 Source 的選用擴充：每個詞面呼叫一次 fn，entries 是它全部的詞條（各個讀音）；詞面的先後固定。
+// entries 只在這次呼叫內有效。給「含詞內的字頻」用（personal.Model.CharUnigrams，#374）：一個字讀某個音時常不常用，
+// 要連它在詞裡出現的次數一起算，同一個詞的幾個讀音只能算一次。
+type BySurface interface {
+	EachSurface(fn func(surface string, entries []Entry))
+}
+
 // Continuer 是 Source 的選用擴充：對每個讀音以 prefix 加上 y 開頭的詞條的下一個音節 y 呼叫 add
 // （可能重複），回報是否支援。結果與「對每個 y 問 HasPrefix(prefix+y)」相同；簡拼展開的位置有上百個讀音，
 // 解碼器改順著詞庫裡實際接得上的音節走，不逐一試。prefix 是空的時候不必支援。
@@ -186,6 +193,21 @@ func (m *Mem) Lookup(surface string) []Entry {
 
 // All 走訪所有詞條（與 Compact.All 相同的介面）。
 func (m *Mem) All(fn func(Entry)) { m.Walk(fn) }
+
+// EachSurface 實作 BySurface：詞面依走訪時第一次出現的順序（只供測試規模的詞庫）。
+func (m *Mem) EachSurface(fn func(surface string, entries []Entry)) {
+	var order []string
+	groups := map[string][]Entry{}
+	m.Walk(func(e Entry) {
+		if _, ok := groups[e.Surface]; !ok {
+			order = append(order, e.Surface)
+		}
+		groups[e.Surface] = append(groups[e.Surface], e)
+	})
+	for _, w := range order {
+		fn(w, groups[w])
+	}
+}
 
 // Load 讀取 TSV：詞面、讀音（空白分隔）、P(r|w)（可省略，預設 1）、旗標（可省略；correction）。
 // 以 # 起始的行與空行略過。

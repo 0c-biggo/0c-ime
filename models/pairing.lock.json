@@ -1,24 +1,24 @@
 {
-  "dictionary_manifest_sha256": "f2fa260f9c48f9c8f9371c63b4521105ba488f462bd06e13be42543d067177d1",
+  "dictionary_manifest_sha256": "ca4b67c28479e829127478651cebf2ae2033b5c9080f0f680ddf556beb011108",
   "models_lock_sha256": "84f5195065b5b4e3124d2af0e09c874b08a0be9eec0db354f61f7e3647adfdb7",
   "packages": {
     "punct": {
       "manifest.json": {
-        "sha256": "ec2248dc6169457ad190a87c02717215ebc093bd1fff4c10d594da33700a630d",
+        "sha256": "330412ba2c837036f908bf6d3c5f5257b3575b4809e4182a13cb918ca1eab92e",
         "size": 556
       },
       "vocab.json": {
-        "sha256": "0beb1b377ce87e8449409903a6df81270291c2ff5706e51c98b90d918b82edd3",
+        "sha256": "fc8c504d82748318632b9e6710cb9393aea13c05604015eb3ec3eb303e80ec75",
         "size": 312708
       }
     },
     "select": {
       "manifest.json": {
-        "sha256": "7236647c74734c334cf726194a637b71d1422ae195ea60fa042fcde5a7552481",
+        "sha256": "ff1aca42d22d7695fb1dae9733784233ec914131c670e0a7073134a02a9fabc2",
         "size": 1165
       },
       "vocab.json": {
-        "sha256": "0beb1b377ce87e8449409903a6df81270291c2ff5706e51c98b90d918b82edd3",
+        "sha256": "fc8c504d82748318632b9e6710cb9393aea13c05604015eb3ec3eb303e80ec75",
         "size": 312708
       }
     }

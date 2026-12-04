@@ -18,7 +18,9 @@ import (
 // 小鶴雙拼的快照基準（#370，同 TestPinyinSessionGolden）：亂數詞庫上打 120 段，兩種設定（不打聲調關：等聲調或空白；
 // 開：逐字轉換）。混著打聲調、不打聲調、音節後的聲調數字、j q x y 後面的 ü 打 v、空白、退格（音節中與音節後）、
 // 打錯的第二鍵、Esc、方向鍵、開候選選字與送出。每一筆是那一段所有快照 JSON 的雜湊；改動雙拼的行為時要確認差異是
-// 預期的再重新產生：
+// 預期的再重新產生。#379（打了聲調的單一音節，候選第一個是組字條上的字）變了 3 段：第 49、81 段是單獨一個打了聲調的
+// 音節按 ↓，組字條的字從第二個排到第一個（第 81 段腳本接著按 2，選到的字跟著換、也學了起來）；第 86 段是同一個
+// session 之後再打同一個音節，顯示的是第 81 段學到的字。
 //
 //	ZERO_C_WRITE_GOLDEN=$PWD/core/session/testdata/xiaohe-golden.json go test ./core/session -run TestXiaoheSessionGolden
 func TestXiaoheSessionGolden(t *testing.T) {

@@ -30,6 +30,8 @@ func keywords(key string) []string {
 		return []string{"選字", "前面", "後面"}
 	case "advance-after-select":
 		return []string{"候選", "移動"}
+	case "candidate-size": // #396：家人眼力不好想放大候選字
+		return []string{"字體", "字型", "字級", "看不清楚", "老花眼", "Font"}
 	case "candidate-layout":
 		return []string{"候選窗", "直式", "橫式", "垂直", "水平"}
 	case "output-simplified":
@@ -48,6 +50,8 @@ func keywords(key string) []string {
 		return []string{"半形", "逗號", "句號", "Control"}
 	case "caps-lock-english":
 		return []string{"大寫", "CapsLock"}
+	case "mode-switch-hint":
+		return []string{"中英提示", "模式", "指示器", "跳出", "遮住", "CapsLock"}
 	case "toneless":
 		return []string{"免聲調", "無聲調", "音調", "拼音"}
 	case "shift-symbol-halfwidth":

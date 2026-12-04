@@ -63,7 +63,7 @@ func tsfSample(now time.Time) string {
 
 func TestSummarizeTSFLogGroupsJudgmentsPerProgram(t *testing.T) {
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
-	s := summarizeTSFLog(strings.NewReader(tsfSample(now)), now)
+	s := summarizeTSFLog(strings.NewReader(tsfSample(now)), now, nil)
 	byExe := map[string]*tsfApp{}
 	var order []string
 	for _, app := range s.Apps {
@@ -110,7 +110,7 @@ func TestSummarizeTSFLogGroupsJudgmentsPerProgram(t *testing.T) {
 
 func TestSummarizeTSFLogLeavesOutKeysPathsAndEngineMessages(t *testing.T) {
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
-	b, err := json.Marshal(summarizeTSFLog(strings.NewReader(tsfSample(now)), now))
+	b, err := json.Marshal(summarizeTSFLog(strings.NewReader(tsfSample(now)), now, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestSummarizeTSFLogLimitsPrograms(t *testing.T) {
 	for i := 0; i < tsfAppsLimit+10; i++ {
 		fmt.Fprintf(&b, "%d pid=%d activate 開始 exe=app%02d.exe tid=1\n", now.Add(time.Duration(i-100)*time.Minute).UnixMilli(), 1000+i, i)
 	}
-	s := summarizeTSFLog(strings.NewReader(b.String()), now)
+	s := summarizeTSFLog(strings.NewReader(b.String()), now, nil)
 	if len(s.Apps) != tsfAppsLimit || s.Apps[0].Exe != fmt.Sprintf("app%02d.exe", tsfAppsLimit+9) {
 		t.Fatalf("留下 %d 個，第一個 %s", len(s.Apps), s.Apps[0].Exe)
 	}
@@ -152,7 +152,7 @@ func TestSummarizeTSFLogLimitsPrograms(t *testing.T) {
 func TestTSFAppsFromFileReadsOnlyTheTail(t *testing.T) {
 	now := time.Now()
 	path := filepath.Join(t.TempDir(), "tsf.log")
-	if s := tsfAppsFromFile(path, now); s != nil {
+	if s := tsfAppsFromFile(path, now, nil); s != nil {
 		t.Fatalf("沒有檔案時 = %+v", s)
 	}
 	old := fmt.Sprintf("%d pid=1 activate 開始 exe=head.exe tid=1\n", now.Add(-time.Hour).UnixMilli())
@@ -161,8 +161,81 @@ func TestTSFAppsFromFileReadsOnlyTheTail(t *testing.T) {
 	if err := os.WriteFile(path, []byte(old+filler+tail), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := tsfAppsFromFile(path, now)
+	s := tsfAppsFromFile(path, now, nil)
 	if s == nil || !s.Partial || len(s.Apps) != 1 || s.Apps[0].Exe != "tail.exe" {
 		t.Fatalf("只讀尾端 = %+v", s)
+	}
+}
+
+// #392：外殼在 Activate 與開 session 時發現自己是更新換下的舊 DLL（0c_tsf.dll.old-*），緊接在 activate 開始之後記一行。
+// 狀態摘要只標還在跑、而且最後一次啟用之後仍記著舊 DLL 的行程；重開的程式（新行程）或改載新版的行程不標。
+func TestSummarizeTSFLogMarksProgramsStillOnTheOldDLL(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	at := func(ago time.Duration) int64 { return now.Add(-ago).UnixMilli() }
+	old := "0c_tsf.dll.old-0.2.17-ab12cd"
+	lines := []string{
+		// Edge 更新前就開著：更新後重開 session 時發現（Activate 之後才發生的更新）。
+		fmt.Sprintf("%d pid=10 activate 開始 exe=msedge.exe tid=1", at(5*time.Hour)),
+		fmt.Sprintf("%d pid=10 activate 完成 exe=msedge.exe tid=1 ui_less=false", at(5*time.Hour)),
+		fmt.Sprintf("%d pid=10 open: session=3 server=abc data=def", at(time.Hour)),
+		fmt.Sprintf("%d pid=10 舊版 DLL：%s，重開這個程式才會改用新版 exe=msedge.exe", at(time.Hour), old),
+		// Firefox：舊行程記過舊 DLL，之後使用者重開，新行程沒有。
+		fmt.Sprintf("%d pid=20 activate 開始 exe=firefox.exe tid=1", at(3*time.Hour)),
+		fmt.Sprintf("%d pid=20 舊版 DLL：%s，重開這個程式才會改用新版 exe=firefox.exe", at(3*time.Hour), old),
+		fmt.Sprintf("%d pid=21 activate 開始 exe=firefox.exe tid=1", at(2*time.Hour)),
+		// 記事本：同一個行程卸載舊 DLL 後改載新版，之後的啟用沒有那一行。
+		fmt.Sprintf("%d pid=30 activate 開始 exe=notepad.exe tid=1", at(4*time.Hour)),
+		fmt.Sprintf("%d pid=30 舊版 DLL：%s，重開這個程式才會改用新版 exe=notepad.exe", at(4*time.Hour), old),
+		fmt.Sprintf("%d pid=30 activate 開始 exe=notepad.exe tid=2", at(30*time.Minute)),
+		// 32 位元程式載著 x86 那份舊 DLL（同樣的命名，在 tsf\x86\）。
+		fmt.Sprintf("%d pid=40 activate 開始 exe=game.exe tid=1 x86", at(20*time.Minute)),
+		fmt.Sprintf("%d pid=40 舊版 DLL：%s-2，重開這個程式才會改用新版 exe=game.exe", at(20*time.Minute), old),
+		// 記過舊 DLL、之後結束的程式：running 說不在。
+		fmt.Sprintf("%d pid=50 activate 開始 exe=closed.exe tid=1", at(10*time.Minute)),
+		fmt.Sprintf("%d pid=50 舊版 DLL：%s，重開這個程式才會改用新版 exe=closed.exe", at(10*time.Minute), old),
+	}
+	log := strings.Join(lines, "\n") + "\n"
+	alive := map[int]bool{10: true, 20: false, 21: true, 30: true, 40: true, 50: false}
+	var asked []string
+	running := func(pid int, exe string, when time.Time) bool {
+		asked = append(asked, fmt.Sprintf("%d:%s", pid, exe))
+		if when.IsZero() || when.After(now) {
+			t.Fatalf("時間 = %v", when)
+		}
+		return alive[pid]
+	}
+	s := summarizeTSFLog(strings.NewReader(log), now, running)
+	got := map[string]string{}
+	for _, app := range s.Apps {
+		got[app.Exe] = app.OldDLL
+		if slices.ContainsFunc(app.Details, func(d string) bool { return strings.Contains(d, "舊版") }) {
+			t.Fatalf("舊 DLL 不放細節：%q", app.Details)
+		}
+		if app.Exe == "msedge.exe" && app.Events["old_dll"] != 1 {
+			t.Fatalf("msedge events = %v", app.Events)
+		}
+	}
+	want := map[string]string{"msedge.exe": old, "firefox.exe": "", "notepad.exe": "", "game.exe": old + "-2", "closed.exe": ""}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("old_dll = %v，要 %v", got, want)
+	}
+	slices.Sort(asked)
+	if fmt.Sprint(asked) != "[10:msedge.exe 20:firefox.exe 40:game.exe 50:closed.exe]" {
+		t.Fatalf("查了 %v", asked)
+	}
+	b, _ := json.Marshal(s)
+	if !strings.Contains(string(b), `"old_dll":"`+old+`"`) {
+		t.Fatalf("JSON = %s", b)
+	}
+	// 不查行程（nil）時，最後一次啟用之後記著舊 DLL 的都標：msedge、firefox 的 pid 20、game、closed。
+	s = summarizeTSFLog(strings.NewReader(log), now, nil)
+	n := 0
+	for _, app := range s.Apps {
+		if app.OldDLL != "" {
+			n++
+		}
+	}
+	if n != 4 {
+		t.Fatalf("不查行程時標了 %d 個", n)
 	}
 }

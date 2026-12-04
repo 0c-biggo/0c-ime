@@ -49,6 +49,15 @@ func (s *contextScore) PriorMass(l, w string) float64      { return s.mix(l, w, 
 func (s *contextScore) HasContext(l string) bool           { return l == lm.BOS || s.Model.HasContext(l) }
 func (s *contextScore) DocumentContext() (string, float64) { return s.left, s.weight }
 
+// 學到的計數帶讀音（#375）：同 session 的 documentScorer。
+func (s *contextScore) ArcProb(_ any, l string, e lexicon.Entry) (float64, bool) {
+	return s.mix(l, e.Surface, func(l, _ string) float64 { return s.Model.ReadingProb(l, e) }), true
+}
+func (s *contextScore) ReadingTerms(_ any, l string, e lexicon.Entry) (float64, float64, bool) {
+	prob, _ := s.ArcProb(nil, l, e)
+	return s.PriorMass(l, e.Surface), prob, true
+}
+
 type sample struct {
 	ID          string `json:"id"`
 	Left        string `json:"left"`

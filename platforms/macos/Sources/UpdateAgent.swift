@@ -69,8 +69,23 @@ final class UpdateAgentMonitor: NSObject, UNUserNotificationCenterDelegate {
     static let category = "update-agent-disabled"
     private var timer: Timer?
 
-    private static var updateDir: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/0c/update")
+    /// 跟系統打交道的部分（測試換成假的，Tests/UpdateAgent）：SMAppService 的查詢與補註冊、這個行程是不是 Input Methods 裡
+    /// 目前的 App、0c-update 的狀態目錄與發通知。status、register 一律在背景執行緒呼叫，其他在主執行緒。
+    struct Host {
+        var status: () -> SMAppService.Status = { UpdateAgent.service.status }
+        var register: () -> Void = { try? UpdateAgent.service.register() }
+        /// 被更新移入備份後仍在執行時不碰 SMAppService：macOS 15 會把背景項目的登記改成呼叫者現在所在的位置（備份），
+        /// 排程就一直執行備份裡的舊 0c-update（#205）。這時選單不顯示排程狀態，交接後由新版的行程接手。
+        var servedHere: () -> Bool = { HandoverMonitor.shared.atLaunchPath }
+        var updateDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/0c/update")
+        var notify: () -> Void = { UpdateAgentMonitor.postDisabledNotice() }
+    }
+
+    private let host: Host
+
+    init(host: Host = Host()) {
+        self.host = host
+        super.init()
     }
 
     func start() {
@@ -88,17 +103,14 @@ final class UpdateAgentMonitor: NSObject, UNUserNotificationCenterDelegate {
     private var statusQuerying = false
     private var lastStatusRefresh = -TimeInterval.infinity
 
-    /// 被更新移入備份後仍在執行時不碰 SMAppService：macOS 15 會把背景項目的登記改成呼叫者現在所在的位置（備份），
-    /// 排程就一直執行備份裡的舊 0c-update（#205）。這時選單不顯示排程狀態，交接後由新版的行程接手。
-    private var servedHere: Bool { HandoverMonitor.shared.atLaunchPath }
-
     func refreshStatus(minimumInterval: TimeInterval = 0, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        guard servedHere else { status = nil; return }
+        guard host.servedHere() else { status = nil; return }
         guard !statusQuerying, now - lastStatusRefresh >= minimumInterval else { return }
         statusQuerying = true
         lastStatusRefresh = now
+        let host = self.host
         DispatchQueue.global(qos: .utility).async {
-            let current = UpdateAgent.service.status
+            let current = host.status()
             DispatchQueue.main.async {
                 self.status = current
                 self.statusQuerying = false
@@ -117,29 +129,57 @@ final class UpdateAgentMonitor: NSObject, UNUserNotificationCenterDelegate {
         var last: Date?
     }
 
-    func check(now: Date = Date()) {
-        guard servedHere else { return } // 見 servedHere：備份裡的 App 補註冊會讓排程指著備份
-        defer { refreshStatus() } // 補註冊後選單跟著顯示新狀態
-        let agent = UpdateAgent.service
-        let prefs = Self.loadPreferences()
-        switch agent.status {
+    /// 上一次 check 的背景查詢還沒回來：系統服務卡住時不再開新的，也不讓背景執行緒越積越多。只在主執行緒讀寫。
+    private(set) var checking = false
+
+    /// 啟動後 30 秒、之後每 24 小時一次。SMAppService 的 status 與 register() 是對系統背景項目服務的同步呼叫，
+    /// 服務卡住時會一直等（.15 曾卡約兩天）；在主執行緒上等，組字就整段從 App 消失、下一個鍵以英文進文件（#391）。
+    /// 所以查詢、補註冊與讀寫狀態檔都在背景，結果回主執行緒照原本的規則處理，同 refreshStatus（#148）。
+    func check() {
+        guard host.servedHere(), !checking else { return } // 見 Host.servedHere：備份裡的 App 補註冊會讓排程指著備份
+        checking = true
+        let host = self.host
+        DispatchQueue.global(qos: .utility).async {
+            let prefs = Self.loadPreferences(host.updateDir)
+            let notice = Self.loadNotice(host.updateDir)
+            let current = host.status()
+            DispatchQueue.main.async { self.checked(current, prefs: prefs, notice: notice, now: Date()) }
+        }
+    }
+
+    private func checked(_ current: SMAppService.Status, prefs: Preferences, notice: Notice, now: Date) {
+        // 查詢卡住的期間可能已被更新移入備份：回來時再看一次，備份裡的行程不補註冊也不發通知。
+        guard host.servedHere() else { finishCheck(); return }
+        let host = self.host
+        switch current {
         case .notRegistered:
             // 排程遺失（例如註冊時不在圖形工作階段）：直接補註冊，不打擾使用者。使用者自己移除的不重建。
-            if prefs.schedule_removed != true { try? agent.register() }
+            if prefs.schedule_removed != true {
+                DispatchQueue.global(qos: .utility).async {
+                    host.register()
+                    DispatchQueue.main.async { self.finishCheck() }
+                }
+                return
+            }
         case .enabled:
-            Self.saveNotice(Notice())  // 重新打開後清除提醒紀錄，下次關閉時從第一則開始
+            Self.saveNoticeInBackground(Notice(), in: host.updateDir) // 重新打開後清除提醒紀錄，下次關閉時從第一則開始
         case .requiresApproval:
             // 手動更新也靠排程檢查新版、通知你下載（#340），關掉背景執行一樣要提醒。
-            if prefs.schedule_removed == true || Self.paused(prefs, now: now) { return }
-            var notice = Self.loadNotice()
-            guard Self.due(notice, now: now) else { return }
-            post()
-            notice.count += 1
-            notice.last = now
-            Self.saveNotice(notice)
+            guard prefs.schedule_removed != true, !Self.paused(prefs, now: now), Self.due(notice, now: now) else { break }
+            host.notify()
+            var next = notice
+            next.count += 1
+            next.last = now
+            Self.saveNoticeInBackground(next, in: host.updateDir)
         default:
             break
         }
+        finishCheck()
+    }
+
+    private func finishCheck() {
+        checking = false
+        refreshStatus() // 補註冊後選單跟著顯示新狀態
     }
 
     /// 第一則立即；第二則距上一則 30 天；之後每 90 天。
@@ -157,30 +197,34 @@ final class UpdateAgentMonitor: NSObject, UNUserNotificationCenterDelegate {
         return date.map { $0 > now } ?? false
     }
 
-    private static func loadPreferences() -> Preferences {
+    private static func loadPreferences(_ updateDir: URL) -> Preferences {
         guard let data = try? Data(contentsOf: updateDir.appendingPathComponent("state.json")),
               let prefs = try? JSONDecoder().decode(Preferences.self, from: data) else { return Preferences() }
         return prefs
     }
 
-    private static var noticeURL: URL { updateDir.appendingPathComponent("agent-notice.json") }
+    static let noticeFile = "agent-notice.json"
 
-    private static func loadNotice() -> Notice {
-        guard let data = try? Data(contentsOf: noticeURL) else { return Notice() }
+    static func loadNotice(_ updateDir: URL) -> Notice {
+        guard let data = try? Data(contentsOf: updateDir.appendingPathComponent(noticeFile)) else { return Notice() }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return (try? decoder.decode(Notice.self, from: data)) ?? Notice()
     }
 
-    private static func saveNotice(_ notice: Notice) {
+    private static func saveNoticeInBackground(_ notice: Notice, in updateDir: URL) {
+        DispatchQueue.global(qos: .utility).async { saveNotice(notice, in: updateDir) }
+    }
+
+    private static func saveNotice(_ notice: Notice, in updateDir: URL) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(notice) else { return }
         try? FileManager.default.createDirectory(at: updateDir, withIntermediateDirectories: true)
-        try? data.write(to: noticeURL, options: .atomic)
+        try? data.write(to: updateDir.appendingPathComponent(noticeFile), options: .atomic)
     }
 
-    private func post() {
+    static func postDisabledNotice() {
         let content = UNMutableNotificationContent()
         content.title = "靈犀注音的自動更新已關閉"
         content.body = "在系統設定關閉背景執行後，不會再收到更新與修正。點一下開啟「登入項目」，打開「靈犀注音」即可恢復。"

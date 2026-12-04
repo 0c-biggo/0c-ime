@@ -17,6 +17,7 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 	"github.com/0c-biggo/0c-ime/internal/models"
 	"github.com/0c-biggo/0c-ime/internal/settings"
+	"github.com/0c-biggo/0c-ime/internal/userlock"
 )
 
 // contractSchema 是機器可讀輸出（settings、set、check、status 的 -json）的版本。欄位只增不改；
@@ -52,6 +53,14 @@ func (e usageError) Error() string { return string(e) }
 
 // drainWait 是等引擎在沒有組字時交接退出的上限；測試會縮短它。
 var drainWait = 40 * time.Second
+
+// 套用設定時引擎正在啟動（#378）：等它開始服務的上限與探測間隔，以及怎麼判斷「正在啟動」。測試會替換。
+// 上限只在引擎啟動卡住時用到（乾淨機上啟動不到一秒）；到了就照實回報尚未套用，不猜它讀到哪一份設定。
+var (
+	applyStartWait = 30 * time.Second
+	applyStartPoll = 50 * time.Millisecond
+	engineStarting = userlock.Held
+)
 
 // errReported：錯誤已經以 JSON 輸出，main 只要以非零結束碼離開，不再印第二份訊息。
 var errReported = errors.New("error reported as JSON")
@@ -155,7 +164,7 @@ func featuresOf() features { return features{Vocab: true, PersonalReset: true, U
 // runningValues 把引擎 health 回報的啟動配置換成設定的命令列寫法；沒有回報的項目不出現。
 func runningValues(info map[string]string) map[string]string {
 	out := map[string]string{}
-	for _, key := range []string{"candidate-cursor", "candidate-layout", "emoji-shortcut", "keyboard-layout", "toggle-key", "shift-tap-ms", "mode-memory", "start-mode", "selection-keys"} {
+	for _, key := range []string{"candidate-cursor", "candidate-layout", "candidate-size", "emoji-shortcut", "keyboard-layout", "toggle-key", "shift-tap-ms", "mode-memory", "start-mode", "selection-keys"} {
 		if value := info[strings.ReplaceAll(key, "-", "_")]; value != "" {
 			out[key] = value
 		}
@@ -240,6 +249,12 @@ func runningValues(info map[string]string) map[string]string {
 		out["caps-lock-english"] = "on"
 	case "false":
 		out["caps-lock-english"] = "off"
+	}
+	switch info["mode_switch_hint"] { // #388：只有 macOS 列這一項；舊引擎沒有回報時不比較
+	case "true":
+		out["mode-switch-hint"] = "on"
+	case "false":
+		out["mode-switch-hint"] = "off"
 	}
 	switch info["toneless"] { // #150
 	case "true":
@@ -347,7 +362,7 @@ type setOptions struct {
 	repair bool // 設定檔壞掉時改名保留，從預設值重新開始
 }
 
-const setUsage = "用法：0c-update set selection neural|statistical、set punctuation on|off、set document-context on|off、set mixed-input on|off、set english-autocomplete on|off、set left-shift on|off、set shift-tap-ms 200|300|400|500|600、set esc-clear on|off、set space-selects on|off、set candidate-cursor before|after、set advance-after-select on|off、set output-simplified on|off、set simplified-hotkey on|off、set ctrl-punctuation on|off、set shift-symbol-halfwidth off|on|all、set cjk-latin-space off|on|all、set zhuyin-error-hint on|off、set personal-learning on|off、set caps-lock-english on|off（Windows、Linux）、set toneless on|off、set keyboard-layout standard|eten|hsu|pinyin|xiaohe、set fuzzy-z-zh|fuzzy-c-ch|fuzzy-s-sh|fuzzy-en-eng off|select|auto [鍵 值 ...] [-apply] [-notify] [-json] [-repair]"
+const setUsage = "用法：0c-update set selection neural|statistical、set punctuation on|off、set document-context on|off、set mixed-input on|off、set english-autocomplete on|off、set left-shift on|off、set shift-tap-ms 200|300|400|500|600、set esc-clear on|off、set space-selects on|off、set candidate-cursor before|after、set advance-after-select on|off、set output-simplified on|off、set simplified-hotkey on|off、set ctrl-punctuation on|off、set shift-symbol-halfwidth off|on|all、set cjk-latin-space off|on|all、set zhuyin-error-hint on|off、set personal-learning on|off、set caps-lock-english on|off（Windows、Linux）、set mode-switch-hint on|off（macOS）、set candidate-size standard|large|extra-large（macOS、Windows）、set toneless on|off、set keyboard-layout standard|eten|hsu|pinyin|xiaohe、set fuzzy-z-zh|fuzzy-c-ch|fuzzy-s-sh|fuzzy-en-eng off|select|auto [鍵 值 ...] [-apply] [-notify] [-json] [-repair]"
 
 func parseSetArgs(args []string) (setOptions, error) {
 	var o setOptions
@@ -453,7 +468,7 @@ func runSet(base string, dial autoupdate.Dialer, o setOptions, notice func(strin
 			res.Apply = applyView{Requested: true, State: applyApplied}
 			return res, nil
 		}
-		res.Apply = applySettings(dial, notice)
+		res.Apply = applySettings(base, dial, notice)
 		ensureEngineService(base) // 引擎交接退出後立刻叫起常駐引擎（#120）
 	}
 	return res, nil
@@ -480,17 +495,35 @@ func liveSimplified(changes []changeView) (on, ok bool) {
 
 // applySettings 請引擎在沒有組字時存檔退出；外殼的下一個按鍵會以新設定重新啟動引擎。
 // 設定此時已儲存：套用失敗不是設定失敗，結果以 State 說明。
-func applySettings(dial autoupdate.Dialer, notice func(string)) applyView {
+//
+// 連不上引擎不等於沒有引擎（#378）：引擎在開始服務之前就讀了設定檔（cmd/0c-server 的 serve：先載入資料包、
+// 讀設定、準備模型，最後才監聽），這段時間寫進去的設定它看不到，之後也沒有人再通知它。所以連不上時再看
+// 個人資料的寫入者鎖：引擎從載入資料包之前到結束都握著它。鎖有人握著就是引擎正在啟動（或前一個引擎還在存檔），
+// 等到它開始服務再照一般流程請它交接；鎖沒人握著才是真的沒有引擎，之後啟動的引擎讀到的一定是新設定。
+// 兩種情況都不靠時間猜：設定檔先寫好才看鎖，引擎先拿鎖才讀設定檔，「讀到舊檔的引擎」一定看得到。
+func applySettings(base string, dial autoupdate.Dialer, notice func(string)) applyView {
 	v := applyView{Requested: true}
-	info, running, err := autoupdate.Health(dial)
-	if err != nil {
-		v.State, v.Detail = applyFailed, err.Error()
-		return v
-	}
-	if !running {
-		v.State = applyEngineStopped
-		restartResidentEngine()
-		return v
+	var info map[string]string
+	for deadline := time.Now().Add(applyStartWait); ; time.Sleep(applyStartPoll) {
+		var running bool
+		var err error
+		if info, running, err = autoupdate.Health(dial); err != nil {
+			v.State, v.Detail = applyFailed, err.Error()
+			return v
+		}
+		if running {
+			break
+		}
+		if !engineStarting(base) {
+			v.State = applyEngineStopped
+			restartResidentEngine()
+			return v
+		}
+		if !time.Now().Before(deadline) {
+			// 啟動中的引擎一直沒有開始服務：它讀到的可能是舊設定，不能說下一個按鍵起生效。
+			v.State, v.Detail = applyTimeout, "引擎正在啟動，還沒有開始服務；無法確認它讀到的是新設定"
+			return v
+		}
 	}
 	if info["composing"] != "0" && info["settings_deferred_apply"] == "true" {
 		if err := autoupdate.DeferSettings(dial); err != nil {
@@ -503,7 +536,7 @@ func applySettings(dial autoupdate.Dialer, notice func(string)) applyView {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	err = autoupdate.Drain(ctx, dial, drainWait)
+	err := autoupdate.Drain(ctx, dial, drainWait)
 	if err == nil {
 		v.State = applyApplied
 		restartResidentEngine()

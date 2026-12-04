@@ -272,10 +272,135 @@ precondition(!panel.isVisible || descendants(panel.contentView!, of: Composition
 let empty = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":false,"cursor":{"utf16":0},"mode":"zhuyin"}"#.utf8))
 panel.show(empty, at: .zero)
 precondition(!panel.isVisible, "empty snapshot must hide the panel")
+// #396：候選字大小。特大（32 點）時候選字、選字鍵、附註、頁碼、提示、浮動組字與「中」「英」一起放大，
+// 直排、多排、橫排的列與格子不重疊、不截斷，面板留在螢幕內；標準 18 點的排版跟以前相同。
+func save(_ name: String) throws {
+    guard CommandLine.arguments.count > 1, let view = panel.contentView,
+          let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    if let png = bitmap.representation(using: .png, properties: [:]) {
+        try png.write(to: URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent(name))
+    }
+}
+func fontSize(_ field: NSTextField, at index: Int = 0) -> CGFloat? {
+    (field.attributedStringValue.attribute(.font, at: index, effectiveRange: nil) as? NSFont)?.pointSize ?? field.font?.pointSize
+}
+func frames(_ views: [NSView]) -> [NSRect] { views.map { $0.convert($0.bounds, to: panel.contentView) } }
+func noOverlap(_ rects: [NSRect]) -> Bool {
+    for (i, a) in rects.enumerated() { for b in rects[(i + 1)...] where a.insetBy(dx: 0.5, dy: 0.5).intersects(b) { return false } }
+    return true
+}
+let sizedJSON = #"{"handled":true,"cursor":{"utf16":2},"mode":"zhuyin","preedit":[{"text":"世界","style":"normal"}],"candidates":{"items":[{"id":1,"text":"世界","key":"1","label":"common"},{"id":2,"text":"視界","key":"2"},{"id":3,"text":"市界","key":"3","note":"近音 ㄕˋ ㄐㄧㄝˋ"},{"id":4,"text":"試","key":"4"},{"id":5,"text":"式","key":"5"},{"id":6,"text":"世","key":"6"},{"id":7,"text":"室","key":"7"},{"id":8,"text":"士","key":"8"},{"id":9,"text":"視","key":"9"},{"id":10,"text":"示","key":"0"}],"page":0,"pages":4,"highlight":0,"title":"修改「世界」 · Tab 切換詞長","step_keys":true COLUMNS},"suggestion":"和平"}"#
+var heights: [CGFloat: CGFloat] = [:]
+for points: CGFloat in [18, 24, 32] {
+    CandidateSize.fontSize = points
+    for (layout, columns) in [("vertical", ""), ("grid", #","columns":5"#), ("horizontal", #","columns":10"#)] {
+        let sized = try JSONDecoder().decode(Snapshot.self, from: Data(sizedJSON.replacingOccurrences(of: " COLUMNS", with: columns).utf8))
+        // 右下角：放不下時往上、往左移，仍在螢幕內。
+        panel.show(sized, at: NSRect(x: bounds.maxX - 1, y: bounds.minY + 1, width: 1, height: 20), composition: true)
+        panel.contentView!.layoutSubtreeIfNeeded()
+        precondition(bounds.contains(panel.frame), "\(layout) \(points)pt panel stays on screen at the bottom-right edge: \(panel.frame) in \(bounds)")
+        // 放不下時縮字級（橫排十個候選在一般螢幕上放不下一排）；以下照實際的字級檢查。標準字級不縮、只排一次。
+        let requested = points
+        let points = panel.fittedPoints!
+        precondition(points <= requested && points >= 18 && (requested > 18 || panel.measuredSizes == [18]), "\(layout) \(requested)pt fitted \(points)")
+        let rows = descendants(panel.contentView!, of: NSButton.self)
+        precondition(rows.count == 10, "\(layout) \(points)pt keeps every candidate")
+        let rowFrames = frames(rows)
+        precondition(noOverlap(rowFrames), "\(layout) \(points)pt candidate rows must not overlap: \(rowFrames)")
+        precondition(rowFrames.allSatisfy { panel.contentView!.bounds.contains($0) }, "\(layout) \(points)pt rows stay inside the panel")
+        for row in rows {
+            let fields = descendants(row, of: NSTextField.self)
+            precondition(fontSize(fields[0]) == points, "\(layout) candidate text is \(points)pt")
+            let text = fields[0].convert(fields[0].bounds, to: row)
+            precondition(text.height >= fields[0].intrinsicContentSize.height - 0.5 && row.bounds.contains(text.insetBy(dx: 0.5, dy: 0.5)),
+                         "\(layout) \(points)pt candidate text is not clipped: \(text) in \(row.bounds), intrinsic \(fields[0].intrinsicContentSize), text \(fields[0].stringValue)")
+            if let badge = fields.last, badge !== fields[0], !badge.stringValue.isEmpty {
+                precondition(badge.font?.pointSize == 12 * points / 18, "badge scales with the candidates")
+                let badgeFrame = badge.convert(badge.bounds, to: row)
+                precondition(!badgeFrame.insetBy(dx: 0.5, dy: 0.5).intersects(text) && row.bounds.contains(badgeFrame.insetBy(dx: 0.5, dy: 0.5)),
+                             "\(layout) \(points)pt badge must not overlap or clip: \(badgeFrame) \(text)")
+            }
+        }
+        let near = descendants(rows[2], of: NSTextField.self)[0]
+        let noteAt = (near.attributedStringValue.string as NSString).range(of: "近音").location
+        precondition(fontSize(near, at: noteAt) == 12 * points / 18, "near-reading note scales")
+        let texts = descendants(panel.contentView!, of: NSTextField.self)
+        let footer = texts.first { $0.stringValue.hasPrefix("1 / 4") }!
+        let heading = texts.first { $0.stringValue == "修改「世界」 · Tab 切換詞長" }!
+        let suggestion = texts.first { $0.accessibilityIdentifier() == "suggestion" }!
+        precondition(footer.font?.pointSize == 12 * points / 18 && heading.font?.pointSize == 12 * points / 18, "footer and title scale")
+        precondition(fontSize(suggestion, at: 2) == points, "suggestion stays at the candidate size")
+        let composition = descendants(panel.contentView!, of: CompositionLine.self)
+        precondition(composition.count == 1 && composition[0].frame.height >= points, "floating composition scales")
+        // 頁尾、標題、補全、浮動組字與候選彼此不重疊，也都在面板裡（換行的頁尾不被截斷）。
+        let all = frames([heading, footer, suggestion, composition[0]]) + [rowFrames.reduce(rowFrames[0]) { $0.union($1) }]
+        precondition(noOverlap(all) && all.allSatisfy { panel.contentView!.bounds.contains($0.insetBy(dx: 0.5, dy: 0.5)) },
+                     "\(layout) \(points)pt lines must not overlap or clip: \(all)")
+        precondition(footer.frame.height >= footer.intrinsicContentSize.height - 0.5, "footer is not cut off")
+        // 放大的多排、橫排：選字鍵＋候選不在格子裡折行（#396；縮字級而不是折行）。沒有附註的格子只有一行字。
+        if layout != "vertical", requested > 18 {
+            let line = ceil(NSFont.systemFont(ofSize: points).boundingRectForFont.height)
+            for row in rows where !(row.accessibilityLabel() ?? "").contains("近音") {
+                let field = descendants(row, of: NSTextField.self)[0]
+                precondition(field.frame.height < line * 1.5, "\(layout) \(requested)pt candidate wraps in its cell: \(field.frame) \(field.stringValue) at \(points)pt")
+            }
+        }
+        if layout == "vertical" { heights[requested] = panel.frame.height }
+        try save("size-\(Int(requested))-\(layout).png")
+        // 同一個大小的下一個快照（換選取的候選）從上次縮到的字級開始，只排一次。
+        let next = try JSONDecoder().decode(Snapshot.self, from: Data(sizedJSON.replacingOccurrences(of: " COLUMNS", with: columns)
+            .replacingOccurrences(of: #""highlight":0"#, with: #""highlight":3"#).utf8))
+        panel.show(next, at: NSRect(x: bounds.maxX - 1, y: bounds.minY + 1, width: 1, height: 20), composition: true)
+        precondition(panel.fittedPoints == points && panel.measuredSizes == [points], "\(layout) \(requested)pt next key lays out once: \(panel.measuredSizes)")
+    }
+    panel.showHint("英", at: NSRect(x: bounds.minX + 40, y: bounds.minY + 200, width: 1, height: 20))
+    let hintLabel = descendants(panel.contentView!, of: NSTextField.self)[0]
+    precondition(hintLabel.font?.pointSize == points && panel.frame.height > points, "the 中／英 hint scales")
+    try save("size-\(Int(points))-hint.png")
+}
+precondition(heights[18]! < heights[24]! && heights[24]! < heights[32]!, "larger sizes make a taller window: \(heights)")
+// 比螢幕還高時縮小字級重排，最後一列候選與頁碼不被截掉（引擎回報的上限 64 點、直排十個候選加提示）。
+CandidateSize.fontSize = 64
+let huge = try JSONDecoder().decode(Snapshot.self, from: Data(sizedJSON.replacingOccurrences(of: " COLUMNS", with: "").utf8))
+panel.show(huge, at: NSRect(x: bounds.midX, y: bounds.midY, width: 1, height: 20), composition: true)
+panel.contentView!.layoutSubtreeIfNeeded()
+precondition(bounds.contains(panel.frame) && panel.contentView!.fittingSize.height <= bounds.height, "an oversized panel shrinks to fit: \(panel.frame)")
+precondition(descendants(panel.contentView!, of: NSTextField.self).contains { $0.stringValue.hasPrefix("1 / 4") }, "the footer is still there")
+// 提示收起、換成短的快照後長回要求的字級（存的是要求的字級，不是上次縮到的）。
+let tight = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":true,"cursor":{"utf16":0},"mode":"zhuyin","candidates":{"items":[{"id":1,"text":"世界","key":"1"}],"page":0,"pages":1,"highlight":0}}"#.utf8))
+panel.show(tight, at: NSRect(x: bounds.midX, y: bounds.midY, width: 1, height: 20))
+precondition(panel.fittedPoints == 64, "a short panel grows back to the requested size: \(String(describing: panel.fittedPoints))")
+precondition(CandidatePanel.ladder(32) == [32, 30, 28, 26, 24, 22, 20, 18] && CandidatePanel.ladder(25) == [25, 23, 21, 19, 18]
+             && CandidatePanel.ladder(18) == [18] && CandidatePanel.ladder(12) == [12], "size ladder")
+// 從哪一級開始找都得到同一個字級，跟從最大一級往下找相同；從上次的字級開始只排一次。
+let ladder32 = CandidatePanel.ladder(32)
+for box in [NSSize(width: 2000, height: 2000), NSSize(width: 1024, height: 708), NSSize(width: 700, height: 500), NSSize(width: 300, height: 300)] {
+    let measure = { (i: Int) in NSSize(width: ladder32[i] * 30 + 2, height: ladder32[i] * 22 + 2) }
+    let top = ladder32.indices.first { !CandidatePanel.overflows(measure($0), NSRect(origin: .zero, size: box)) } ?? ladder32.count - 1
+    for start in ladder32.indices {
+        var calls = 0
+        let found = CandidatePanel.search(ladder32, start: start, bounds: box) { calls += 1; return measure($0) }
+        precondition(found == top && calls <= 3 && (start != top || calls == 1), "search \(box) from \(start): \(found) vs \(top), \(calls) layouts")
+    }
+}
+precondition(CandidatePanel.overflows(NSSize(width: 10, height: 901), NSRect(x: 0, y: 0, width: 1440, height: 900))
+             && !CandidatePanel.overflows(NSSize(width: 1440, height: 900), NSRect(x: 0, y: 0, width: 1440, height: 900)), "overflow check")
+CandidateSize.fontSize = CandidateSize.standard
+precondition(CandidateSize.fontSize(from: [:]) == 18 && CandidateSize.fontSize(from: ["candidate_font_size": "32"]) == 32
+             && CandidateSize.fontSize(from: ["candidate_font_size": "2"]) == 12, "info parsing defaults and clamps")
+// 位置：下方放得下放下方；放不下、上方放得下放上方；上下都放不下時放空間大的一邊再推回螢幕內（不再一律往上、推回來蓋住游標）。
+let screenBox = NSRect(x: 0, y: 0, width: 1440, height: 875)
+let tall = NSSize(width: 300, height: 600)
+precondition(CandidatePanel.origin(for: NSSize(width: 300, height: 200), below: NSRect(x: 100, y: 500, width: 1, height: 20), in: screenBox).y == 296, "below the caret when it fits")
+precondition(CandidatePanel.origin(for: NSSize(width: 300, height: 200), below: NSRect(x: 100, y: 100, width: 1, height: 20), in: screenBox).y == 124, "above when only above fits")
+precondition(CandidatePanel.origin(for: tall, below: NSRect(x: 100, y: 300, width: 1, height: 20), in: screenBox).y == 324 - 49, "neither fits, more room above: above, pushed back on screen")
+precondition(CandidatePanel.origin(for: tall, below: NSRect(x: 100, y: 560, width: 1, height: 20), in: screenBox).y == 0, "neither fits, more room below: below, pushed back on screen")
+precondition(CandidatePanel.origin(for: tall, below: NSRect(x: 1400, y: 560, width: 1, height: 20), in: screenBox).x == 1140, "right edge moves left")
 // #194：App 是隱藏狀態時解除隱藏、不搶前景。以 open -j 隱藏啟動的情況這裡模擬不出來（行程內 hide 之後
 // orderFrontRegardless 自己會解除），真的隱藏啟動要在真機驗收（platforms/macos/README.md）。
 app.hide(nil)
 precondition(app.isHidden, "test setup: app must be hidden")
 CandidatePanel.revealApp(app)
 precondition(!app.isHidden && !app.isActive, "revealApp unhides without activating")
-print("Passed native candidate panel checks: legacy payload, near notes, labels, light/dark layout, hit testing, focus, accessibility fallback, hints and notices, floating composition, hidden app")
+print("Passed native candidate panel checks: legacy payload, near notes, labels, light/dark layout, hit testing, focus, accessibility fallback, hints and notices, floating composition, candidate sizes 18/24/32 and placement, hidden app")

@@ -3,6 +3,8 @@ package session
 import (
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/core/english"
+	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/personal"
@@ -157,5 +159,61 @@ func TestCapsLockEnglishDownUnchanged(t *testing.T) {
 	}
 	if snap := key(s, proto.KeyDown); snap.Handled {
 		t.Fatalf("Caps Lock 英文沒有組字，↓ 交給應用程式：%+v", snap)
+	}
+}
+
+// #385（GitHub #104）：英文模式回頭按 ↓ 不看英文在組字的哪裡。英文在最後（#369 的原情境）、英文在中間
+// （後面接中文、再切回英文），英文補字開或關、回報者的設定（空白不選字、選字後游標後移、Esc 不清整段、
+// 中英之間補空格、標點照微軟），游標移回「自」前面按 ↓ 都開中文候選，選了「字」英文照舊留著。
+// 回報的畫面是瀏覽器還載著 0.2.15 的 DLL（更新前就開著）：舊 DLL 在英文模式把 ↓ 交給瀏覽器；
+// 打「平台」那次已切回注音，所以看起來只有英文在最後時壞掉。
+func TestEnglishModeDownWhereverTheEnglishIs(t *testing.T) {
+	reporter := func(s *Session) {
+		s.SpaceInsertsSpace, s.AdvanceAfterSelect, s.EscKeepComposition, s.CJKLatinSpace = true, true, true, true
+		s.ShiftSymbolHalfwidth, s.EmojiShortcut = true, "off"
+		p, _ := inputstyle.GetForPlatform("0c", "windows")
+		s.InputStyle = p.Rules
+		s.InputStyle.Punctuation = "microsoft"
+	}
+	for _, setup := range []struct {
+		name string
+		set  func(*Session)
+	}{{"預設", func(*Session) {}}, {"回報者的設定", reporter}} {
+		for _, autocomplete := range []bool{false, true} {
+			for _, tail := range []bool{false, true} { // tail：英文後面再切回注音打「我」
+				name := setup.name
+				s := sentenceSession()
+				setup.set(s)
+				if autocomplete {
+					s.EnglishAutocomplete = true
+					s.English = english.New([]english.Word{{Text: "test", Weight: 100}, {Text: "testing", Weight: 80}})
+				}
+				typeKeys(s, "ji3vu;3283u 2j04y4")
+				s.Handle(proto.Request{Type: proto.Toggle})
+				typeKeys(s, "test")
+				want, left := "我想打一段自test", 4
+				if tail {
+					s.Handle(proto.Request{Type: proto.Toggle})
+					typeKeys(s, "ji3")
+					s.Handle(proto.Request{Type: proto.Toggle}) // 回到英文模式
+					want, left = want+"我", 5
+				}
+				var snap proto.Snapshot
+				for range left + 1 {
+					snap = key(s, proto.KeyLeft)
+				}
+				if snap.Text() != want || snap.Cursor.Rune != 5 || snap.Mode != proto.ModeEnglish {
+					t.Fatalf("%s 補字=%v 後面有中文=%v：游標移回「自」前面：%+v", name, autocomplete, tail, snap)
+				}
+				snap = key(s, proto.KeyDown)
+				if !snap.Handled || snap.Candidates == nil || snap.Candidates.Start != 5 || snap.Mode != proto.ModeEnglish {
+					t.Fatalf("%s 補字=%v 後面有中文=%v：↓ 應開「自」的候選：%+v", name, autocomplete, tail, snap)
+				}
+				snap = key(s, candidateKey(t, snap, "字"))
+				if got := snap.Text(); got != "我想打一段字test"+want[len("我想打一段自test"):] || snap.Candidates != nil {
+					t.Fatalf("%s 補字=%v 後面有中文=%v：選「字」：%+v", name, autocomplete, tail, snap)
+				}
+			}
+		}
 	}
 }

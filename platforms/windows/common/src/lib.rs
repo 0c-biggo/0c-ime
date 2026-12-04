@@ -162,6 +162,32 @@ pub struct UiMessage {
     pub target: u64,
     #[serde(default)]
     pub revision: u32,
+    /// 候選字大小（#396）：候選字幾像素（96 DPI 時；標準 18、大 24、特大 32），來自引擎 health／open 的
+    /// candidate_font_size。候選窗的字級、列高與留白照它對 18 的比例放大（見 font_size）。
+    /// 舊 DLL 沒送、或引擎沒回報時為 0，當成標準。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub font_size: u32,
+}
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+/// 候選字的標準字級（96 DPI 時的像素）：0.2.16 以前寫死的大小，「候選字大小」選標準時照舊（#396）。
+pub const STANDARD_FONT_SIZE: u32 = 18;
+
+/// 呈現訊息實際採用的候選字字級：0（舊 DLL 沒送）是標準；其他限制在 12～64（設定只有三級，這是防呆）。
+pub fn font_size(m: &UiMessage) -> u32 {
+    if m.font_size == 0 {
+        STANDARD_FONT_SIZE
+    } else {
+        m.font_size.clamp(12, 64)
+    }
+}
+
+/// 引擎 health／open 回報的 candidate_font_size（#396）；沒有這一項（舊引擎）或讀不懂時是 0，候選窗畫標準大小。
+pub fn parse_font_size(raw: Option<&str>) -> u32 {
+    raw.and_then(|v| v.trim().parse::<u32>().ok()).map(|v| v.clamp(12, 64)).unwrap_or(0)
 }
 
 /// UI → TSF：wParam 是畫面版本，lParam 是候選 ID；不傳文字或指標。
@@ -312,6 +338,28 @@ mod tests {
             assert!(cells.iter().all(|cell| !cell.contains(0, 0)));
         }
     }
+    #[test]
+    fn font_size_defaults_to_standard_and_is_optional() {
+        // #396：舊 DLL 不送 font_size 時仍可解析，畫標準 18；新 DLL 送的值照用，超出範圍的限制住。
+        let old: UiMessage = serde_json::from_str(
+            r#"{"show":true,"x":0,"y":0,"w":0,"h":0,"candidates":[],"highlight":0,"page":1,"pages":1,"suggestion":"","owner":1}"#,
+        )
+        .unwrap();
+        assert_eq!(old.font_size, 0);
+        assert_eq!(font_size(&old), STANDARD_FONT_SIZE);
+        let big = UiMessage { font_size: 32, ..Default::default() };
+        assert_eq!(font_size(&big), 32);
+        let back: UiMessage = serde_json::from_str(&serde_json::to_string(&big).unwrap()).unwrap();
+        assert_eq!(back, big);
+        assert!(!serde_json::to_string(&old).unwrap().contains("font_size"), "標準大小不多送欄位");
+        assert_eq!(font_size(&UiMessage { font_size: 500, ..Default::default() }), 64);
+        assert_eq!(font_size(&UiMessage { font_size: 3, ..Default::default() }), 12);
+        assert_eq!(parse_font_size(Some("24")), 24);
+        assert_eq!(parse_font_size(Some("999")), 64);
+        assert_eq!(parse_font_size(Some("big")), 0);
+        assert_eq!(parse_font_size(None), 0);
+    }
+
     #[test]
     fn candidate_note_is_optional_for_older_senders() {
         let old: UiCandidate = serde_json::from_str(r#"{"id":1,"text":"知"}"#).unwrap();

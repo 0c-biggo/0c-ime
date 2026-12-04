@@ -555,13 +555,14 @@
     mode: {
       title: '中英切換', lead: '用哪個鍵切換注音和英文，以及在注音中直接打英文。',
       // shift-tap-ms（#319，單按 Shift 的時限）是中英切換鍵的細節，接在它下面。
-      keys: ['toggle-key', 'shift-tap-ms', 'start-mode', 'mode-memory', 'mixed-input', 'english-autocomplete', 'caps-lock-english', 'style-shift-letter', 'style-caps-letter'],
+      keys: ['toggle-key', 'shift-tap-ms', 'start-mode', 'mode-memory', 'mixed-input', 'english-autocomplete', 'caps-lock-english', 'mode-switch-hint', 'style-shift-letter', 'style-caps-letter'],
     },
     candidates: {
       title: '選字', lead: '候選字怎麼排、怎麼選，以及要不要列出近音的字（模糊音）。',
       // zhuyin-error-hint（#300，打錯注音時提示）跟不打聲調一樣是按聲調時的規則，接在它後面。
       // personal-learning（#297，記住我選的字詞）是個人偏好，排在選字項目最後、輸入習慣的規則之前。
-      keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'candidate-layout', 'selection-keys', 'esc-clear', 'toneless', 'zhuyin-error-hint', 'personal-learning', 'style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-page-size', 'style-candidate-navigation'],
+      // candidate-size（#396，候選字大小，只有 macOS、Windows）也是候選窗的外觀，接在選字排列下面。
+      keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'candidate-layout', 'candidate-size', 'selection-keys', 'esc-clear', 'toneless', 'zhuyin-error-hint', 'personal-learning', 'style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-page-size', 'style-candidate-navigation'],
     },
     keyboard: {
       title: '鍵盤與符號', lead: '注音的鍵盤排列，以及標點符號和 Emoji 怎麼打。',
@@ -744,7 +745,10 @@
       h('p', { class: 'lead' }, '遇到問題，寫信到 ', email(), '，描述發生了什麼（在哪個程式、打了什麼、結果怎樣），並附上這裡匯出的檔案。'));
     root.append(h('div', { class: 'card' }, h('div', { class: 'row' },
       labelBlock('匯出狀態摘要', '內容是版本、平台、設定與更新狀態；不含你打的字、個人詞庫和使用者名稱。'),
-      h('button', { type: 'button', class: 'primary', disabled: state.exporting, 'data-focus': 'export', onclick: exportSummary }, state.exporting ? '匯出中…' : '匯出'))));
+      h('button', { type: 'button', class: 'primary', disabled: state.exporting, 'data-focus': 'export', onclick: exportSummary }, state.exporting ? '匯出中…' : '匯出')),
+      // 網頁信箱的人點 mailto 會開出沒設定過的郵件程式，所以給複製，貼到自己的信箱用。
+      row(h('div', {}, h('div', { class: 'label' }, '回報信箱'), h('div', { class: 'desc' }, email())),
+        h('button', { type: 'button', class: 'secondary', 'data-focus': 'copy-email', onclick: () => copyText(SUPPORT_EMAIL) }, '複製信箱'))));
     if (state.summary) {
       root.append(h('div', { class: 'notice info' },
         h('p', {}, '已匯出到：'), h('p', {}, h('code', {}, state.summary)),

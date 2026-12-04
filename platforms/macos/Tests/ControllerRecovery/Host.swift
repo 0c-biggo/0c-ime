@@ -48,6 +48,8 @@ final class ShellStats {
     func noteActivate() {}
     func noteDeactivate() {}
     func noteFloating(bundle: String?, field: Bool) { floating.append((bundle, field)) }
+    func mark() -> TimeInterval { 0 }
+    func noteStall(_ source: String, since: TimeInterval) {}
 }
 final class ModelStatusMonitor {
     static let shared = ModelStatusMonitor()

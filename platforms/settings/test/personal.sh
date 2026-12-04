@@ -111,7 +111,7 @@ if window_up; then
   xdotool key shift+Tab space; sleep 1
   xdotool key Tab space; sleep 1; xdotool key shift+Tab space
   check "清除後靈犀學到的清單清空（分頁標籤下一個就是「清除…」）" pwait "test \"\$(presets plive)\" -eq 2"
-  check "清除後畫面上沒有學到的詞可按（沒有送出 forget／forgotten）" bash -c "! plog plive | awk '/^personal reset -json/{r=1; next} r' | grep -Eq '\"op\": *\"(forget|forgotten|unlearn|keep)\"'"
+  check "清除後畫面上沒有學到的詞可按（沒有送出 forget／forgotten）" bash -c "! cat '$(home_of plive)/plog' 2>/dev/null | awk '/^personal reset -json/{r=1; next} r' | grep -Eq '\"op\": *\"(forget|forgotten|unlearn|keep)\"'"
   check "清除後引擎沒有學到的詞也沒有不再學的詞" bash -c "HOME='$(home_of plive)' '$UPDATE_BIN' vocab learned -json | grep -q '\"ok\":true' && ! HOME='$(home_of plive)' '$UPDATE_BIN' vocab learned -json | grep -Eq '親子丼|forgotten_count'"
   check "引擎沒有被結束" kill -0 "$PSERVER"
   check "升級前的個人詞庫備份一起刪" test ! -e "$(base_of plive)/backups/windows-1234/user.json"
