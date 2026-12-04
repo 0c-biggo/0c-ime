@@ -453,6 +453,32 @@ func (c *Compact) All(fn func(Entry)) {
 	}
 }
 
+// EachSurface 實作 BySurface：照 byText（依詞面排序的詞條索引）走，同一個詞面的詞條相鄰。
+// 各組的詞條與讀音共用同一塊暫存，整份詞庫走完只配置幾次（手機的鍵盤記憶體有上限）。
+func (c *Compact) EachSurface(fn func(surface string, entries []Entry)) {
+	var group []Entry
+	var readings []zhuyin.Syllable
+	for k := 0; k < c.n; {
+		surface := c.surface(int(u32(c.byText, k)))
+		group, readings = group[:0], readings[:0]
+		for ; k < c.n; k++ {
+			i := int(u32(c.byText, k))
+			if c.surface(i) != surface {
+				break
+			}
+			off, n := c.span(i)
+			start := len(readings)
+			for j := range n {
+				readings = append(readings, c.syls[u16(c.rd, off+j)])
+			}
+			f := c.flags[i]
+			group = append(group, Entry{Surface: surface, Reading: readings[start:len(readings):len(readings)],
+				PRW: float64(math.Float32frombits(u32(c.prw, i))), Correction: f&flagCorrection != 0, Rare: f&flagRare != 0})
+		}
+		fn(surface, group)
+	}
+}
+
 const (
 	magic   = "ZUINLEX\x00"
 	version = 1

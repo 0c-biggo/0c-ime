@@ -21,7 +21,7 @@ func settingsReference(t *testing.T) string {
 	t.Helper()
 	b, err := os.ReadFile("../../docs/guide/settings-reference.md")
 	if errors.Is(err, fs.ErrNotExist) {
-		t.Skip("沒有 docs/guide/settings-reference.md")
+		t.Skip("沒有 docs/guide/settings-reference.md（不帶 docs/ 的原始碼樹）")
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func checkOneSentence(t *testing.T, what, text string) {
 
 // 每一項的說明：一句話、40 個全形字以內。依平台不同的說明三個平台都看。
 func TestDescriptionsStayShort(t *testing.T) {
-	for _, it := range Default().Items() {
+	for _, it := range allItems() {
 		checkOneSentence(t, it.Key+" 的說明", it.Description)
 	}
 	for _, goos := range helpGOOS {
@@ -144,7 +144,8 @@ func TestHelpURLAnchorsAreKeys(t *testing.T) {
 	}
 }
 
-// 設定參考文件：每個設定一節，標題下一行「錨點：`鍵名`」；順序照設定程式的頁面。macOS 沒有的 Caps Lock 那一項也要有。
+// 設定參考文件：每個設定一節，標題下一行「錨點：`鍵名`」；順序照設定程式的頁面。只有部分平台才有的項目
+// （macOS 沒有的 Caps Lock 那一項、只有 macOS 的切換中英提示）也要有。
 func TestSettingsReferenceCoversEveryItem(t *testing.T) {
 	ref := settingsReference(t)
 	anchors := map[string]bool{}
@@ -156,8 +157,8 @@ func TestSettingsReferenceCoversEveryItem(t *testing.T) {
 			anchors[key[1]] = true
 		}
 	}
-	keys := []string{"caps-lock-english"}
-	for _, it := range Default().Items() {
+	var keys []string
+	for _, it := range allItems() {
 		keys = append(keys, it.Key)
 	}
 	for _, key := range keys {
@@ -166,7 +167,7 @@ func TestSettingsReferenceCoversEveryItem(t *testing.T) {
 		}
 	}
 	// 每一節的標題就是設定的名稱，使用者從設定程式點過去看到同一個名字。
-	for _, it := range Default().Items() {
+	for _, it := range allItems() {
 		if strings.HasPrefix(it.Key, "fuzzy-") {
 			continue // 四組合成「模糊音」一節
 		}
@@ -183,8 +184,8 @@ func TestSettingsReferenceCoversEveryItem(t *testing.T) {
 // 在設定參考文件裡各有一節，並寫明是哪一頁連過來的；跟設定的鍵名不能撞。
 func TestSettingsReferenceHasThePageAnchors(t *testing.T) {
 	ref := settingsReference(t)
-	keys := map[string]bool{"caps-lock-english": true}
-	for _, it := range Default().Items() {
+	keys := map[string]bool{}
+	for _, it := range allItems() {
 		keys[it.Key] = true
 	}
 	for anchor, page := range map[string]string{"input-styles": "輸入習慣", "update-mode": "更新", "vocab": "我的詞彙"} {

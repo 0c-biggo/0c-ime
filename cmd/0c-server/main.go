@@ -141,6 +141,11 @@ func serve() string {
 	}
 	settingsReport, configErr := settings.Read(settings.Path(*user))
 	config := settingsReport.Settings
+	// 從這裡到開始監聽之間寫進設定檔的值，本引擎看不到（#378）：0c-update 套用設定時連不上引擎，會看個人資料鎖
+	// （上面已取得）分辨「沒有引擎」與「還沒開始服務」，等到連得上再請本引擎交接。驗收用的同步點只在 e2etest 建置有作用。
+	if err := e2esync.Pause(filepath.Dir(*user), "settings_loaded"); err != nil {
+		lg.Fatal(err)
+	}
 	if configErr != nil {
 		lg.Printf("設定檔無效，使用預設值：%v", configErr)
 	}
@@ -228,6 +233,11 @@ func serve() string {
 	}
 	// 鍵盤排列（#83）：倚天 41 鍵時 session 停用混打與 = 開 Emoji；設定檔的值不動，health 照實回報。
 	eng.Layout, _ = layout.ByName(config.KeyboardLayout)
+	// #374：單獨一個不打聲調的音節照含詞內的字頻排，那張表要走一遍詞庫（幾十毫秒）。會用到的設定先在背景建好，
+	// 不落在第一次按鍵上；還沒建好就用到時按鍵等它，結果相同。
+	if eng.Toneless || config.KeyboardLayout == layout.NamePinyin || config.KeyboardLayout == layout.NameXiaohe {
+		go eng.Model.PrepareCharFrequency()
+	}
 	if config.CandidateLayout == "horizontal" {
 		eng.CandidateColumns = config.ProfileRules().CandidatePageSize
 	}
@@ -493,6 +503,13 @@ func serve() string {
 		// #219：引擎處理 caps_lock 請求（開啟暫時切英文、關閉回到開啟前的模式，期間手動切換為準）。macOS 一律是 true，
 		// macOS 外殼看到這一項才改送 caps_lock；舊引擎沒有這一項，外殼照舊送 mode。Windows、Linux 同 caps_lock_english。
 		"caps_lock_request": fmt.Sprint(eng.CapsLockEnglish),
+		// #388：切換中英時在游標旁提示（只有 macOS 列這一項）；macOS 外殼看到 false 時單按 Shift、開關 Caps Lock 不畫「中」「英」。
+		// 設定改了會重啟引擎，外殼也在背景 health 跟上；舊引擎沒有這一項，外殼照舊提示。
+		"mode_switch_hint": fmt.Sprint(config.ModeSwitchHint),
+		// #396：候選字大小（macOS、Windows 列這一項）。candidate_size 是設定的值，0c-update 拿它跟設定檔比較；
+		// candidate_font_size 是候選字幾點（標準 18），macOS 與 Windows 外殼照它對 18 的比例放大整個候選窗，
+		// 以後換級距外殼不必改。舊引擎沒有這兩項，外殼照舊畫 18。
+		"candidate_size": config.CandidateSize, "candidate_font_size": fmt.Sprint(settings.CandidateFontSize(config.CandidateSize)),
 		// #150：不打聲調也能選字；外殼不用看，0c-update 拿它跟設定檔比較。
 		"toneless": fmt.Sprint(eng.Toneless),
 		// #192：設定「用快捷鍵切換簡體字」開著；外殼只在這一項是 true 時攔切換鍵，按下時送 output_simplified（同選單）。

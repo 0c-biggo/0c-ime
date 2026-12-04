@@ -40,7 +40,7 @@ func TestMacInstallGuardRejectsBusyAndUnknownBeforeDrainingEitherEndpoint(t *tes
 			}()
 			return client, nil
 		}
-		err := prepareMacInstall(context.Background(), []autoupdate.Dialer{modelStatusDial(map[string]string{"composing": "0", "pid": "2147483647"}, true), dial})
+		err := prepareMacInstall(context.Background(), []autoupdate.Dialer{modelStatusDial(map[string]string{"composing": "0", "pid": "2147483647"}, true), dial}, nil)
 		if !errors.Is(err, autoupdate.ErrShellBusy) || drains != 0 {
 			t.Fatalf("busy/unknown %v allowed handoff: %v drains=%d", info, err, drains)
 		}
@@ -108,7 +108,7 @@ func TestMacInstallGuardPreservesRealEngineCompositionAndSavesOnHandoff(t *testi
 	if composition != "麻婆" {
 		t.Fatal("real Chinese composition positive control missing")
 	}
-	if err := prepareMacInstall(context.Background(), []autoupdate.Dialer{dial}); !errors.Is(err, autoupdate.ErrShellBusy) {
+	if err := prepareMacInstall(context.Background(), []autoupdate.Dialer{dial}, nil); !errors.Is(err, autoupdate.ErrShellBusy) {
 		t.Fatalf("real composition must block handoff: %v", err)
 	}
 	after := key(proto.KeyRight).Snapshot
@@ -124,7 +124,7 @@ func TestMacInstallGuardPreservesRealEngineCompositionAndSavesOnHandoff(t *testi
 	call(ipc.Envelope{Op: ipc.OpHandle, Session: opened.Session, Req: &proto.Request{Type: proto.Forget, Word: "麻婆豆腐"}})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := prepareMacInstall(ctx, []autoupdate.Dialer{dial}); err != nil {
+	if err := prepareMacInstall(ctx, []autoupdate.Dialer{dial}, nil); err != nil {
 		t.Fatalf("completed composition handoff failed: %v", err)
 	}
 	if data, err := os.ReadFile(user); err != nil || !bytes.Contains(data, []byte(`"麻婆豆腐":true`)) {
@@ -140,7 +140,7 @@ func TestMacInstallGuardDistinguishesAbsentSocketFromAccessFailure(t *testing.T)
 		{syscall.ENOENT, true}, {syscall.ECONNREFUSED, true}, {syscall.EACCES, false}, {errors.New("timeout"), false},
 	} {
 		dial := func(time.Duration) (net.Conn, error) { return nil, tc.err }
-		err := prepareMacInstall(context.Background(), []autoupdate.Dialer{dial})
+		err := prepareMacInstall(context.Background(), []autoupdate.Dialer{dial}, nil)
 		if (err == nil) != tc.allowed {
 			t.Fatalf("%v allowed=%v got=%v", tc.err, tc.allowed, err)
 		}
@@ -164,7 +164,7 @@ func TestMacInstallGuardWaitsForEndpointReleaseAfterLostDrainReply(t *testing.T)
 		}()
 		return client, nil
 	}
-	if err := prepareMacInstall(context.Background(), []autoupdate.Dialer{dial}); err != nil || calls != 4 {
+	if err := prepareMacInstall(context.Background(), []autoupdate.Dialer{dial}, nil); err != nil || calls != 4 {
 		t.Fatalf("handoff must wait past lost reply until endpoint release: calls=%d err=%v", calls, err)
 	}
 }

@@ -240,6 +240,7 @@ type Decoder struct {
 	// majorMemo 是「這個字在這個讀音是不是主讀音或通行音」的查表結果，依 majorMemoKey 跨搜尋保留。
 	massLat      input.Lattice
 	majorMemo    map[majorKey]bool
+	toneMemo     map[majorKey]bool // toneOfMajor 的查表結果，跟 majorMemo 一起失效
 	majorMemoKey majorMemoKey
 	// prepareMass 的 longerFrom 記在 longerMemo（依起點那一列的編號），rowIDs 是列的內容 → 編號。
 	longerMemo    map[uint32][]longerEntry

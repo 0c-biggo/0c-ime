@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use zuin_win_common::parse_font_size;
 
 use crate::ipc::Client;
 use crate::log::zlog;
@@ -164,6 +165,9 @@ pub struct Session {
     // 舊連線跟著斷，所以同一代、連線還在時沿用，不每按一個鍵就問一次 health（同 caps_generation）。
     idle_info: Option<Value>,
     idle_generation: u32,
+    // 候選字大小（#396）：health／open 的 candidate_font_size（候選字幾像素，96 DPI 時），照送進候選窗的訊息。
+    // 設定一改引擎就重啟、這個程式下一個按鍵重開 session（open）時拿到新值；舊引擎沒有這一項時是 0（標準大小）。
+    candidate_font_size: u32,
 }
 
 /// 重開 session（引擎重啟、斷線）時要不要送「設定模式」還原外殼記得的模式（#160）。新 session 從開始時的模式起：
@@ -238,7 +242,19 @@ impl Session {
             simplified_at: None,
             idle_info: None,
             idle_generation: 0,
+            candidate_font_size: 0,
         }
+    }
+
+    /// 測試用：換掉連線（引擎沒有回應、又回來，#400），回傳原本的連線；session 代號與重播紀錄不變。
+    #[cfg(test)]
+    pub(crate) fn swap_client(&mut self, client: Client) -> Client {
+        std::mem::replace(&mut self.client, client)
+    }
+
+    /// 候選窗的候選字字級（#396，UiMessage.font_size）；0 是標準。
+    pub fn candidate_font_size(&self) -> u32 {
+        self.candidate_font_size
     }
 
     /// 從 health／open 的 info 記下「輸出簡體字」的能力與目前的值；回傳狀態是否因此改變。
@@ -314,6 +330,7 @@ impl Session {
         self.shared = reply["info"]["mode_memory"] == "shared";
         self.caps_lock_english = reply["info"]["caps_lock_english"] == "true";
         self.caps_generation = generation;
+        self.candidate_font_size = parse_font_size(reply["info"]["candidate_font_size"].as_str());
         let simplified = self.learn_simplified(&reply["info"]);
         let before = self.english;
         if let Some(english) = initial_english(&reply["info"]) {
@@ -496,6 +513,7 @@ impl Session {
         self.shared = reply["info"]["mode_memory"] == "shared";
         self.caps_lock_english = reply["info"]["caps_lock_english"] == "true";
         self.caps_generation = self.generation;
+        self.candidate_font_size = parse_font_size(reply["info"]["candidate_font_size"].as_str());
         self.learn_simplified(&reply["info"]);
         let start_english = reply["info"]["start_mode"] == "english";
         self.pending_context = None; // 新 session 不認得舊代號
@@ -519,6 +537,8 @@ impl Session {
                     .unwrap_or("?")
             );
         }
+        // 更新交接換了引擎，舊 DLL 會在這裡重開 session（#392）。
+        crate::replaced::note();
         let want = if self.log.is_empty() {
             self.english
         } else {
@@ -1885,6 +1905,15 @@ mod tests {
 
     /// 依 open 回覆的 info 決定 vocab_keys 的管道伺服器；記下收到的按鍵。
     fn vocab_server(vocab_keys: Option<&'static str>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let mut info = json!({"data_sha256": "x"});
+        if let Some(v) = vocab_keys {
+            info["vocab_keys"] = Value::from(v);
+        }
+        open_server(info)
+    }
+
+    /// open 回覆指定 info 的管道伺服器；記下收到的按鍵。
+    fn open_server(info: Value) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         use std::io::{Read, Write};
         use std::os::windows::io::FromRawHandle;
         use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
@@ -1929,11 +1958,7 @@ mod tests {
                 file.read_exact(&mut body).unwrap();
                 let request: Value = serde_json::from_slice(&body).unwrap();
                 let reply = if request["op"] == "open" {
-                    let mut info = json!({"data_sha256": "x"});
-                    if let Some(v) = vocab_keys {
-                        info["vocab_keys"] = Value::from(v);
-                    }
-                    json!({"ok": true, "session": 7, "info": info})
+                    json!({"ok": true, "session": 7, "info": info.clone()})
                 } else if request["op"] == "handle" && request["req"]["type"] == "key" {
                     seen.lock().unwrap().push(request["req"]["key"].as_str().unwrap_or("").to_string());
                     json!({"ok": true, "snapshot": {"handled": true, "preedit": [{"text": "我", "style": "normal"}],
@@ -1948,6 +1973,23 @@ mod tests {
         });
         wait.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         (name, keys)
+    }
+
+    #[test]
+    fn candidate_font_size_follows_the_open_reply() {
+        // #396：設定改了引擎就重啟，重開 session 時 open 回報新的候選字字級；舊引擎沒有這一項時是 0（標準）。
+        for (info, want) in [
+            (json!({"candidate_font_size": "32"}), 32),
+            (json!({"candidate_font_size": "24"}), 24),
+            (json!({"candidate_font_size": "huge"}), 0),
+            (json!({}), 0),
+        ] {
+            let (name, _) = open_server(info.clone());
+            let mut s = Session::with_client(Client::with_pipe(&name));
+            assert_eq!(s.candidate_font_size(), 0, "還沒開 session 時畫標準大小");
+            assert!(s.key("j").ok);
+            assert_eq!(s.candidate_font_size(), want, "{info}");
+        }
     }
 
     #[test]

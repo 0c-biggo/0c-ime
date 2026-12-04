@@ -16,9 +16,9 @@ SWIFTC ?= xcrun swiftc
 # 目標架構：arm64 或 x86_64（Apple Silicon 交叉編譯 Intel 版）；0c-server 照 GOARCH 編，由 scripts/package_macos.py 一起設定。
 ARCH ?= $(shell uname -m)
 SWIFTFLAGS := -swift-version 5 -O -target $(ARCH)-apple-macosx13.0
-SHARED := Sources/Protocol.swift Sources/MarkedText.swift Sources/EngineClient.swift Sources/KeyMapping.swift Sources/ModelStatus.swift Sources/CaretGeometry.swift Sources/RequestQueue.swift Sources/SecureInputPolicy.swift Sources/RightShift.swift Sources/FloatingComposition.swift Sources/CaretText.swift
+SHARED := Sources/Protocol.swift Sources/MarkedText.swift Sources/EngineClient.swift Sources/CandidateSize.swift Sources/KeyMapping.swift Sources/ModelStatus.swift Sources/CaretGeometry.swift Sources/RequestQueue.swift Sources/SecureInputPolicy.swift Sources/RightShift.swift Sources/FloatingComposition.swift Sources/CaretText.swift
 
-.PHONY: all app server test test-controller-recovery test-floating test-request-queue test-input-source test-retire test-secure-input test-ui test-update-ui test-update-notification test-notification-permission test-settings-launcher data-basic install clean icon
+.PHONY: all app server test test-controller-recovery test-floating test-request-queue test-input-source test-retire test-secure-input test-ui test-update-ui test-update-notification test-notification-permission test-update-agent test-shell-probe test-settings-launcher data-basic install clean icon
 all: app
 
 $(BUILD)/0c: $(wildcard Sources/*.swift)
@@ -94,7 +94,7 @@ $(BUILD)/integration-test: $(SHARED) Tests/main.swift
 	@mkdir -p $(BUILD)
 	$(SWIFTC) $(SWIFTFLAGS) -framework AppKit -framework Carbon $^ -o $@
 
-test: $(BUILD)/integration-test server test-input-source test-request-queue test-retire test-secure-input test-controller-recovery test-floating test-notification-permission
+test: $(BUILD)/integration-test server test-input-source test-request-queue test-retire test-secure-input test-controller-recovery test-floating test-notification-permission test-update-agent test-shell-probe
 	$(BUILD)/integration-test "$(abspath $(BUILD)/0c-server)" "$(abspath $(ROOT)/testdata/toy)"
 
 # Same controller/IPC implementation with headless host adapters; no IMK
@@ -147,7 +147,7 @@ $(BUILD)/input-source-test: Sources/InputSourceLookup.swift Tests/InputSource/ma
 test-input-source: $(BUILD)/input-source-test
 	$(BUILD)/input-source-test
 
-$(BUILD)/presentation-test: Sources/Protocol.swift Sources/MarkedText.swift Sources/CandidatePanel.swift Tests/Presentation/main.swift
+$(BUILD)/presentation-test: Sources/Protocol.swift Sources/MarkedText.swift Sources/CandidateSize.swift Sources/CandidatePanel.swift Tests/Presentation/main.swift
 	@mkdir -p $(BUILD)
 	$(SWIFTC) $(SWIFTFLAGS) -framework AppKit $^ -o $@
 
@@ -175,6 +175,22 @@ $(BUILD)/notification-permission-test: Sources/NotificationPermission.swift Test
 
 test-notification-permission: $(BUILD)/notification-permission-test
 	$(BUILD)/notification-permission-test
+
+# 背景排程的每日檢查（#391）：SMAppService 與通知換成假的，查詢卡住時主執行緒照常、不重入；不碰系統的背景項目服務。
+$(BUILD)/update-agent-test: Sources/UpdateAgent.swift Sources/Handover.swift Sources/UpdateMenu.swift Sources/NotificationPermission.swift Sources/UpdateNotification.swift Tests/UpdateAgent/main.swift
+	@mkdir -p $(BUILD)
+	$(SWIFTC) $(SWIFTFLAGS) -framework AppKit -framework ServiceManagement -framework UserNotifications $^ -o $@
+
+test-update-agent: $(BUILD)/update-agent-test
+	$(BUILD)/update-agent-test
+
+# 輸入法程式有沒有回應（#393）：自己開假的 NSConnection 服務（正常／主執行緒卡住），不碰真的輸入法或系統設定。
+$(BUILD)/shell-probe-test: Sources/ShellProbe.swift Tests/ShellProbe/main.swift
+	@mkdir -p $(BUILD)
+	$(SWIFTC) $(SWIFTFLAGS) $^ -o $@
+
+test-shell-probe: $(BUILD)/shell-probe-test
+	$(BUILD)/shell-probe-test
 
 $(BUILD)/settings-launcher-test: SettingsLauncher/Launcher.swift Tests/SettingsLauncher/main.swift
 	@mkdir -p $(BUILD)

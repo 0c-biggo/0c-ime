@@ -414,6 +414,12 @@ func TestItemsListEveryKeyWithCurrentValue(t *testing.T) {
 	if CapsLockEnglishSetting(runtime.GOOS) {
 		want++ // caps-lock-english（#173）只有 Windows、Linux
 	}
+	if CandidateSizeSetting(runtime.GOOS) {
+		want++ // candidate-size（#396）只有 macOS、Windows
+	}
+	if ModeSwitchHintSetting(runtime.GOOS) {
+		want++ // mode-switch-hint（#388）只有 macOS
+	}
 	if len(items) != want || items[0].Key != "selection" {
 		t.Fatalf("項目數量或順序不對：%+v", items)
 	}

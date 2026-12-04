@@ -27,6 +27,8 @@ type Compact struct {
 
 	quantileOnce sync.Once // UniQuantileByLen 第一次用到時才算
 	quantile     []float64
+	baselineOnce sync.Once // UniBaseline 第一次用到時才算
+	baseline     float64
 }
 
 // 量化：log10 P ∈ [−qRange, 0] 對應到 0..255；一階約 0.031（相對誤差至多約 ±3.6%）。

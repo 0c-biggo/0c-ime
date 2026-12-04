@@ -168,11 +168,21 @@ func (d *Decoder) longerRemembered(lat input.Lattice, ids []uint32, at int) int 
 func (d *Decoder) prepareScale(lat input.Lattice) bool {
 	d.width = lat.Width()
 	d.longerEnd = nil
-	d.massLat = lat
+	d.massLat = nil
 	a, ok := d.Score.(Adaptive)
 	if !ok || !a.HasAdaptation() {
-		d.massScale, d.homophones, d.majorMemo = nil, nil, nil
+		d.massScale, d.homophones, d.majorMemo, d.toneMemo = nil, nil, nil, nil
 		return false
+	}
+	// massLat 只給沒打聲調的位置用（untonedAt、typedAsMajor）：全部打了聲調、或沒有學到的計數時留空，每條弧不必看。
+untoned:
+	for _, row := range lat {
+		for _, h := range row {
+			if h.Untoned && !h.Abbreviated {
+				d.massLat = lat
+				break untoned
+			}
+		}
 	}
 	v, ok := d.Score.(MassVersion)
 	if ok && !reflect.ValueOf(d.Score).Comparable() {
@@ -280,8 +290,29 @@ func (d *Decoder) HabitLift(lat input.Lattice, h Hypothesis, seg Seg, reading []
 }
 
 func (d *Decoder) arcProbability(start, end int, left string, e lexicon.Entry) float64 {
+	guarded := start >= 0 && start < len(d.longerEnd) && end < d.longerEnd[start]
+	if r, ok := d.Score.(ReadingAware); ok {
+		// 沒打聲調的位置上，跟這個字的主讀音或通行音只差聲調的讀音（toneOfMajor）：打的鍵就是平常打這個字的鍵，
+		// 算最高一級讀音的計數。次要讀音（鄉 的 ㄒㄧㄤˋ）是 0.2.16 的做法（typedAsMajor）；低一級的讀音（為 的 ㄨㄟˋ、
+		// 一 的 ㄧˋ）也一樣——計數記在最高一級之後它們自己沒有計數，前綴保護又依帶聲調的讀音分組，不這樣算的話
+		// 不打聲調時學過的「為」「一」搶不回 ㄨㄟˋ、ㄧˋ 那一組（未、億）。沒有學到的計數時 massLat 是空的，不會查。
+		untoned := false
+		q := e
+		if promote := !e.Correction && e.PRW < 1; len(e.Reading) == 1 && (guarded || promote) && d.untonedAt(start, end, e) {
+			untoned = true
+			if promote && d.learnedWord(e.Surface) && d.toneOfMajor(e) {
+				q.PRW = 1
+			}
+		}
+		if p, ok := r.ArcProb(d.Score, left, q); ok {
+			if guarded {
+				p *= d.massFactor(left, e, untoned)
+			}
+			return p
+		}
+	}
 	p := 0.0
-	if start >= 0 && start < len(d.longerEnd) && end < d.longerEnd[start] {
+	if guarded {
 		p = d.languageProbability(left, e)
 	} else {
 		p = d.Score.Prob(left, e.Surface)
@@ -293,6 +324,30 @@ func (d *Decoder) arcProbability(start, end int, left string, e lexicon.Entry) f
 		}
 	}
 	return p
+}
+
+// ReadingAware 是選配介面：學到的計數記得是用哪個讀音打出來的評分源（personal 的 BiReadings／UniReadings，#375）。
+// 解碼器對每條弧傳它的詞條（詞面、讀音、讀音權重），評分源只算屬於那個讀音的計數；單字的次要讀音因此不沾別的讀音
+// 學到的計數（#373），不必再封頂。self 是解碼器拿著的評分源；實作在 self 不是自己時（包著它的評分器沿用了這個方法）
+// 回傳 false，解碼器改用不看讀音的算法（arcProbability 的後半：Prob 加次要讀音封頂）。
+type ReadingAware interface {
+	// ArcProb 是 Prob(left, e.Surface)，學到的計數只算屬於 e 這個讀音的。
+	ArcProb(self any, left string, e lexicon.Entry) (prob float64, ok bool)
+	// ReadingTerms 是 (PriorMass(left, e.Surface), ArcProb(…))，兩者共用一次語言模型的查詢（前綴保護彙總同音詞用）。
+	ReadingTerms(self any, left string, e lexicon.Entry) (prior, prob float64, ok bool)
+}
+
+// untonedAt 回報 e（單音節）是不是 start 這個位置沒打聲調（非簡拼）的音節展開出來的讀音。
+func (d *Decoder) untonedAt(start, end int, e lexicon.Entry) bool {
+	if start < 0 || start >= len(d.massLat) {
+		return false
+	}
+	for _, h := range d.massLat[start] {
+		if h.Syl == e.Reading[0] && h.Untoned && !h.Abbreviated && start+h.Width() == end {
+			return true
+		}
+	}
+	return false
 }
 
 // typedAsMajor 回報 e（單字的次要讀音）在 start 這個沒打聲調的位置，是不是跟這個字的主讀音或通行音同一個音節、
@@ -326,6 +381,38 @@ func (d *Decoder) typedAsMajor(start, end int, e lexicon.Entry) bool {
 		}
 	}
 	return false
+}
+
+// learnedWord 回報評分源有沒有 w 學到的資料（選配的 Learned）；不知道時當作有。沒學過的詞照最高一級算也是一樣的
+// 分數，toneOfMajor 要查詞庫（每個字四個聲調），只替學過的字查。
+func (d *Decoder) learnedWord(w string) bool {
+	if l, ok := d.Score.(interface{ Learned(string) bool }); ok {
+		return l.Learned(w)
+	}
+	return true
+}
+
+// toneOfMajor 回報單音節的詞條 e 是不是跟這個字的主讀音或通行音同一個音節、只差聲調（typedAsMajor 不看音節格的版本：
+// 沒打聲調的位置五個聲調都在）。
+func (d *Decoder) toneOfMajor(e lexicon.Entry) bool {
+	k := majorKey{e.Surface, e.Reading[0]}
+	if v, ok := d.toneMemo[k]; ok {
+		return v
+	}
+	v := false
+	base := e.Reading[0].Base()
+	for tone := 1; tone <= 5 && !v; tone++ {
+		y := base
+		if tone > 1 {
+			y = base.WithTone(tone)
+		}
+		v = y != e.Reading[0] && d.majorReading(e.Surface, y)
+	}
+	if d.toneMemo == nil || len(d.toneMemo) >= maxMassKeys {
+		d.toneMemo = map[majorKey]bool{}
+	}
+	d.toneMemo[k] = v
+	return v
 }
 
 // majorKey 是 majorMemo 的 key：字與單音節讀音。
@@ -365,13 +452,13 @@ type majorMemoKey struct {
 // keepMajor 在每次搜尋開始時決定 majorMemo 能不能沿用；versioned 是評分源報版本而且身分可以比較。
 func (d *Decoder) keepMajor(versioned bool) {
 	if !versioned || d.FreshMass || !reflect.ValueOf(d.Lex).Comparable() {
-		d.majorMemo, d.majorMemoKey = nil, majorMemoKey{}
+		d.majorMemo, d.toneMemo, d.majorMemoKey = nil, nil, majorMemoKey{}
 		return
 	}
 	k := majorMemoKey{lex: d.Lex, scorer: d.Score}
 	k.gen, k.time = d.Score.(MassVersion).MassVersion()
 	if d.majorMemoKey != k {
-		d.majorMemo, d.majorMemoKey = nil, k
+		d.majorMemo, d.toneMemo, d.majorMemoKey = nil, nil, k
 	}
 }
 
@@ -419,6 +506,7 @@ type MassTerms interface {
 type homophones struct {
 	words   []string
 	weights []float64
+	alts    [][]lexicon.Entry // 每個詞面在這個讀音的詞條（ReadingAware 逐條算個人的量）
 }
 
 // homophonesOf 是 languageProbability 要彙總的同音詞。跟前一個詞無關，同一個讀音平均要配上幾十個前詞，
@@ -439,9 +527,10 @@ func (d *Decoder) homophonesOf(key string, reading []zhuyin.Syllable) homophones
 		if !ok {
 			i = len(h.words)
 			at[c.Surface] = i
-			h.words, h.weights = append(h.words, c.Surface), append(h.weights, 0)
+			h.words, h.weights, h.alts = append(h.words, c.Surface), append(h.weights, 0), append(h.alts, nil)
 		}
 		h.weights[i] = max(h.weights[i], c.PRW)
+		h.alts[i] = append(h.alts[i], c)
 	}
 	if !cache {
 		return h
@@ -454,25 +543,57 @@ func (d *Decoder) homophonesOf(key string, reading []zhuyin.Syllable) homophones
 }
 
 // massKey 是 massScale 的 key：前一個詞與讀音。
-type massKey struct{ left, reading string }
+type massKey struct {
+	left, reading string
+	untoned       bool // massFactor 的 untoned 那一份
+}
 
 func (d *Decoder) languageProbability(left string, e lexicon.Entry) float64 {
-	p := d.Score.Prob(left, e.Surface)
+	return d.Score.Prob(left, e.Surface) * d.massFactor(left, e, false)
+}
+
+// massFactor 是 e 那一組同讀音的詞共用的係數 min(1, 系統的量 ÷ 個人的量)：整組學到的量不超過系統的量。
+// untoned 是這條弧在沒打聲調的位置（單音節）：組裡跟自己的主讀音或通行音只差聲調的讀音照最高一級算個人的量
+// （同 arcProbability），另外記一份係數。
+func (d *Decoder) massFactor(left string, e lexicon.Entry, untoned bool) float64 {
 	a, ok := d.Score.(Adaptive)
 	if !ok || !a.HasAdaptation() {
-		return p
+		return 1
 	}
-	key := massKey{left, string(e.Reading[0])}
+	aware, _ := d.Score.(ReadingAware)
+	untoned = untoned && aware != nil
+	key := massKey{left, string(e.Reading[0]), untoned}
 	if len(e.Reading) > 1 {
 		key.reading = zhuyin.Key(e.Reading)
 	}
+	group := key.reading
 	if factor, ok := d.massScale[key]; ok {
-		return p * factor
+		return factor
 	}
-	h := d.homophonesOf(key.reading, e.Reading)
+	h := d.homophonesOf(group, e.Reading)
 	system, personal := 0.0, 0.0
 	terms, _ := d.Score.(MassTerms)
 	for i, word := range h.words {
+		if aware != nil {
+			// 個人的量逐詞條算（同一個詞面在這個讀音通常只有一條），取最高的。
+			prior, best, ok := 0.0, 0.0, true
+			for _, alt := range h.alts[i] {
+				weight := alt.PRW
+				if untoned && !alt.Correction && alt.PRW < 1 && d.learnedWord(word) && d.toneOfMajor(alt) {
+					alt.PRW = 1
+				}
+				var prob float64
+				if prior, prob, ok = aware.ReadingTerms(d.Score, left, alt); !ok {
+					break
+				}
+				best = max(best, prob*weight)
+			}
+			if ok {
+				system += prior * h.weights[i]
+				personal += best
+				continue
+			}
+		}
 		if terms != nil {
 			if prior, prob, ok := terms.MassTerms(d.Score, left, word); ok {
 				system += prior * h.weights[i]
@@ -491,5 +612,5 @@ func (d *Decoder) languageProbability(left string, e lexicon.Entry) float64 {
 		d.massScale = map[massKey]float64{} // 同一版本內打很久（暫停學習）也不無限長大；清掉只是之後重算
 	}
 	d.massScale[key] = factor
-	return p * factor
+	return factor
 }

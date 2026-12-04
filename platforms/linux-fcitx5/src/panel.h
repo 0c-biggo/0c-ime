@@ -113,6 +113,11 @@ inline PanelAux panelAux(const Snapshot &snap, bool clientPreedit) {
 //
 // 只限網址欄位：先清組字再提交，Chromium 把它當成組字取消、之後一般的文字輸入，xterm.js 這類終端機會把同一段字送兩次
 // （cmd/0c-ibus/engine.go 的 render）；終端機不會是網址欄位。組字畫在輸入法面板上（沒有 clientPreedit）時不必。
+//
+// 副作用：網頁的 <input type=url> 也帶 Url 旗標（Chromium 把它當成 text-input-v3 的 purpose=url），一樣走這條。網頁看到的是
+// 組字先被取消（先一筆 input，inputType=deleteContentBackward，這時欄位的值是空的；compositionend 的 data 是空字串），再來一筆
+// 不屬於組字的一般輸入（input，inputType=insertText）；一般表單最後的欄位內容相同，每次 input 都檢查或即時搜尋的網頁會先看到一次空值。自己攔組字事件、靠 compositionend 取字的網頁編輯器，理論上可能漏字或跟其他欄位行為不同（沒有實際回報）。
+// X11 的 Chrome（GTK 路徑不設 input purpose）與 XIM 沒有 Url 旗標，不會走這條，也修不到；KWin 自己代送的提交（失焦、點擊）仍會刪推薦。
 inline bool clearPreeditBeforeCommit(bool clientPreedit, bool urlField, bool preeditShown) {
     return clientPreedit && urlField && preeditShown;
 }

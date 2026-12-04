@@ -94,7 +94,7 @@ func runProfile(base string, dial autoupdate.Dialer, o profileOptions) (profileR
 		return res, err
 	}
 	if o.apply {
-		res.Apply = applySettings(dial, func(string) {})
+		res.Apply = applySettings(base, dial, func(string) {})
 		ensureEngineService(base)
 	}
 	res.Profiles = buildSettingsDoc(base, dial).Profiles

@@ -531,7 +531,7 @@ func phaseLabel(phase string) string {
 }
 
 // reloadEngineForModels 請引擎在沒有組字時交接重啟（同 set -apply），新引擎依 neural.Find 載入個人目錄的模型。
-var reloadEngineForModels = func() { applySettings(dialEngine, func(string) {}) }
+var reloadEngineForModels = func() { applySettings(basePath(), dialEngine, func(string) {}) }
 
 // cancel 取消進行中的下載：送 SIGTERM 給下載的行程，等它刪掉暫存檔、放開鎖。
 func (e modelsEnv) cancel() (modelsStatus, error) {

@@ -1740,6 +1740,9 @@ func (s *Session) openAt(pos, length int) bool {
 	}
 	items := found[0]
 	s.orderPronounCandidates(items, pos, length, pinned)
+	if length == 1 {
+		s.shownFirst(items, pos) // 單獨一個音節：組字條上那個字排第一個（#377、#379）
+	}
 	var matched []string
 	var near []decode.Candidate
 	var nearMatched []string
@@ -1753,6 +1756,9 @@ func (s *Session) openAt(pos, length int) bool {
 	}
 	if len(near) > 0 {
 		items, matched = mergeFuzzy(items, near, nearMatched)
+	}
+	if length == 1 {
+		items, matched = s.shownReachable(items, matched, pos) // 組字條上的字只在詞裡才有這個讀音（#381）
 	}
 	// Keep physical keys recoverable without creating Chinese-word preferences.
 	// The ordinary raw-zhuyin candidate remains last for existing clients.

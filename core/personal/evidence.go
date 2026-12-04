@@ -75,6 +75,12 @@ func (m *Model) AdvanceTime(now int64) {
 	for k, v := range s.Uni {
 		s.Uni[k] = v * factor
 	}
+	for k, v := range s.BiReadings {
+		s.BiReadings[k] = v.scaled(factor)
+	}
+	for k, v := range s.UniReadings {
+		s.UniReadings[k] = v.scaled(factor)
+	}
 	s.Total *= factor
 	s.Time = now
 	m.Gen++

@@ -85,6 +85,10 @@ type Settings struct {
 	AdvanceAfterSelect bool   `json:"advance_after_select"` // 從候選窗選字後游標移到所選詞後面；預設 false 游標留在原處（#133）
 	CandidateCursor    string `json:"candidate_cursor"`
 	CandidateLayout    string `json:"candidate_layout"`
+	// CandidateSize 是候選字大小（#396，只有 macOS、Windows）：standard（預設，缺欄位時也是）、large 或 extra-large。
+	// 外殼畫的候選窗整個跟著放大（候選字、選字鍵、附註、頁碼、提示與 macOS 的浮動組字）；引擎不看，health／open 的
+	// candidate_font_size 告訴外殼候選字幾點（CandidateFontSize）。Linux 的候選窗由 Fcitx5／IBus 畫，字型在它們自己的設定。
+	CandidateSize string `json:"candidate_size"`
 	EmojiShortcut      string `json:"emoji_shortcut"`
 	EmojiEqualsFirst   bool   `json:"emoji_equals_first"`
 	KeyboardLayout     string `json:"keyboard_layout"` // standard（預設）、eten（倚天 41 鍵，#83）、hsu（許氏，#183）、pinyin（漢語拼音，#324）或 xiaohe（小鶴雙拼）
@@ -127,6 +131,10 @@ type Settings struct {
 	// CapsLockEnglish：Caps Lock 開著時直接打英文（#173，Windows、Linux）。預設 false：注音模式不理 Caps Lock（#168）。
 	// 開啟時 Caps Lock 是暫時的英文模式：字母大寫、數字與符號半形，關掉回到原本的模式。macOS 一律如此（#84），不用這一項。
 	CapsLockEnglish bool `json:"caps_lock_english"`
+	// ModeSwitchHint：切換中英時在游標旁提示（#388，只有 macOS）。單按 Shift 或開關 Caps Lock 切換時，macOS 外殼在游標旁
+	// 顯示「中」或「英」約 0.8 秒；關閉時不顯示。預設 true（缺欄位時也是）。外殼從 health／open 的 mode_switch_hint 拿到它。
+	// Fcitx5 的提示是 Fcitx 自己的（全域選項「顯示輸入法資訊」）；IBus、Windows 沒有游標旁的提示。不屬於輸入習慣風格。
+	ModeSwitchHint bool `json:"mode_switch_hint"`
 	// Toneless：不打聲調也能選字（#150，聲調選填）。預設 false。開啟時沒打聲調的音節由解碼決定、有打的照聲調；
 	// 中英混打的自動判斷停用（與混打二選一），已儲存的 mixed_input 不動，關掉這一項就照舊。
 	Toneless bool  `json:"toneless"`
@@ -271,7 +279,7 @@ func (s Settings) FuzzyConfig() fuzzy.Config {
 }
 
 func Default() Settings {
-	s := Settings{Selection: Neural, Punctuation: false, DocumentContext: true, CandidateCursor: defaultCandidateCursor(runtime.GOOS), CandidateLayout: "vertical", EmojiShortcut: "equals", EmojiEqualsFirst: true, EscClear: true, SpaceSelects: true, KeyboardLayout: LayoutStandard, SelectionKeys: SelectDigits, CtrlPunctuation: true, ZhuyinErrorHint: true, PersonalLearning: true,
+	s := Settings{Selection: Neural, Punctuation: false, DocumentContext: true, CandidateCursor: defaultCandidateCursor(runtime.GOOS), CandidateLayout: "vertical", CandidateSize: SizeStandard, EmojiShortcut: "equals", EmojiEqualsFirst: true, EscClear: true, SpaceSelects: true, KeyboardLayout: LayoutStandard, SelectionKeys: SelectDigits, CtrlPunctuation: true, ZhuyinErrorHint: true, PersonalLearning: true, ModeSwitchHint: true,
 		ToggleKey: defaultToggleKey(runtime.GOOS), ShiftTapMS: DefaultShiftTapMS, ModeMemory: defaultModeMemory(runtime.GOOS), StartMode: StartZhuyin}
 	s.LeftShift = s.TogglesLeft() // 舊欄位跟著切換鍵：Windows 預設左右 Shift 時是 true（#206）
 	return s
@@ -405,7 +413,7 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 	for _, field := range []struct {
 		key string
 		dst *bool
-	}{{"punctuation", &s.Punctuation}, {"document_context", &s.DocumentContext}, {"mixed_input", &s.MixedInput}, {"english_autocomplete", &s.EnglishAutocomplete}, {"left_shift", &s.LeftShift}, {"esc_clear", &s.EscClear}, {"space_selects", &s.SpaceSelects}, {"advance_after_select", &s.AdvanceAfterSelect}, {"emoji_equals_first", &s.EmojiEqualsFirst}, {"output_simplified", &s.OutputSimplified}, {"simplified_hotkey", &s.SimplifiedHotkey}, {"ctrl_punctuation", &s.CtrlPunctuation}, {"shift_symbol_halfwidth", &s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", &s.AllSymbolsHalfwidth}, {"cjk_latin_space", &s.CJKLatinSpace}, {"cjk_digit_space", &s.CJKDigitSpace}, {"zhuyin_error_hint", &s.ZhuyinErrorHint}, {"personal_learning", &s.PersonalLearning}, {"caps_lock_english", &s.CapsLockEnglish}, {"toneless", &s.Toneless}} {
+	}{{"punctuation", &s.Punctuation}, {"document_context", &s.DocumentContext}, {"mixed_input", &s.MixedInput}, {"english_autocomplete", &s.EnglishAutocomplete}, {"left_shift", &s.LeftShift}, {"esc_clear", &s.EscClear}, {"space_selects", &s.SpaceSelects}, {"advance_after_select", &s.AdvanceAfterSelect}, {"emoji_equals_first", &s.EmojiEqualsFirst}, {"output_simplified", &s.OutputSimplified}, {"simplified_hotkey", &s.SimplifiedHotkey}, {"ctrl_punctuation", &s.CtrlPunctuation}, {"shift_symbol_halfwidth", &s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", &s.AllSymbolsHalfwidth}, {"cjk_latin_space", &s.CJKLatinSpace}, {"cjk_digit_space", &s.CJKDigitSpace}, {"zhuyin_error_hint", &s.ZhuyinErrorHint}, {"personal_learning", &s.PersonalLearning}, {"caps_lock_english", &s.CapsLockEnglish}, {"mode_switch_hint", &s.ModeSwitchHint}, {"toneless", &s.Toneless}} {
 		if raw, ok := take(field.key); ok {
 			var v bool
 			if json.Unmarshal(raw, &v) == nil {
@@ -432,6 +440,7 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 	}{
 		{"candidate_cursor", &s.CandidateCursor, []string{"before", "after"}},
 		{"candidate_layout", &s.CandidateLayout, []string{"vertical", "grid", "horizontal"}},
+		{"candidate_size", &s.CandidateSize, CandidateSizes},
 		{"emoji_shortcut", &s.EmojiShortcut, []string{"off", "equals"}},
 		{"keyboard_layout", &s.KeyboardLayout, []string{LayoutStandard, LayoutETen, LayoutHsu, LayoutPinyin, LayoutXiaohe}},
 		{"selection_keys", &s.SelectionKeys, []string{SelectDigits, SelectQwer, SelectHome}},
@@ -519,7 +528,7 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 	for _, field := range []struct {
 		key   string
 		value any
-	}{{"selection", s.Selection}, {"punctuation", s.Punctuation}, {"document_context", s.DocumentContext}, {"mixed_input", s.MixedInput}, {"english_autocomplete", s.EnglishAutocomplete}, {"left_shift", s.LeftShift}, {"esc_clear", s.EscClear}, {"space_selects", s.SpaceSelects}, {"candidate_cursor", s.CandidateCursor}, {"advance_after_select", s.AdvanceAfterSelect}, {"candidate_layout", s.CandidateLayout}, {"emoji_shortcut", s.EmojiShortcut}, {"emoji_equals_first", s.EmojiEqualsFirst}, {"keyboard_layout", s.KeyboardLayout}, {"selection_keys", s.SelectionKeys}, {"toggle_key", s.ToggleKey}, {"shift_tap_ms", s.ShiftTapMillis()}, {"mode_memory", s.ModeMemory}, {"start_mode", s.StartMode}, {"output_simplified", s.OutputSimplified}, {"simplified_hotkey", s.SimplifiedHotkey}, {"ctrl_punctuation", s.CtrlPunctuation}, {"shift_symbol_halfwidth", s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", s.AllSymbolsHalfwidth}, {"cjk_latin_space", s.CJKLatinSpace}, {"cjk_digit_space", s.CJKDigitSpace}, {"zhuyin_error_hint", s.ZhuyinErrorHint}, {"personal_learning", s.PersonalLearning}, {"caps_lock_english", s.CapsLockEnglish}, {"toneless", s.Toneless}} {
+	}{{"selection", s.Selection}, {"punctuation", s.Punctuation}, {"document_context", s.DocumentContext}, {"mixed_input", s.MixedInput}, {"english_autocomplete", s.EnglishAutocomplete}, {"left_shift", s.LeftShift}, {"esc_clear", s.EscClear}, {"space_selects", s.SpaceSelects}, {"candidate_cursor", s.CandidateCursor}, {"advance_after_select", s.AdvanceAfterSelect}, {"candidate_layout", s.CandidateLayout}, {"candidate_size", s.CandidateSize}, {"emoji_shortcut", s.EmojiShortcut}, {"emoji_equals_first", s.EmojiEqualsFirst}, {"keyboard_layout", s.KeyboardLayout}, {"selection_keys", s.SelectionKeys}, {"toggle_key", s.ToggleKey}, {"shift_tap_ms", s.ShiftTapMillis()}, {"mode_memory", s.ModeMemory}, {"start_mode", s.StartMode}, {"output_simplified", s.OutputSimplified}, {"simplified_hotkey", s.SimplifiedHotkey}, {"ctrl_punctuation", s.CtrlPunctuation}, {"shift_symbol_halfwidth", s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", s.AllSymbolsHalfwidth}, {"cjk_latin_space", s.CJKLatinSpace}, {"cjk_digit_space", s.CJKDigitSpace}, {"zhuyin_error_hint", s.ZhuyinErrorHint}, {"personal_learning", s.PersonalLearning}, {"caps_lock_english", s.CapsLockEnglish}, {"mode_switch_hint", s.ModeSwitchHint}, {"toneless", s.Toneless}} {
 		if err := typed(field.key, field.value); err != nil {
 			return nil, err
 		}
@@ -574,7 +583,7 @@ func (s Settings) notes() []string {
 	if s.extra != "" {
 		_ = json.Unmarshal([]byte(s.extra), &kept)
 	}
-	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "candidate_layout", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "cjk_latin_space", "cjk_digit_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "toneless"} {
+	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "candidate_layout", "candidate_size", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "cjk_latin_space", "cjk_digit_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "mode_switch_hint", "toneless"} {
 		if raw, ok := kept[key]; ok {
 			out = append(out, fmt.Sprintf("%s：本版不認得 %s，暫用預設值，存檔時保留原值", strings.ReplaceAll(key, "_", "-"), raw))
 			delete(kept, key)
@@ -794,6 +803,8 @@ func (s Settings) valueLabels(key string) map[string]string {
 		return map[string]string{"off": "全形標點", "on": "Shift＋符號打半形", "all": "所有符號鍵打半形"}
 	case "cjk-latin-space": // #365
 		return map[string]string{"off": "關閉", "on": "中英文之間", "all": "中英文與數字之間"}
+	case "candidate-size": // #396
+		return map[string]string{SizeStandard: "標準", SizeLarge: "大", SizeExtraLarge: "特大"}
 	}
 	return nil
 }
@@ -951,7 +962,10 @@ func onOff(v bool) string {
 	return "off"
 }
 
-func specs() []spec {
+func specs() []spec { return specsOn(runtime.GOOS) }
+
+// specsOn 是某個平台的設定項目：Caps Lock（#173）、切換中英的提示（#388）與候選字大小（#396）只有部分平台有，說明也依平台不同。
+func specsOn(goos string) []spec {
 	out := []spec{
 		{"selection", "選字方式", "決定候選字順序的方法。", Neural, []string{Neural, Statistical},
 			func(s Settings) string { return s.Selection }},
@@ -979,7 +993,7 @@ func specs() []spec {
 		{"candidate-layout", "選字排列", "候選字的排列方式。", "vertical", []string{"vertical", "grid", "horizontal"}, func(s Settings) string { return s.CandidateLayout }},
 		{"output-simplified", "輸出簡體字", "送出時轉成簡體字；組字和候選仍顯示繁體。", "off", []string{"on", "off"},
 			func(s Settings) string { return onOff(s.OutputSimplified) }},
-		{"simplified-hotkey", "用快捷鍵切換簡體字", simplifiedHotkeyDescription(runtime.GOOS), "off", []string{"on", "off"},
+		{"simplified-hotkey", "用快捷鍵切換簡體字", simplifiedHotkeyDescription(goos), "off", []string{"on", "off"},
 			func(s Settings) string { return onOff(s.SimplifiedHotkey) }},
 		{"emoji-shortcut", "Emoji 選單", "注音模式按 = 開 Emoji 選單，按 Tab 切換顏文字。", "equals", []string{"off", "equals"}, func(s Settings) string { return s.EmojiShortcut }},
 		{"emoji-equals-first", "將 = 放在第一項", "關閉時第一項直接是表情；開或關都能連按兩下 = 打出等號。", "on", []string{"on", "off"}, func(s Settings) string { return onOff(s.EmojiEqualsFirst) }},
@@ -987,11 +1001,11 @@ func specs() []spec {
 			func(s Settings) string { return s.KeyboardLayout }},
 		{"selection-keys", "選字鍵", "候選窗用哪一排鍵選第 1 到第 10 個字。", SelectDigits, []string{SelectDigits, SelectQwer, SelectHome},
 			func(s Settings) string { return s.SelectionKeys }},
-		{"ctrl-punctuation", "Ctrl＋標點打全形", ctrlPunctuationDescription(runtime.GOOS), "on", []string{"on", "off"},
+		{"ctrl-punctuation", "Ctrl＋標點打全形", ctrlPunctuationDescription(goos), "on", []string{"on", "off"},
 			func(s Settings) string { return onOff(s.CtrlPunctuation) }},
 	}
 	// Caps Lock 開著時直接打英文（#173）：只有 Windows、Linux。macOS 開 Caps Lock 一律切到英文大寫（#84），沒有這一項。
-	if CapsLockEnglishSetting(runtime.GOOS) {
+	if CapsLockEnglishSetting(goos) {
 		out = append(out, spec{"caps-lock-english", "Caps Lock 開著時直接打英文",
 			"Caps Lock 開著時暫時打英文，關掉回到注音。",
 			"off", []string{"on", "off"}, func(s Settings) string { return onOff(s.CapsLockEnglish) }})
@@ -1007,7 +1021,7 @@ func specs() []spec {
 	out = append(out, spec{"cjk-latin-space", cjkSpaceLabel, cjkSpaceDescription, "off", []string{"off", "on", "all"},
 		func(s Settings) string { return s.cjkSpace() }})
 	// #300：同上放在最後；設定程式排在「不打聲調也能選字」上面。
-	out = append(out, spec{"zhuyin-error-hint", "打錯注音時提示", zhuyinErrorHintDescription(runtime.GOOS), "on", []string{"on", "off"},
+	out = append(out, spec{"zhuyin-error-hint", "打錯注音時提示", zhuyinErrorHintDescription(goos), "on", []string{"on", "off"},
 		func(s Settings) string { return onOff(s.ZhuyinErrorHint) }})
 	// #319：同上放在最後；設定程式排在「中英切換鍵」下面。
 	tapValues := make([]string, 0, len(ShiftTapChoices))
@@ -1019,6 +1033,16 @@ func specs() []spec {
 	// #297：同上放在最後；設定程式排在「選字」頁的「打錯注音時提示」下面。
 	out = append(out, spec{"personal-learning", "記住我選的字詞", personalLearningDescription, "on", []string{"on", "off"},
 		func(s Settings) string { return onOff(s.PersonalLearning) }})
+	// #388：只有 macOS（游標旁的「中」「英」是 macOS 外殼自己畫的）。同上放在最後；設定程式排在「中英切換」頁的輸入習慣規則之前。
+	if ModeSwitchHintSetting(goos) {
+		out = append(out, spec{"mode-switch-hint", "切換中英時在游標旁提示", modeSwitchHintDescription, "on", []string{"on", "off"},
+			func(s Settings) string { return onOff(s.ModeSwitchHint) }})
+	}
+	// #396：只有 macOS、Windows（Linux 的候選窗由 Fcitx5／IBus 畫）。同上放在最後；設定程式排在「選字」頁的「選字排列」下面。
+	if CandidateSizeSetting(goos) {
+		out = append(out, spec{"candidate-size", "候選字大小", candidateSizeDescription, SizeStandard, CandidateSizes,
+			func(s Settings) string { return s.CandidateSize }})
+	}
 	for _, p := range fuzzy.Pairs() {
 		out = append(out, spec{"fuzzy-" + p.ID(), "模糊音 " + p.Symbols(), "把近音的字也列進候選，原音排在前面。", DefaultFuzzy, []string{"off", "select", "auto"},
 			func(s Settings) string { return s.FuzzyConfig().Mode(p).String() }})
@@ -1039,6 +1063,43 @@ const personalLearningDescription = "選過的字詞之後會排到前面；學�
 
 // tonelessDescription 是「不打聲調也能選字」（#150）的說明：代價是選字比較容易錯。
 const tonelessDescription = "聲調可打可不打，沒打的字依前後文決定；選字會比較容易錯。"
+
+// modeSwitchHintDescription 是「切換中英時在游標旁提示」（#388）的說明。
+const modeSwitchHintDescription = "單按 Shift 或開關 Caps Lock 時，在游標旁短暫顯示「中」或「英」。"
+
+// candidateSizeDescription 是「候選字大小」（#396）的說明。
+const candidateSizeDescription = "候選窗的字放大，選字鍵、附註和頁碼一起變大。"
+
+// 候選字大小（#396）的三級。級距參考小麥注音的字級選單（…16、18、24、32…）與舊版微軟新注音的「加大字體」「特大字體」：
+// 標準是 0.2.16 以前寫死的 18 點，每級約大三分之一，特大到 32 點（macOS 內建注音的大字級，#396 回報者要的大小）。
+const (
+	SizeStandard   = "standard"
+	SizeLarge      = "large"
+	SizeExtraLarge = "extra-large"
+)
+
+// CandidateSizes 是「候選字大小」的選項，由小到大。
+var CandidateSizes = []string{SizeStandard, SizeLarge, SizeExtraLarge}
+
+// CandidateFontSize 是某一級的候選字字級：macOS 的點、Windows 96 DPI 時的像素（兩者在一倍的螢幕上都是一個邏輯像素）。
+// 外殼以它對標準 18 的比例放大整個候選窗；不認得的值當成標準。
+func CandidateFontSize(size string) int {
+	switch size {
+	case SizeLarge:
+		return 24
+	case SizeExtraLarge:
+		return 32
+	}
+	return 18
+}
+
+// CandidateSizeSetting 回報這個平台有沒有「候選字大小」（#396）：macOS、Windows 有；Linux 的候選窗由 Fcitx5／IBus 畫，
+// 字型在它們自己的設定（Fcitx5 的主題、IBus 的 ibus-setup），不列這一項，設定檔裡的值也不用。
+func CandidateSizeSetting(goos string) bool { return goos == "darwin" || goos == "windows" }
+
+// ModeSwitchHintSetting 回報這個平台有沒有「切換中英時在游標旁提示」（#388）：只有 macOS。Fcitx5 的提示由 Fcitx 的
+// 「顯示輸入法資訊」決定，IBus、Windows 沒有游標旁的提示；這些平台不列這一項，設定檔裡的值也不用。
+func ModeSwitchHintSetting(goos string) bool { return goos == "darwin" }
 
 // CapsLockEnglishSetting 回報這個平台有沒有「Caps Lock 開著時直接打英文」（#173）：Windows、Linux 有；
 // macOS 開 Caps Lock 一律切到英文大寫（#84、#67），沒有這一項，設定檔裡的值也不用。
@@ -1270,11 +1331,14 @@ type Item struct {
 }
 
 // Items 依固定順序列出所有可修改的設定。
-func (s Settings) Items() []Item {
-	list := specs()
+func (s Settings) Items() []Item { return s.itemsOn(runtime.GOOS) }
+
+// itemsOn 是某個平台的 Items（測試看別的平台用）。
+func (s Settings) itemsOn(goos string) []Item {
+	list := specsOn(goos)
 	out := make([]Item, 0, len(list))
 	for _, sp := range list {
-		reason := s.disabledReason(sp.key)
+		reason := s.disabledReasonOn(goos, sp.key)
 		value, effective := sp.value(s), ""
 		if sp.key == "start-mode" && reason != "" && value != StartZhuyin {
 			effective = StartZhuyin
@@ -1289,7 +1353,7 @@ func (s Settings) Items() []Item {
 		}
 		out = append(out, Item{Key: sp.key, Type: "choice", Values: sp.values, Default: sp.def, Value: value, Label: sp.label, Description: sp.description,
 			Disabled: reason != "", DisabledReason: reason, DisabledBy: disabledBy(reason), Effective: effective, ValueLabels: s.valueLabels(sp.key),
-			ValueHints: valueHints(runtime.GOOS, sp.key), HelpURL: HelpURL(sp.key), Keywords: keywords(sp.key)})
+			ValueHints: valueHints(goos, sp.key), HelpURL: HelpURL(sp.key), Keywords: keywords(sp.key)})
 	}
 	for i := range out {
 		if sp, ok := lookupRule(out[i].Key); ok {
@@ -1437,6 +1501,9 @@ func (s *Settings) set(key, value string) error {
 	case "caps-lock-english":
 		s.CapsLockEnglish = value == "on"
 		s.forget("caps_lock_english")
+	case "mode-switch-hint":
+		s.ModeSwitchHint = value == "on"
+		s.forget("mode_switch_hint")
 	case "toneless":
 		s.Toneless = value == "on"
 		s.forget("toneless")
@@ -1449,6 +1516,9 @@ func (s *Settings) set(key, value string) error {
 	case "candidate-layout":
 		s.CandidateLayout = value
 		s.forget("candidate_layout")
+	case "candidate-size":
+		s.CandidateSize = value
+		s.forget("candidate_size")
 	case "emoji-shortcut":
 		s.EmojiShortcut = value
 		s.forget("emoji_shortcut")

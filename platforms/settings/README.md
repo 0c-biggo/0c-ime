@@ -29,8 +29,8 @@ Rust 的 `profile_command(action,id,name)` 只允許 `select`、`copy`、`rename
 
 | 頁面（`--page`） | 項目 |
 |---|---|
-| 中英切換（`mode`） | 中英切換鍵、單按 Shift 的時限、開始時的中英模式、切換視窗後的中英模式、中英混打、英文模式自動補字、Caps Lock 開著時直接打英文（Windows、Linux） |
-| 選字（`candidates`） | 選字方式（神經選字）、依前文選字、空白鍵選字、修改字詞的位置、選字後游標移到下一個字、選字排列、選字鍵、按 Esc 清除整段組字，另一張卡是模糊音總開關 |
+| 中英切換（`mode`） | 中英切換鍵、單按 Shift 的時限、開始時的中英模式、切換視窗後的中英模式、中英混打、英文模式自動補字、Caps Lock 開著時直接打英文（Windows、Linux）、切換中英時在游標旁提示（macOS） |
+| 選字（`candidates`） | 選字方式（神經選字）、依前文選字、空白鍵選字、修改字詞的位置、選字後游標移到下一個字、選字排列、候選字大小（macOS、Windows）、選字鍵、按 Esc 清除整段組字，另一張卡是模糊音總開關 |
 | 鍵盤與符號（`keyboard`） | 鍵盤排列、Ctrl＋標點打全形、標點寬度、提交時補標點（Beta）、Emoji 選單（子選項「將 = 放在第一項」） |
 
 側欄順序：總覽、中英切換、選字、鍵盤與符號、輸出設定、我的詞彙、模型、更新、問題排解、關於。「輸出設定」（`output`）照舊獨立。契約裡不在任何一頁的新項目（較新的 0c-update 才有）畫在「選字」最後，所以新增設定不必先改畫面；要放別頁再加進 `INPUT_PAGES`。舊的頁名 `input`（0.2.5 以前的 `0c-update open-settings input`、說明文件）照樣接受，畫面導到側欄第一頁「中英切換」（`PAGE_ALIAS`；Go 與 Rust 的白名單也保留它，舊版設定程式照舊開輸入設定）。三份頁名清單由 `internal/settingsapp` 的 `TestPageNamesMatchTheSettingsApp` 核對。總覽的「有設定已儲存、尚未套用」帶到第一個尚未套用的項目所在的那一頁。
@@ -182,6 +182,10 @@ Windows 完整更新視窗驗收另有 `test/settings-update-test.ps1`：在沒�
 「記住我選的字詞」（`personal-learning`，`settings.json` 的 `personal_learning`，#297）預設開啟，排在「選字」頁的「打錯注音時提示」之後、輸入習慣的規則之前。關閉時照常選字（神經選字、依前文選字、已學到的照用），只是不再記下新的選擇、英文單字和最近用過的符號；「我的詞彙」照常。個人偏好，不屬於輸入習慣風格。引擎讀設定，套用後生效。
 
 輸入設定的「Caps Lock 開著時直接打英文」（`caps-lock-english`，`settings.json` 的 `caps_lock_english`）預設關閉，放在「中英切換」頁最後（#207），只有 Windows、Linux 有：macOS 開 Caps Lock 一律切到英文大寫（#84），`0c-update settings` 不列這一項，設定程式就不顯示。開啟時 Caps Lock 是暫時的英文模式（字母大寫、數字與符號半形，正在打的字先送出，關掉回到注音；先用 Shift 切到英文時只改大小寫）；關閉時注音模式不理 Caps Lock（#173、#168）。引擎讀設定，套用（引擎重啟）後生效；外殼依 health／open 的 `caps_lock_english` 決定要不要回報 Caps Lock 狀態。
+
+「切換中英時在游標旁提示」（`mode-switch-hint`，`settings.json` 的 `mode_switch_hint`，#388）預設開啟，只有 macOS 有（`settings.ModeSwitchHintSetting`），排在「中英切換」頁的「英文模式自動補字」之後、輸入習慣的規則之前（macOS 沒有 Caps Lock 那一項）。關閉時單按 Shift 切換、開關 Caps Lock 不在游標旁畫「中」「英」。Windows、Linux 的 `0c-update settings` 不列這一項，設定程式就不顯示。macOS 外殼依 health／open 的 `mode_switch_hint` 決定，套用（引擎重啟）或回到 App 後的背景 health 就是新值；舊引擎沒有這一項時照舊提示。不屬於輸入習慣風格。
+
+「候選字大小」（`candidate-size`，`settings.json` 的 `candidate_size`，#396）三選一：標準（預設，原本的 18 點）、大（24）、特大（32），只有 macOS、Windows 有（`settings.CandidateSizeSetting`），排在「選字」頁的「選字排列」下面。Linux 的 `0c-update settings` 不列這一項，設定程式就不顯示（Fcitx5、IBus 的候選窗字型在它們自己的設定）。選了之後照常執行 `0c-update set candidate-size <值> -apply -json`，引擎重啟後在 health／open 回報 `candidate_font_size`，外殼下一次顯示候選窗就照新的字級。不屬於輸入習慣風格。
 
 輸入設定的「不打聲調也能選字」（`toneless`，`settings.json` 的 `toneless`）預設關閉，放在「選字」頁的選字項目最後、模糊音之前（#207 的頁面依 spec 排序，沒列在頁面清單裡的項目排在該頁最後）。開啟時聲調選填：ㄋㄧㄏㄠ 就是「你好」，有打聲調的字照聲調，組字中的 ' 用來切字；中英混打反灰並標「不打聲調時關閉」，已儲存的值不動。只在標準排列、漢語拼音與小鶴雙拼有效，倚天、許氏時這一項反灰（#150）；漢語拼音時它決定拼音後面的空白是一聲還是不打聲調就完成（#324），小鶴雙拼時它決定要不要每兩鍵就換成字（#370）。引擎讀設定，套用（引擎重啟）後生效，外殼不必改。
 

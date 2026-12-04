@@ -75,6 +75,19 @@ func (s *Session) symbolMenuKey(k string) bool {
 		s.cycleSymbolTab(1)
 	case proto.KeyBackTab:
 		s.cycleSymbolTab(-1)
+	case "`":
+		// 靈犀的標點習慣：` 開的選單再按一次 ` 打出半形 `（#387，比照 = 選單再按 = 打等號，paletteKey）。
+		// 沒在組字時直接送出；組字中插在游標處，未打完的注音同 = 留成符號。↑ 開的選單（length>0）是替換游標上的符號用的，
+		// ` 照舊沒有作用；新酷音、小麥參考的 ` 選單也照舊（它們的 ` 本來就打不出 `）。微軟參考的 ` 是全形前導，不會開到這裡。
+		if s.cand.length != 0 || s.InputStyle.Punctuation != "" && s.InputStyle.Punctuation != "0c" {
+			return false
+		}
+		s.cand = nil
+		s.flushMixed()
+		s.insertPendingLiteral()
+		direct := !s.composing()
+		s.insertLiteral("`")
+		s.paletteCommit = direct
 	default:
 		return false
 	}

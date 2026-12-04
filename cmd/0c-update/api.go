@@ -89,7 +89,7 @@ func apiCommand(args []string) error {
 		if err := vocabapi.SaveConfig(dir, cfg); err != nil {
 			return apiFail(asJSON, err.Error())
 		}
-		v := applySettings(dialEngine, func(string) {}) // 引擎啟動時才讀設定：請它在沒有組字時交接
+		v := applySettings(basePath(), dialEngine, func(string) {}) // 引擎啟動時才讀設定：請它在沒有組字時交接
 		apply = &v
 	case "token":
 		if !regen {

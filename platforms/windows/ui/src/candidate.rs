@@ -36,8 +36,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows_core::{w, PCWSTR};
 use zuin_win_common::{
-    candidate_cells, candidate_key, has_content, header_height, header_lines, hit_candidate, large_heading, notice_expires,
-    notice_row, UiCandidate, UiMessage, NOTICE_MS, WM_SELECT_CANDIDATE,
+    candidate_cells, candidate_key, font_size, has_content, header_height, header_lines, hit_candidate, large_heading,
+    notice_expires, notice_row, UiCandidate, UiMessage, NOTICE_MS, STANDARD_FONT_SIZE, WM_SELECT_CANDIDATE,
 };
 
 const WM_ZUIN_REFLOW: u32 = WM_APP + 2;
@@ -45,7 +45,29 @@ const WM_ZUIN_REFLOW: u32 = WM_APP + 2;
 /// 標示加詞範圍時的說明（marking）不計時，留到標示結束。
 const NOTICE_TIMER: usize = 0x0c01;
 
-type State = RefCell<Option<UiMessage>>;
+/// 候選窗的畫面狀態（#396 把「要求的字級」與「實際畫的字級」分開存）。
+#[derive(Default)]
+struct View {
+    /// 最近一次呈現的訊息。font_size 保持 DLL 要求的字級：提示收起、DPI 改變後用它重畫時從要求的字級重新量，
+    /// 放得下就長回來（以前把縮過的字級寫回訊息，之後就再也長不回來）。
+    message: Option<UiMessage>,
+    /// 實際畫的字級（候選窗比工作區大時比要求的小，見 fit）；繪製與滑鼠命中用它。
+    size: u32,
+    /// 上一次縮到哪一級，下一次 present 從那裡開始量（見 FitMemo）。隱藏候選窗時保留。
+    memo: Option<FitMemo>,
+}
+
+type State = RefCell<View>;
+
+/// 上一次 present 縮到的字級（#396）。要求的字級、DPI 與工作區都相同時，下一次從這一級開始量，
+/// 不必每個按鍵都從要求的字級一級一級縮下來（每級都要量一次整個候選窗）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FitMemo {
+    requested: u32,
+    dpi: u32,
+    work: (i32, i32),
+    size: u32,
+}
 
 /// 註冊候選窗的視窗類別；wndproc 由呼叫端提供（DLL 要在裡面攔 panic），內容交給 [`handle`]。
 pub fn register_class(instance: HINSTANCE, class: PCWSTR, wndproc: WNDPROC) {
@@ -78,7 +100,7 @@ pub fn create(instance: HINSTANCE, class: PCWSTR, owner: Option<HWND>) -> window
             Some(instance),
             None,
         )?;
-        let state: Box<State> = Box::new(RefCell::new(None));
+        let state: Box<State> = Box::new(RefCell::new(View::default()));
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as _); // `as _`：32 位元版是 SetWindowLongW（i32）
         Ok(hwnd)
     }
@@ -90,7 +112,16 @@ fn with_state<R>(hwnd: HWND, f: impl FnOnce(&State) -> R) -> Option<R> {
 }
 
 fn current(hwnd: HWND) -> Option<UiMessage> {
-    with_state(hwnd, |s| s.borrow().clone()).flatten()
+    with_state(hwnd, |s| s.borrow().message.clone()).flatten()
+}
+
+/// 最近一次呈現的訊息與實際畫的字級。
+fn shown(hwnd: HWND) -> Option<(UiMessage, u32)> {
+    with_state(hwnd, |s| {
+        let view = s.borrow();
+        view.message.clone().map(|m| (m, view.size))
+    })
+    .flatten()
 }
 
 struct Theme {
@@ -104,11 +135,19 @@ struct Theme {
     pad: i32,
     row: i32,
     small_row: i32,
+    /// 列高減掉字高的空隙（垂直置中用）：標準字級是 6 與 4 像素（跟以前一樣不隨 DPI），跟著候選字大小放大（#396）。
+    glyph_gap: i32,
+    small_glyph_gap: i32,
     colors: Palette,
 }
 
+/// 每個執行緒最多留幾份主題（#396）。候選窗放不下要縮字級時會量相鄰的幾級，只留一份的話量一級就換掉一份，
+/// 每個按鍵都要重建字型、筆刷、讀色盤與 D2D 物件；字級的鍵很少，留幾份就夠。
+const THEME_CACHE: usize = 4;
+
 thread_local! {
-    static THEME: RefCell<Option<(u32, Rc<Theme>)>> = const { RefCell::new(None) };
+    /// 快取的鍵是 (DPI, 候選字字級)，最近用的在前面。
+    static THEME: RefCell<Vec<((u32, u32), Rc<Theme>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// 釋放本執行緒快取的字型、筆刷與彩色 Emoji 的 Direct2D render target（連同它的 D2D factory 與 DXGI 物件，#371）。
@@ -118,7 +157,7 @@ thread_local! {
 /// 可重複呼叫；thread_local 已在解構、或正被借用中（不會發生）時什麼都不做，不 panic。
 pub fn release_theme() {
     let released = THEME
-        .try_with(|cell| cell.try_borrow_mut().ok().and_then(|mut cached| cached.take()))
+        .try_with(|cell| cell.try_borrow_mut().ok().map(|mut cached| std::mem::take(&mut *cached)))
         .ok()
         .flatten();
     // 借用結束後才釋放：Theme 的 Drop 先刪 GDI 物件，接著 ColorText 先放 render target（最後一個參照放掉 D2D
@@ -129,26 +168,38 @@ pub fn release_theme() {
 /// 本執行緒現在有沒有快取的主題（測試用）。
 #[cfg(test)]
 fn theme_cached() -> bool {
-    THEME.with(|cell| cell.borrow().is_some())
+    THEME.with(|cell| !cell.borrow().is_empty())
 }
 
-/// 字型與筆刷依 DPI 與系統主題快取；系統變更訊息會清除快取。
-fn theme(dpi: u32) -> Rc<Theme> {
-    THEME.with(|cell| {
+/// 字型與筆刷依 DPI、候選字大小（#396，`size` 是 96 DPI 時的候選字像素，見 common::font_size）與系統主題快取；
+/// 系統變更訊息會清除快取。
+fn theme(dpi: u32, size: u32) -> Rc<Theme> {
+    let (t, evicted) = THEME.with(|cell| {
         let mut cached = cell.borrow_mut();
-        if let Some((d, t)) = cached.as_ref() {
-            if *d == dpi {
-                return t.clone();
-            }
+        if let Some(at) = cached.iter().position(|(key, _)| *key == (dpi, size)) {
+            let entry = cached.remove(at);
+            let t = entry.1.clone();
+            cached.insert(0, entry);
+            return (t, Vec::new());
         }
-        let t = Rc::new(build_theme(dpi));
-        *cached = Some((dpi, t.clone()));
-        t
-    })
+        let t = Rc::new(build_theme(dpi, size));
+        cached.insert(0, ((dpi, size), t.clone()));
+        let evicted = if cached.len() > THEME_CACHE { cached.split_off(THEME_CACHE) } else { Vec::new() };
+        (t, evicted)
+    });
+    drop(evicted); // 借用結束後才釋放（同 release_theme）
+    t
 }
 
-fn build_theme(dpi: u32) -> Theme {
-    let scale = |px: i32| (px * dpi as i32 + 48) / 96;
+/// 96 DPI、標準字級時的像素換成實際像素：先照 DPI（系統的顯示縮放），再照候選字大小對標準 18 的比例（#396），
+/// 字型、列高、留白一起放大，量測、繪製與滑鼠命中都用同一份。
+fn scaled(px: i32, dpi: u32, size: u32) -> i32 {
+    let den = 96 * STANDARD_FONT_SIZE as i64;
+    ((px as i64 * dpi as i64 * size as i64 + den / 2) / den) as i32
+}
+
+fn build_theme(dpi: u32, size: u32) -> Theme {
+    let scale = |px: i32| scaled(px, dpi, size);
     let colors = palette::system_palette();
     unsafe {
         let font = CreateFontW(
@@ -214,6 +265,8 @@ fn build_theme(dpi: u32) -> Theme {
             pad: scale(8),
             row: scale(28),
             small_row: scale(20),
+            glyph_gap: scaled(6, 96, size),
+            small_glyph_gap: scaled(4, 96, size),
         }
     }
 }
@@ -347,9 +400,9 @@ impl Row {
     /// 字的高度（垂直置中用）。
     fn glyph(self, t: &Theme) -> i32 {
         if self == Row::Small {
-            t.small_row - 4
+            t.small_row - t.small_glyph_gap
         } else {
-            t.row - 6
+            t.row - t.glyph_gap
         }
     }
 }
@@ -638,16 +691,109 @@ fn exclusive_fullscreen(foreground: HWND) -> bool {
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|state| yields_to(state, || dxgi_fullscreen(foreground)))
 }
 
+/// 候選窗的寬高：直排逐列量，多排（含單欄 Emoji）照格子量；max_width 是工作區寬，多排的格子在裡面折行。
+fn window_size(m: &UiMessage, t: &Theme, hdc: HDC, max_width: i32) -> (i32, i32) {
+    // Emoji 的單欄退回也使用同一個彩色字型路徑。
+    if uses_grid(m) {
+        return grid_size(m, max_width, t, hdc);
+    }
+    let mut width = 0;
+    let mut height = t.pad;
+    for (text, row) in lines(m) {
+        width = width.max(measure(hdc, row.font(t), &text));
+        height += row.height(t);
+    }
+    ((width + t.pad * 3).max(t.row * 3), height + t.pad)
+}
+
+/// 候選窗可以用的字級（#396）：從要求的字級每次小 2，最小到標準；要求的字級不大於標準時只有它自己。
+fn ladder(requested: u32) -> Vec<u32> {
+    let mut sizes = vec![requested];
+    let mut size = requested;
+    while size > STANDARD_FONT_SIZE {
+        size = (size - 2).max(STANDARD_FONT_SIZE);
+        sizes.push(size);
+    }
+    sizes
+}
+
+/// 照比例估寬高時多給的餘裕（百分比）：文字寬度、字型高度逐字四捨五入，實際寬高跟等比估計會差一點；
+/// 估計只用來決定先量哪一級、哪一級不必量，差一點時寧可多量一次，不要漏掉放得下的字級。
+const ESTIMATE_SLACK_PERCENT: i64 = 3;
+
+/// 在字級表（由大到小）裡找放得進 work 的最大字級，回傳它的位置與量到的寬高；最小的一級放不下也用它。
+/// measure 量某個字級的候選窗（多排是不折行的自然寬度）。從 start（上一次縮到的那一級）開始量：
+/// 字型、列高與留白都照字級等比放大，候選窗的寬高也大約照比例變，所以照量到的寬高估其他字級，
+/// 放得下就往大的估、放不下就往小的估，直接量估出來放得下的最大一級；估不下的字級不量。
+/// 量過放得下與放不下的字級夾出範圍，結果跟從最大一級一級一級往下量相同，通常量一兩次就好。
+fn search(sizes: &[u32], start: usize, work: (i32, i32), mut measure: impl FnMut(u32) -> (i32, i32)) -> (usize, (i32, i32)) {
+    let fits = |e: (i32, i32)| e.0 <= work.0 && e.1 <= work.1;
+    let roughly_fits = |e: (i32, i32), from: u32, to: u32| {
+        let scaled = |v: i32| v as i64 * to as i64 * 100 / from.max(1) as i64;
+        scaled(e.0) <= work.0 as i64 * (100 + ESTIMATE_SLACK_PERCENT) && scaled(e.1) <= work.1 as i64 * (100 + ESTIMATE_SLACK_PERCENT)
+    };
+    let last = sizes.len() - 1;
+    let mut good: Option<(usize, (i32, i32))> = None; // 量過放得下的最大字級
+    let mut bad: Option<usize> = None; // 量過放不下的最小字級
+    let mut i = start.min(last);
+    loop {
+        let extent = measure(sizes[i]);
+        if fits(extent) {
+            good = Some((i, extent));
+            let lower = bad.map_or(0, |b| b + 1);
+            match (lower..i).find(|&j| roughly_fits(extent, sizes[i], sizes[j])) {
+                Some(j) => i = j,
+                None => return (i, extent),
+            }
+        } else {
+            bad = Some(i);
+            let upper = good.map_or(last, |(g, _)| g - 1);
+            if i >= upper {
+                return good.unwrap_or((i, extent));
+            }
+            i = (i + 1..=upper).find(|&j| roughly_fits(extent, sizes[i], sizes[j])).unwrap_or(upper);
+        }
+    }
+}
+
+/// #396：候選字大小。放大後整個候選窗比工作區還大（小螢幕、高縮放比例、特大字級的直排加上提示）時一次縮小
+/// 2 像素重新量，最小到標準，不讓最後幾個候選或頁碼被裁掉。回傳實際用的字級與候選窗寬高。
+/// 多排的寬度在 window_size 裡限制在工作區內、放不下就在格子裡折行（標準字級照舊）；放大的字級要先縮小，
+/// 不能把「7. ㄏㄠˇ」這種候選折成兩行、整排跟著變高，所以多排用不限寬度量出的寬度判斷放不放得下。
+/// start 是上一次縮到的字級（FitMemo），從那裡開始量；結果跟從要求的字級一級一級縮下來相同。
+fn fit(m: &UiMessage, dpi: u32, hdc: HDC, work: (i32, i32), start: Option<u32>) -> (u32, i32, i32) {
+    let sizes = ladder(font_size(m));
+    let from = start.and_then(|s| sizes.iter().position(|&size| size == s)).unwrap_or(0);
+    let (at, natural) = search(&sizes, from, work, |size| window_size(m, &theme(dpi, size), hdc, i32::MAX));
+    let size = sizes[at];
+    // 縮到最小還是比工作區寬（標準字級的橫排在窄螢幕上）：多排照舊限制在工作區寬、在格子裡折行。
+    // 放得下時不限寬度量出的就是實際的寬高（工作區寬的上限沒有作用），不必再量。
+    if natural.0 > work.0 && uses_grid(m) {
+        let (width, height) = window_size(m, &theme(dpi, size), hdc, work.0);
+        return (size, width, height);
+    }
+    (size, natural.0, natural.1)
+}
+
+/// present 的量測：上一次的 memo 跟這次的要求字級、DPI、工作區都相同時，從上一次縮到的字級開始找（fit）。
+/// 回傳實際的字級、候選窗寬高與這次的 memo。
+fn layout(m: &UiMessage, dpi: u32, hdc: HDC, work: (i32, i32), memo: Option<FitMemo>) -> (u32, i32, i32, FitMemo) {
+    let requested = font_size(m);
+    let start = memo.filter(|f| (f.requested, f.dpi, f.work) == (requested, dpi, work)).map(|f| f.size);
+    let (size, width, height) = fit(m, dpi, hdc, work, start);
+    (size, width, height, FitMemo { requested, dpi, work, size })
+}
+
 /// 依呈現訊息顯示、移動或隱藏候選窗。
 pub fn present(hwnd: HWND, m: UiMessage) {
     unsafe {
         if !m.show || !has_content(&m) {
             let other = with_state(hwnd, |s| {
                 let mut state = s.borrow_mut();
-                if state.as_ref().map(|current| current.owner != m.owner).unwrap_or(false) {
+                if state.message.as_ref().map(|current| current.owner != m.owner).unwrap_or(false) {
                     return true;
                 }
-                *state = None;
+                state.message = None;
                 false
             });
             if other != Some(true) {
@@ -664,12 +810,11 @@ pub fn present(hwnd: HWND, m: UiMessage) {
         // （照常組字、可用數字鍵選字），不出視窗；無邊框視窗由 DWM 合成，照常顯示（見 yields_to）。
         if exclusive_fullscreen(foreground) {
             let _ = KillTimer(Some(hwnd), NOTICE_TIMER);
-            with_state(hwnd, |s| *s.borrow_mut() = None);
+            with_state(hwnd, |s| s.borrow_mut().message = None);
             let _ = ShowWindow(hwnd, SW_HIDE);
             return;
         }
         let dpi = GetDpiForWindow(hwnd);
-        let t = theme(dpi);
         // 位置：游標下方；放不下就放上方；不超出該螢幕的工作區。
         let monitor = MonitorFromPoint(POINT { x: m.x, y: m.y }, MONITOR_DEFAULTTONEAREST);
         let mut info = MONITORINFO {
@@ -680,20 +825,10 @@ pub fn present(hwnd: HWND, m: UiMessage) {
         if info.rcWork.right <= info.rcWork.left || info.rcWork.bottom <= info.rcWork.top {
             return;
         }
+        let work = (info.rcWork.right - info.rcWork.left, info.rcWork.bottom - info.rcWork.top);
+        let memo = with_state(hwnd, |s| s.borrow().memo).flatten();
         let hdc = GetDC(Some(hwnd));
-        let mut width = 0;
-        let mut height = t.pad;
-        for (text, row) in lines(&m) {
-            width = width.max(measure(hdc, row.font(&t), &text));
-            height += row.height(&t);
-        }
-        width += t.pad * 3;
-        height += t.pad;
-        width = width.max(t.row * 3);
-        // Emoji 的單欄退回也使用同一個彩色字型路徑。
-        if uses_grid(&m) {
-            (width, height) = grid_size(&m, info.rcWork.right - info.rcWork.left, &t, hdc);
-        }
+        let (size, width, height, memo) = layout(&m, dpi, hdc, work, memo);
         ReleaseDC(Some(hwnd), hdc);
         let bounds = placement::place(m.x, m.y, m.h, width, height, info.rcWork);
         // 提示幾秒後自動收起（WM_TIMER）；每次新的提示重新計時，沒有提示或標示中的說明就不計時。
@@ -702,7 +837,13 @@ pub fn present(hwnd: HWND, m: UiMessage) {
         } else {
             let _ = KillTimer(Some(hwnd), NOTICE_TIMER);
         }
-        with_state(hwnd, |s| *s.borrow_mut() = Some(m));
+        // 訊息照原樣存（要求的字級不變），實際畫的字級另外存，繪製與滑鼠命中用它。
+        with_state(hwnd, |s| {
+            let mut view = s.borrow_mut();
+            view.message = Some(m);
+            view.size = size;
+            view.memo = Some(memo);
+        });
         let _ = SetWindowPos(
             hwnd,
             Some(HWND_TOPMOST),
@@ -728,7 +869,9 @@ fn paint(hwnd: HWND) {
 /// WM_PAINT 與 WM_PRINTCLIENT 共用繪製，截圖不必讀取整個桌面。
 unsafe fn draw(hwnd: HWND, hdc: HDC) {
     let dpi = GetDpiForWindow(hwnd);
-    let t = theme(dpi);
+    let shown = shown(hwnd);
+    let t = theme(dpi, shown.as_ref().map_or(STANDARD_FONT_SIZE, |(_, size)| *size));
+    let message = shown.map(|(m, _)| m);
     let mut rc = RECT::default();
     let _ = GetClientRect(hwnd, &mut rc);
     FillRect(hdc, &rc, t.border);
@@ -740,7 +883,7 @@ unsafe fn draw(hwnd: HWND, hdc: HDC) {
     };
     FillRect(hdc, &inner, t.bg);
     SetBkMode(hdc, TRANSPARENT);
-    if let Some(m) = current(hwnd) {
+    if let Some(m) = message {
         if uses_grid(&m) {
             draw_grid(&m, hdc, rc.right - rc.left, &t);
             return;
@@ -791,13 +934,13 @@ pub fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
     unsafe {
         match msg {
             WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
-                THEME.with(|cell| *cell.borrow_mut() = None);
+                release_theme();
                 let _ = InvalidateRect(Some(hwnd), None, true);
                 Some(LRESULT(0))
             }
             WM_DPICHANGED => {
                 // SetWindowPos 可同步觸發此訊息；排程重新量測，避免遞迴。
-                THEME.with(|cell| *cell.borrow_mut() = None);
+                release_theme();
                 let _ = PostMessageW(Some(hwnd), WM_ZUIN_REFLOW, WPARAM(0), LPARAM(0));
                 Some(LRESULT(0))
             }
@@ -824,8 +967,8 @@ pub fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
                 Some(LRESULT(0))
             }
             WM_LBUTTONUP => {
-                if let Some(m) = current(hwnd) {
-                    click(hwnd, &m, lparam);
+                if let Some((m, size)) = shown(hwnd) {
+                    click(hwnd, &m, size, lparam);
                 }
                 Some(LRESULT(0))
             }
@@ -855,8 +998,9 @@ fn without_notice(mut m: UiMessage) -> UiMessage {
     m
 }
 
-unsafe fn click(hwnd: HWND, m: &UiMessage, lparam: LPARAM) {
-    let t = theme(GetDpiForWindow(hwnd));
+/// size 是實際畫的字級（View.size），命中範圍跟繪製用同一份。
+unsafe fn click(hwnd: HWND, m: &UiMessage, size: u32, lparam: LPARAM) {
+    let t = theme(GetDpiForWindow(hwnd), size);
     let y = ((lparam.0 >> 16) as u16) as i16 as i32;
     let target = HWND(m.target as usize as *mut c_void);
     let mut target_pid = 0;
@@ -1077,10 +1221,238 @@ mod tests {
         assert_eq!(candidate_line(0, &completion), "hello", "英文補字不畫鍵標");
     }
 
+    // #396：候選字大小。標準（18）在各種 DPI 跟以前逐像素相同；放大時字型、列高、留白照比例放大，
+    // 候選窗跟著變大，直排的滑鼠命中與繪製的列一致。
+    #[test]
+    fn candidate_size_scales_every_metric_and_keeps_standard_unchanged() {
+        for dpi in [96u32, 120, 144, 168, 192, 288] {
+            let before = |px: i32| (px * dpi as i32 + 48) / 96;
+            for px in [4, 6, 8, 13, 18, 20, 26, 28] {
+                assert_eq!(scaled(px, dpi, STANDARD_FONT_SIZE), before(px), "{px}px @ {dpi}");
+            }
+        }
+        assert_eq!((scaled(18, 96, 24), scaled(18, 96, 32), scaled(18, 144, 32)), (24, 32, 48));
+        let t = theme(96, 32);
+        assert_eq!((t.pad, t.row, t.small_row, t.glyph_gap, t.small_glyph_gap), (14, 50, 36, 11, 7));
+        drop(t);
+        let standard = theme(144, STANDARD_FONT_SIZE);
+        assert_eq!((standard.row, standard.glyph_gap, standard.small_glyph_gap), (42, 6, 4), "標準的置中空隙跟以前一樣");
+        drop(standard);
+        let m = UiMessage {
+            show: true,
+            title: "修改「世界」 · Tab 切換詞長".into(),
+            suggestion: "和平".into(),
+            page: 1,
+            pages: 3,
+            candidates: (0..10)
+                .map(|i| UiCandidate {
+                    id: i,
+                    text: "世界".into(),
+                    note: if i == 2 { "近音 ㄕˋ ㄐㄧㄝˋ".into() } else { String::new() },
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        unsafe {
+            let hdc = GetDC(None);
+            let mut last = (0, 0);
+            for size in [18, 24, 32] {
+                let t = theme(96, size);
+                let (w, h) = window_size(&m, &t, hdc, 4000);
+                assert!(w > last.0 && h > last.1, "{size}: {w}x{h} 要比 {last:?} 大");
+                last = (w, h);
+                // 直排：每一列的命中範圍就是畫的那一列。
+                let first = t.pad + header_height(&m, t.small_row);
+                for i in 0..10 {
+                    let middle = first + t.row * i + t.row / 2;
+                    assert_eq!(hit_candidate(&m, middle, t.pad, t.row, t.small_row), Some(i as i64));
+                }
+                // 多排：格子高度容得下候選與折行的附註，格子之間不重疊。
+                let grid = UiMessage { columns: 5, ..m.clone() };
+                let (gw, gh) = window_size(&grid, &t, hdc, 4000);
+                let row = grid_row(&grid, gw, &t, hdc);
+                assert!(row >= t.row && gh >= 2 * row + t.pad * 2, "{size}: 多排 {gw}x{gh}，列高 {row}");
+                let cells = candidate_cells(&grid, gw, t.pad, row, t.small_row);
+                for (i, a) in cells.iter().enumerate() {
+                    assert!(a.left + a.width <= gw && a.top + a.height <= gh, "{size}: 格子在視窗內");
+                    for b in &cells[i + 1..] {
+                        let apart = a.left + a.width <= b.left || b.left + b.width <= a.left || a.top + a.height <= b.top || b.top + b.height <= a.top;
+                        assert!(apart, "{size}: 格子重疊 {a:?} {b:?}");
+                    }
+                }
+                // 橫排（每排十個）在 1366 寬的螢幕上縮到放得下，格子在裡面折行。
+                let wide = UiMessage { columns: 10, ..m.clone() };
+                assert!(window_size(&wide, &t, hdc, 1366).0 <= 1366);
+            }
+            // 放不下時先縮字級：1024 寬、125% 的特大多排（.14 真機重現過格子折行），縮到格子不必折行為止；
+            // 標準字級放不下照舊在格子裡折行，不會縮到比標準小。
+            let grid = UiMessage { columns: 5, font_size: 32, ..m.clone() };
+            let work = (1024, 708);
+            let (size, w, h) = fit(&grid, 120, hdc, work, None);
+            assert!(size < 32 && size >= STANDARD_FONT_SIZE, "特大多排縮到 {size}");
+            let t = theme(120, size);
+            assert_eq!(window_size(&grid, &t, hdc, i32::MAX), (w, h), "縮完的寬度是自然寬度，格子不折行");
+            assert!(w <= work.0 && h <= work.1);
+            assert_eq!(fit(&UiMessage { font_size: 32, ..m.clone() }, 96, hdc, work, None).0, 32, "放得下就不縮");
+            let wide = UiMessage { columns: 10, ..m.clone() };
+            assert_eq!(fit(&wide, 288, hdc, work, None).0, STANDARD_FONT_SIZE, "標準字級不再縮小");
+            ReleaseDC(None, hdc);
+        }
+        release_theme();
+    }
+
+    /// 改前的做法（cac3db68）：每次從要求的字級一級一級縮，每級量工作區寬與不限寬兩種；用來對照 fit 的結果。
+    unsafe fn fit_from_the_top(m: &UiMessage, dpi: u32, hdc: HDC, work: (i32, i32)) -> (u32, i32, i32) {
+        let mut size = font_size(m);
+        loop {
+            let t = theme(dpi, size);
+            let (width, height) = window_size(m, &t, hdc, work.0);
+            let natural = if uses_grid(m) { window_size(m, &t, hdc, i32::MAX).0 } else { width };
+            if size <= STANDARD_FONT_SIZE || (natural <= work.0 && height <= work.1) {
+                return (size, width, height);
+            }
+            size = (size - 2).max(STANDARD_FONT_SIZE);
+        }
+    }
+
+    #[test]
+    fn size_search_starts_where_it_left_off_and_matches_shrinking_from_the_top() {
+        assert_eq!(ladder(32), vec![32, 30, 28, 26, 24, 22, 20, 18]);
+        assert_eq!(ladder(25), vec![25, 23, 21, 19, 18]);
+        assert_eq!((ladder(18), ladder(12)), (vec![18], vec![12]));
+        // 寬高照字級等比（再加一點不隨字級的邊框）：各種起點都找到同一個字級，跟從最大一級往下縮的結果一樣。
+        let sizes = ladder(32);
+        for work in [(2000, 2000), (1024, 708), (700, 500), (300, 300)] {
+            let measure = |size: u32| (size as i32 * 30 + 2, size as i32 * 22 + 2);
+            let top = sizes
+                .iter()
+                .position(|&size| { let e = measure(size); e.0 <= work.0 && e.1 <= work.1 })
+                .unwrap_or(sizes.len() - 1);
+            for start in 0..sizes.len() {
+                let mut calls = 0;
+                let (at, extent) = search(&sizes, start, work, |size| {
+                    calls += 1;
+                    measure(size)
+                });
+                assert_eq!((at, extent), (top, measure(sizes[top])), "{work:?} 從 {start} 開始");
+                if start == top {
+                    assert_eq!(calls, 1, "{work:?}：從上次的字級開始，只量一次");
+                }
+                assert!(calls <= 3, "{work:?} 從 {start} 開始量了 {calls} 次");
+            }
+        }
+    }
+
+    #[test]
+    fn fitting_from_the_last_size_gives_the_same_window_and_reuses_themes() {
+        let base = UiMessage {
+            show: true,
+            title: "修改「世界」 · Tab 切換詞長".into(),
+            suggestion: "和平".into(),
+            page: 1,
+            pages: 3,
+            font_size: 32,
+            candidates: (0..10)
+                .map(|i| UiCandidate {
+                    id: i,
+                    text: ["世界", "視界", "市界", "試", "式", "世", "室", "士", "視", "示"][i as usize].into(),
+                    note: if i == 2 { "近音 ㄕˋ ㄐㄧㄝˋ".into() } else { String::new() },
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let notice = "已加入詞庫：世界和平（之後打 ㄕˋ ㄐㄧㄝˋ ㄏㄜˊ ㄆㄧㄥˊ 就會排在前面，可在設定程式的「我的詞彙」修改或刪除）";
+        let messages = [
+            ("直排", base.clone()),
+            ("多排", UiMessage { columns: 5, ..base.clone() }),
+            ("橫排", UiMessage { columns: 10, ..base.clone() }),
+            ("直排提示", UiMessage { notice: notice.into(), ..base.clone() }),
+            ("多排提示", UiMessage { columns: 5, notice: notice.into(), ..base.clone() }),
+            ("大", UiMessage { columns: 5, font_size: 24, ..base.clone() }),
+            // 標準字級只有一級可選：寬高跟改前逐一相同（繪製也就逐像素相同）。
+            ("標準直排", UiMessage { font_size: 0, ..base.clone() }),
+            ("標準多排", UiMessage { columns: 5, font_size: 0, ..base.clone() }),
+            ("標準橫排", UiMessage { columns: 10, font_size: 0, ..base.clone() }),
+            ("標準提示", UiMessage { columns: 5, notice: notice.into(), font_size: 0, ..base.clone() }),
+            ("標準 Emoji", UiMessage {
+                kind: "emoji".into(),
+                columns: 5,
+                font_size: 0,
+                candidates: ["😀", "🇹🇼", "👨‍👩‍👧‍👦", "👍🏽", "❤️"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| UiCandidate { id: i as i64, text: (*e).into(), ..Default::default() })
+                    .collect(),
+                ..base.clone()
+            }),
+        ];
+        unsafe {
+            let hdc = GetDC(None);
+            for dpi in [96, 120, 144, 168, 192, 288] {
+                for work in [(1920, 1040), (1366, 728), (1024, 708), (800, 560)] {
+                    for (name, m) in &messages {
+                        let want = fit_from_the_top(m, dpi, hdc, work);
+                        // 沒有 memo、memo 是別的字級（上一則訊息縮到的）、memo 是同一個字級：結果都一樣。
+                        for size in [None, Some(32), Some(26), Some(want.0), Some(18)] {
+                            let memo = size.map(|size| FitMemo { requested: font_size(m), dpi, work, size });
+                            let (got, w, h, next) = layout(m, dpi, hdc, work, memo);
+                            assert_eq!((got, w, h), want, "{name} {dpi} {work:?} memo {size:?}");
+                            assert_eq!(next, FitMemo { requested: font_size(m), dpi, work, size: got });
+                        }
+                    }
+                }
+            }
+            // 每個按鍵：從上次的字級開始，量測與繪製都用快取的主題，不重建字型、筆刷與 D2D 物件。
+            release_theme();
+            let grid = UiMessage { columns: 5, ..base.clone() };
+            let (size, _, _, memo) = layout(&grid, 120, hdc, (1024, 708), None);
+            assert!(size < 32, "1024×708、125% 的特大多排要縮");
+            let drawn = theme(120, size);
+            for highlight in 0..10 {
+                let key = UiMessage { highlight, ..grid.clone() };
+                assert_eq!(layout(&key, 120, hdc, (1024, 708), Some(memo)).0, size);
+                assert!(Rc::ptr_eq(&drawn, &theme(120, size)), "第 {highlight} 鍵重建了主題");
+            }
+            assert!(THEME.with(|cell| cell.borrow().len()) <= THEME_CACHE);
+            drop(drawn);
+            ReleaseDC(None, hdc);
+        }
+        release_theme();
+    }
+
+    #[test]
+    fn size_grows_back_once_the_notice_or_dpi_no_longer_needs_shrinking() {
+        // 提示比工作區寬時特大直排要縮；提示收起（without_notice，用存著的訊息重畫）後長回要求的 32。
+        let m = UiMessage {
+            show: true,
+            notice: "已加入詞庫：世界和平，之後打這個讀音就會排在前面".into(),
+            font_size: 32,
+            candidates: vec![UiCandidate { id: 1, text: "世界".into(), ..Default::default() }],
+            ..Default::default()
+        };
+        unsafe {
+            let hdc = GetDC(None);
+            let work = (900, 708);
+            let (shrunk, _, _, memo) = layout(&m, 120, hdc, work, None);
+            assert!(shrunk < 32 && shrunk > STANDARD_FONT_SIZE, "提示讓特大直排比工作區寬：{shrunk}");
+            assert_eq!(font_size(&m), 32, "訊息仍是要求的字級");
+            let (after, _, _, memo) = layout(&without_notice(m.clone()), 120, hdc, work, Some(memo));
+            assert_eq!(after, 32, "提示收起後長回 32");
+            // DPI 變大縮小（WM_DPICHANGED 後用存著的訊息重畫）：memo 的 DPI 不同，從要求的字級重新找。
+            let (big_dpi, _, _, memo) = layout(&m, 192, hdc, work, Some(memo));
+            assert!(big_dpi < shrunk, "200% 縮得更多：{big_dpi}");
+            assert_eq!(layout(&m, 120, hdc, work, Some(memo)).0, shrunk, "回到 125% 長回原來的字級");
+            ReleaseDC(None, hdc);
+        }
+        release_theme();
+    }
+
     // #371：D2D／DXGI 物件不能留到 thread_local 解構（0c-ui 是 ExitProcess 裡）才釋放。
     #[test]
     fn released_theme_is_rebuilt_on_next_use() {
-        let t = theme(96);
+        let t = theme(96, STANDARD_FONT_SIZE);
         assert!(theme_cached());
         // 彩色 Emoji 開著時，快取裡真的有 render target（系統主題關掉彩色字型時只有 GDI 物件）。
         let had_color = t.color_emoji.is_some();
@@ -1091,7 +1463,7 @@ mod tests {
         drop(t);
         release_theme(); // 重複呼叫不 panic
         // 收尾後還有訊息進來：照常重建，不 panic。
-        let again = theme(96);
+        let again = theme(96, STANDARD_FONT_SIZE);
         assert!(theme_cached());
         assert_eq!(again.color_emoji.is_some(), had_color);
         drop(again);

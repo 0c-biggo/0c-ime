@@ -224,4 +224,45 @@ do {
           "secure input times \(secure)")
 }
 
+// 主執行緒停頓（#391）：0.3 秒以上才記，次數、最長、各來源與最近一次；合併寫入。
+do {
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("0c-stalls-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let path = directory.appendingPathComponent(ShellStats.fileName)
+    let clock = Date(timeIntervalSince1970: 1_800_000_000)
+    var uptime: TimeInterval = 100
+    let stats = ShellStats(path: path, now: { clock }, writeDelay: 60, uptime: { uptime })
+    var started = stats.mark()
+    uptime += 0.29
+    stats.noteStall("key", since: started)
+    check(stats.counts.stalls == 0, "under the threshold is not a stall")
+    started = stats.mark()
+    uptime += 0.31
+    stats.noteStall("key", since: started)
+    started = stats.mark()
+    uptime += 2.5
+    stats.noteStall("menu", since: started)
+    started = stats.mark()
+    uptime += 0.45
+    stats.noteStall("key", since: started)
+    check(!FileManager.default.fileExists(atPath: path.path), "stalls are coalesced like key counts")
+    for i in 0..<(ShellStats.maxApps + 5) {
+        started = stats.mark()
+        uptime += 1
+        stats.noteStall("source.\(i)", since: started)
+    }
+    stats.write()
+    let object = try JSONSerialization.jsonObject(with: Data(contentsOf: path)) as! [String: Any]
+    let stalls = object["main_thread_stalls"] as! [String: Any]
+    let sources = stalls["sources"] as! [String: Int]
+    check(stalls["count"] as? Int == 3 + ShellStats.maxApps + 5, "stall count \(stalls)")
+    check(stalls["longest_ms"] as? Int == 2500, "longest stall \(stalls)")
+    check(sources["key"] == 2 && sources["menu"] == 1 && sources.count == ShellStats.maxApps, "sources \(sources)")
+    check(stalls["last_source"] as? String == "source.\(ShellStats.maxApps + 4)", "last source \(stalls)")
+    check(stalls["last_at"] as? String == "2027-01-15T08:00:00Z", "last stall time \(stalls)")
+    let fresh = ShellStats(path: directory.appendingPathComponent("fresh.json"), now: { clock })
+    let empty = fresh.json()["main_thread_stalls"] as! [String: Any]
+    check(empty["count"] as? Int == 0 && empty["last_at"] == nil && empty["last_source"] == nil, "no stalls yet \(empty)")
+}
+
 print("floating checks passed: \(checks)")

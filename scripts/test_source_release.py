@@ -222,6 +222,24 @@ class SourceReleaseTests(unittest.TestCase):
             self.build("corrupt")
         self.assertFalse((self.work / "corrupt").exists())
 
+    def test_dictionary_lock_accepts_only_the_english_pair_table_as_an_extra_file(self):
+        dictionary = release.release_dictionary
+        lock_path = self.repo / dictionary.LOCK
+        lock = json.loads(lock_path.read_text())
+        (self.data / dictionary.ENGLISH_BIGRAM).write_text("pair table")
+        with self.assertRaisesRegex(ValueError, "unexpected or missing dictionary file"):
+            dictionary.check(self.data, lock)
+        lock["files"][dictionary.ENGLISH_BIGRAM] = {"size": 10, "sha256": release.digest(self.data / dictionary.ENGLISH_BIGRAM)}
+        lock_path.write_bytes(release.json_bytes(lock))
+        self.assertIn(dictionary.ENGLISH_BIGRAM, dictionary.read_lock(self.repo)["files"])
+        (self.data / dictionary.ENGLISH_BIGRAM).unlink()
+        with self.assertRaisesRegex(ValueError, "unexpected or missing dictionary file"):
+            dictionary.check(self.data, lock)
+        lock["files"]["english/extra.bin"] = lock["files"][dictionary.ENGLISH_BIGRAM]
+        lock_path.write_bytes(release.json_bytes(lock))
+        with self.assertRaisesRegex(ValueError, "complete Chinese and English packages"):
+            dictionary.read_lock(self.repo)
+
     def test_pairing_metadata_cannot_be_changed_without_validation(self):
         path = self.repo / "models/pairing.lock.json"
         pair = json.loads(path.read_bytes())

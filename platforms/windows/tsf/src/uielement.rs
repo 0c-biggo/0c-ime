@@ -1,13 +1,21 @@
+//! 候選清單 UI 元件（ITfCandidateListUIElement）。
+//!
 //! UI-less 模式（#86）：遊戲等自己畫候選的宿主（例如英雄聯盟遊戲內聊天）以
 //! `TF_TMAE_UIELEMENTENABLEDONLY` 啟用輸入法，只接受註冊了 UIELEMENTENABLED 的輸入法，
 //! 並從 ITfCandidateListUIElement 讀候選清單自己畫。
 //!
-//! 每次顯示候選都先 BeginUIElement：宿主回 pbShow=FALSE 表示它自己畫，外殼不顯示候選窗；
-//! 一般應用程式沒有 UI 元件接收者，TSF 回 TRUE，照常畫自己的候選窗。清單只放目前這一頁
-//! （核心只送目前頁），翻頁照常用按鍵。
+//! 一般程式（#394）：每個執行緒都照 TSF 的規矩在候選窗開啟時 BeginUIElement、內容變了 UpdateUIElement、
+//! 收起時 EndUIElement（微軟注音、mozc、小狼毫、新酷音都這麼做）。IMM32 程式經系統相容層（CUAS）因此收到
+//! IMN_OPENCANDIDATE／IMN_CHANGECANDIDATE／IMN_CLOSECANDIDATE，也能用 ImmGetCandidateList 讀到候選；
+//! 以前只有 UI-less 執行緒才開元件，Excel 這類 IMM32 程式完全不知道候選窗開了。
 //!
-//! 沒有候選、只有補全提示（Tab）、提示訊息或加詞標示說明時，沒有對應的 UI 元件可交給宿主，
-//! 外殼也不畫自己的視窗：遊戲在獨佔全螢幕時，任何疊上去的視窗都會讓它失去全螢幕並跳回桌面（#159）。
+//! 宿主回 pbShow=FALSE（或之後 Show(FALSE)）表示它自己畫候選，外殼不顯示候選窗：IMM32 程式清掉
+//! ISC_SHOWUICANDIDATEWINDOW、TSF 程式的 ITfUIElementSink 回 FALSE 都是這個意思，微軟注音也照做。
+//! 清單只放目前這一頁（核心只送目前頁），翻頁照常用按鍵。
+//!
+//! 沒有候選、只有補全提示（Tab）、提示訊息或加詞標示說明時，沒有對應的 UI 元件可交給宿主。
+//! UI-less 執行緒不畫自己的視窗：遊戲在獨佔全螢幕時，任何疊上去的視窗都會讓它失去全螢幕並跳回桌面（#159）；
+//! 一般執行緒照常畫。
 use std::cell::{Cell, RefCell};
 
 use windows::Win32::Foundation::{E_INVALIDARG, E_NOTIMPL, E_POINTER};
@@ -113,12 +121,15 @@ pub struct Elements {
     mgr: ITfUIElementMgr,
     element: ComObject<CandidateList>,
     id: Option<u32>,
+    /// 以 UI-less 啟用的執行緒（TF_TMAE_UIELEMENTENABLEDONLY）：沒有候選的提示也不畫（#159）。
+    ui_less: bool,
 }
 
 impl Elements {
-    pub fn new(mgr: ITfUIElementMgr) -> Elements {
+    pub fn new(mgr: ITfUIElementMgr, ui_less: bool) -> Elements {
         crate::object_created(); // CandidateList 的 Drop 扣回
         Elements {
+            ui_less,
             mgr,
             element: ComObject::new(CandidateList {
                 items: RefCell::new(Vec::new()),
@@ -131,8 +142,9 @@ impl Elements {
         }
     }
 
-    /// 更新候選清單並回傳外殼是否要畫自己的視窗。只有宿主明確讓外殼畫（pbShow=TRUE）的候選清單才畫；
-    /// 沒有候選（只有補全提示、提示訊息或標示說明）時結束元件、不畫（#159）。
+    /// 更新候選清單並回傳外殼是否要畫自己的視窗。只有宿主讓外殼畫（pbShow=TRUE）的候選清單才畫。
+    /// 沒有候選（只有補全提示、提示訊息或標示說明）時結束元件；UI-less 執行緒不畫（#159），一般執行緒照常畫。
+    /// 內容沒變（版面變動後重送同一個畫面）時不再 UpdateUIElement，宿主不會多收到一次 IMN_CHANGECANDIDATE。
     pub fn present(&mut self, message: &UiMessage, document: Option<ITfDocumentMgr>) -> bool {
         if !message.show {
             self.end();
@@ -140,20 +152,35 @@ impl Elements {
         }
         if message.candidates.is_empty() {
             self.end();
-            return false;
+            return !self.ui_less;
         }
         let element = &self.element;
-        *element.items.borrow_mut() = message.candidates.iter().map(|c| c.text.clone()).collect();
-        element
-            .selection
-            .set(message.highlight.clamp(0, message.candidates.len() as i64 - 1) as u32);
+        let items: Vec<String> = message.candidates.iter().map(|c| c.text.clone()).collect();
+        let selection = message.highlight.clamp(0, message.candidates.len() as i64 - 1) as u32;
+        let mut changed = 0;
+        if *element.items.borrow() != items {
+            changed |= TF_CLUIE_COUNT | TF_CLUIE_STRING | TF_CLUIE_PAGEINDEX | TF_CLUIE_CURRENTPAGE;
+        }
+        if element.selection.get() != selection {
+            changed |= TF_CLUIE_SELECTION;
+        }
+        if *element.document.borrow() != document {
+            changed |= TF_CLUIE_DOCUMENTMGR;
+        }
+        *element.items.borrow_mut() = items;
+        element.selection.set(selection);
         *element.document.borrow_mut() = document;
-        element.flags.set(ALL_FLAGS);
         match self.id {
-            Some(id) => unsafe {
-                let _ = self.mgr.UpdateUIElement(id);
-            },
+            Some(id) => {
+                if changed != 0 {
+                    element.flags.set(element.flags.get() | changed);
+                    unsafe {
+                        let _ = self.mgr.UpdateUIElement(id);
+                    }
+                }
+            }
             None => {
+                element.flags.set(ALL_FLAGS);
                 // ITfUIElement 是基底介面，衍生介面可直接當參數傳。
                 let interface: ITfCandidateListUIElement = element.to_interface();
                 let mut show = BOOL(1);
@@ -161,10 +188,18 @@ impl Elements {
                 match unsafe { self.mgr.BeginUIElement(&interface, &mut show, &mut id) } {
                     Ok(()) => {
                         if !show.as_bool() {
-                            zlog!("ui: 宿主自行繪製候選（UI-less）");
+                            if self.ui_less {
+                                zlog!("ui: 宿主自行繪製候選（UI-less）");
+                            } else {
+                                zlog!("ui: 宿主自行繪製候選（BeginUIElement pbShow=FALSE）exe={}", crate::log::exe_name());
+                            }
                         }
                         element.shown.set(show.as_bool());
                         self.id = Some(id);
+                        // 開啟後立刻送一次內容（同 mozc）：IMM32 程式經相容層在這時讀 ImmGetCandidateList。
+                        unsafe {
+                            let _ = self.mgr.UpdateUIElement(id);
+                        }
                     }
                     // 沒有元件管理員可用：照常畫自己的候選窗。
                     Err(_) => return true,
@@ -174,7 +209,7 @@ impl Elements {
         element.shown.get()
     }
 
-    /// 候選窗關閉：通知宿主結束這個元件。
+    /// 候選窗關閉：通知宿主結束這個元件。下次開啟是新的清單。
     pub fn end(&mut self) {
         if let Some(id) = self.id.take() {
             unsafe {
@@ -182,6 +217,9 @@ impl Elements {
             }
         }
         *self.element.document.borrow_mut() = None;
+        self.element.items.borrow_mut().clear();
+        self.element.selection.set(0);
+        self.element.shown.set(true);
     }
 }
 
@@ -203,6 +241,7 @@ mod tests {
     struct Host {
         show: bool,
         begun: Cell<u32>,
+        updated: Cell<u32>,
         ended: Cell<u32>,
     }
 
@@ -216,6 +255,7 @@ mod tests {
             Ok(())
         }
         fn UpdateUIElement(&self, _id: u32) -> windows_core::Result<()> {
+            self.updated.set(self.updated.get() + 1);
             Ok(())
         }
         fn EndUIElement(&self, _id: u32) -> windows_core::Result<()> {
@@ -230,10 +270,15 @@ mod tests {
         }
     }
 
-    fn host(show: bool) -> (ComObject<Host>, Elements) {
-        let host = ComObject::new(Host { show, begun: Cell::new(0), ended: Cell::new(0) });
-        let elements = Elements::new(host.to_interface());
+    fn host_for(show: bool, ui_less: bool) -> (ComObject<Host>, Elements) {
+        let host = ComObject::new(Host { show, begun: Cell::new(0), updated: Cell::new(0), ended: Cell::new(0) });
+        let elements = Elements::new(host.to_interface(), ui_less);
         (host, elements)
+    }
+
+    /// UI-less 執行緒（TF_TMAE_UIELEMENTENABLEDONLY）。
+    fn host(show: bool) -> (ComObject<Host>, Elements) {
+        host_for(show, true)
     }
 
     fn candidates() -> UiMessage {
@@ -264,6 +309,63 @@ mod tests {
         assert_eq!(host.ended.get(), 1);
         // 收起照常放行（呼叫端送隱藏訊息）。
         assert!(elements.present(&UiMessage::default(), None));
+    }
+
+    fn two(highlight: i64) -> UiMessage {
+        UiMessage {
+            show: true,
+            candidates: vec![
+                UiCandidate { id: 1, text: "台北".into(), ..Default::default() },
+                UiCandidate { id: 2, text: "臺北".into(), ..Default::default() },
+            ],
+            highlight,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn ordinary_thread_tells_the_host_when_the_candidate_window_opens_changes_and_closes() {
+        // #394：一般程式（IMM32 經相容層）也要收到候選開、換、關的通知，跟微軟注音一樣：
+        // 開啟時 BeginUIElement 接著 UpdateUIElement（相容層送 IMN_OPENCANDIDATE、IMN_CHANGECANDIDATE）。
+        let (host, mut elements) = host_for(true, false);
+        assert!(elements.present(&two(0), None), "host lets us draw: our window shows");
+        assert_eq!((host.begun.get(), host.updated.get()), (1, 1));
+        assert_eq!(elements.element.flags.get(), ALL_FLAGS);
+        // 版面變動後重送同一個畫面：內容沒變，不多送通知。
+        assert!(elements.present(&two(0), None));
+        assert_eq!(host.updated.get(), 1);
+        // 移動選擇：只更新選擇。
+        elements.element.flags.set(0);
+        assert!(elements.present(&two(1), None));
+        assert_eq!(host.updated.get(), 2);
+        assert_eq!(elements.element.flags.get(), TF_CLUIE_SELECTION);
+        // 換頁（清單內容變了）。
+        elements.element.flags.set(0);
+        assert!(elements.present(&candidates(), None));
+        assert_eq!(host.updated.get(), 3);
+        assert_ne!(elements.element.flags.get() & TF_CLUIE_STRING, 0);
+        // 只剩補全提示：結束元件，一般程式照常畫提示。
+        assert!(elements.present(&UiMessage { show: true, suggestion: "格".into(), ..Default::default() }, None));
+        assert_eq!(host.ended.get(), 1);
+        // 再開一次是新的元件；收起時結束。
+        assert!(elements.present(&two(0), None));
+        assert_eq!(host.begun.get(), 2);
+        assert!(elements.present(&UiMessage::default(), None));
+        assert_eq!(host.ended.get(), 2);
+        // 沒有開著的元件時收起不重複結束。
+        assert!(elements.present(&UiMessage::default(), None));
+        assert_eq!(host.ended.get(), 2);
+    }
+
+    #[test]
+    fn ordinary_host_that_draws_its_own_candidates_gets_the_list_without_our_window() {
+        // IMM32 程式清掉 ISC_SHOWUICANDIDATEWINDOW（自己用 ImmGetCandidateList 畫）時相容層回 pbShow=FALSE：
+        // 照 TSF 規範不畫候選窗（微軟注音也是）；提示不是候選清單，照常畫。
+        let (host, mut elements) = host_for(false, false);
+        assert!(!elements.present(&two(0), None));
+        assert_eq!((host.begun.get(), host.updated.get()), (1, 1));
+        assert!(elements.present(&UiMessage { show: true, notice: "已加入詞庫".into(), ..Default::default() }, None));
+        assert_eq!(host.ended.get(), 1);
     }
 
     #[test]

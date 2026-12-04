@@ -61,20 +61,45 @@ func retireMacShells(current string, wait time.Duration, whenAway bool) (int, []
 	if len(todo) == 0 {
 		return 0, nil
 	}
+	var relaunch func()
+	if current != "" {
+		app := filepath.Dir(filepath.Dir(filepath.Dir(current))) // <App>/Contents/MacOS/<執行檔>
+		relaunch = func() { launchMacShell(app) }
+	}
+	// 已經沒有回應的舊輸入法程式（#393）：不等組字、停手或使用者離開——它收不到按鍵，組字也收不掉，SIGTERM 也不會結束。
+	// 結束它，使用者不必登出就能換上新版；人在的時候也做，它在的每一刻按鍵都只會以英文字母進 App。
+	retired := 0
+	if _, ok := retireStuckMacShell(stuckShellHelper(current), func(p uiProcess) bool { return containsShell(todo, p) }); ok {
+		retired = 1
+		if todo = pending(); len(todo) == 0 {
+			if relaunch != nil {
+				relaunch()
+			}
+			return retired, nil
+		}
+	}
 	if whenAway && !userAway() {
-		return 0, todo // 使用中：不交接，也不在這裡空等
+		return retired, todo // 使用中：不交接，也不在這裡空等
 	}
 	c := macShellControl()
 	c.quiet = macQuiet
 	if whenAway {
 		c = awayOnly(c, userAway)
 	}
-	var relaunch func()
-	if current != "" {
-		app := filepath.Dir(filepath.Dir(filepath.Dir(current))) // <App>/Contents/MacOS/<執行檔>
-		relaunch = func() { launchMacShell(app) }
+	n, left := handOverShells(c, pending, wait, relaunch)
+	return retired + n, left
+}
+
+// stuckShellHelper 是交接時問輸入法程式有沒有回應用的 0c（見 stuckProbeApps）；測試替換成空字串（不問）。
+var stuckShellHelper = func(current string) string { return probeHelper(stuckProbeApps(current)...) }
+
+func containsShell(list []uiProcess, p uiProcess) bool {
+	for _, q := range list {
+		if q.PID == p.PID && q.Path == p.Path {
+			return true
+		}
 	}
-	return handOverShells(c, pending, wait, relaunch)
+	return false
 }
 
 // listMacShells、macShellControl、userAway、launchMacShell 測試替換用：go test 不結束、不啟動這台機器上真的輸入法程式

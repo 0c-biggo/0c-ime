@@ -117,6 +117,8 @@ type Undo struct {
 
 	bi, ctx, uni, uses floatPatch
 	total              floatChange
+	biReadings         patch[ReadingCounts]
+	uniReadings        patch[ReadingCounts]
 
 	corrections patch[Correction]
 	byContext   patch[UsageEvidence]
@@ -145,7 +147,8 @@ func (m *Model) Undoable(f func()) *Undo {
 	u := &Undo{
 		store: s,
 		bi:    floatPatch{}, ctx: floatPatch{}, uni: floatPatch{}, uses: floatPatch{},
-		total:       floatChange{before: s.Total, had: true, has: true},
+		total:      floatChange{before: s.Total, had: true, has: true},
+		biReadings: patch[ReadingCounts]{}, uniReadings: patch[ReadingCounts]{},
 		corrections: patch[Correction]{}, byContext: patch[UsageEvidence]{}, byWord: patch[UsageEvidence]{},
 		picked: patch[[]string]{}, phraseSeen: patch[int]{}, phrases: patch[string]{}, tombstones: patch[bool]{},
 		readings: patch[bool]{}, confirmed: patch[UsageEvidence]{}, zhuyinKeys: patch[UsageEvidence]{}, rejects: patch[int]{}, pronouns: patch[PronounHabit]{}, english: patch[EnglishEvidence]{},
@@ -162,6 +165,8 @@ func (m *Model) Undoable(f func()) *Undo {
 	u.uni.settle(s.Uni)
 	u.uses.settle(s.Uses)
 	u.total.after = s.Total
+	u.biReadings.settle(s.BiReadings, sameReadingCounts)
+	u.uniReadings.settle(s.UniReadings, sameReadingCounts)
 	u.corrections.settle(s.Corrections, same[Correction])
 	u.byContext.settle(s.EvidenceByContext, same[UsageEvidence])
 	u.byWord.settle(s.EvidenceByWord, same[UsageEvidence])
@@ -239,7 +244,7 @@ func (p floatPatch) settle(m map[string]float64) {
 }
 
 func (u *Undo) empty() bool {
-	return len(u.bi)+len(u.ctx)+len(u.uni)+len(u.uses)+len(u.corrections)+len(u.byContext)+len(u.byWord)+len(u.picked)+
+	return len(u.bi)+len(u.ctx)+len(u.uni)+len(u.uses)+len(u.biReadings)+len(u.uniReadings)+len(u.corrections)+len(u.byContext)+len(u.byWord)+len(u.picked)+
 		len(u.phraseSeen)+len(u.phrases)+len(u.tombstones)+len(u.readings)+len(u.confirmed)+len(u.zhuyinKeys)+len(u.rejects)+len(u.pronouns)+len(u.english) == 0
 }
 
@@ -256,6 +261,25 @@ func (m *Model) Restore(u *Undo) bool {
 	u.uni.apply(s.Uni)
 	u.uses.apply(s.Uses)
 	s.Total = u.total.restore(s.Total, true)
+	// 計數的讀音：沒再變過的放回去；之後又學到的留著新的（計數加回來的部分就不分讀音）。
+	if s.BiReadings == nil {
+		s.BiReadings = map[string]ReadingCounts{}
+	}
+	if s.UniReadings == nil {
+		s.UniReadings = map[string]ReadingCounts{}
+	}
+	u.biReadings.apply(s.BiReadings, sameReadingCounts, nil)
+	u.uniReadings.apply(s.UniReadings, sameReadingCounts, nil)
+	for k := range u.biReadings {
+		if _, ok := s.Bi[k]; !ok {
+			delete(s.BiReadings, k)
+		}
+	}
+	for w := range u.uniReadings {
+		if _, ok := s.Uni[w]; !ok {
+			delete(s.UniReadings, w)
+		}
+	}
 	u.corrections.apply(s.Corrections, same[Correction], nil)
 	u.byContext.apply(s.EvidenceByContext, same[UsageEvidence], nil)
 	u.byWord.apply(s.EvidenceByWord, same[UsageEvidence], nil)

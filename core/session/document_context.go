@@ -142,8 +142,9 @@ func (s *Session) configureContext(start int, lone bool) {
 			return
 		}
 	}
-	// 沒有任何前文，這一段又只有一個不打聲調的音節：句首只照詞頻（#360）。游標前是數字時照舊（#337）。
+	// 沒有任何前文，這一段又只有一個不打聲調的音節：句首只照詞頻（#360），單字照含詞內的字頻（#374）。
+	// 游標前是數字時照舊（#337）。
 	if lone && s.loneUntoned(start) && !(start == 0 && s.digitBefore()) {
-		s.dec.Score = &loneScorer{Model: s.model}
+		s.dec.Score = &loneScorer{Model: s.model, chars: s.model.CharUnigrams(s.loneBases(start))}
 	}
 }

@@ -31,6 +31,7 @@ mod log;
 mod msctf;
 mod privacy;
 mod register;
+mod replaced;
 mod service;
 mod session;
 mod ui;

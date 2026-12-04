@@ -18,10 +18,16 @@ import (
 // prepareMacInstall checks every supported endpoint before draining any engine.
 // A disconnected/stale socket is harmless; an inaccessible or unresponsive
 // engine is unknown, and must not be mistaken for an idle engine.
-func prepareMacInstall(ctx context.Context, dialers []autoupdate.Dialer) error {
+//
+// stranded（可為 nil）在引擎回報有組字時呼叫一次：組字是卡住、已經沒有回應的輸入法程式留下的（#393），它結束了那個
+// 輸入法程式、引擎收掉組字時回 true，這裡再確認一次；否則照舊回報要先完成組字。
+func prepareMacInstall(ctx context.Context, dialers []autoupdate.Dialer, stranded func(autoupdate.Dialer) bool) error {
 	var writers []int
 	for _, dial := range dialers {
 		pid, err := macEngineIdle(dial)
+		if errors.Is(err, errComposing) && stranded != nil && stranded(dial) {
+			pid, err = macEngineIdle(dial)
+		}
 		if err != nil {
 			return fmt.Errorf("%w：%v", autoupdate.ErrShellBusy, err)
 		}
@@ -112,38 +118,65 @@ func drainMacEngine(ctx context.Context, dial autoupdate.Dialer) error {
 	}
 }
 
-func macEngineIdle(dial autoupdate.Dialer) (int, error) {
+// errComposing：引擎回報有組字。
+var errComposing = errors.New("請先完成組字，再完成更新")
+
+// macEngine 是引擎 health 回報裡安裝前要看的部分。
+type macEngine struct {
+	PID       int
+	Composing int
+	Idle      time.Duration // 多久沒有收到按鍵
+	IdleKnown bool
+}
+
+// macEngineStatus 問引擎一次 health；端點不存在或拒絕連線（沒有引擎）時 running 為 false。
+func macEngineStatus(dial autoupdate.Dialer) (e macEngine, running bool, err error) {
 	conn, err := dial(2 * time.Second)
 	if err != nil {
 		if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
-			return 0, nil
+			return e, false, nil
 		}
-		return 0, fmt.Errorf("無法確認引擎狀態：%w", err)
+		return e, false, fmt.Errorf("無法確認引擎狀態：%w", err)
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		return 0, err
+		return e, true, err
 	}
 	if err := ipc.WriteFrame(conn, ipc.Envelope{Op: ipc.OpHealth}); err != nil {
-		return 0, err
+		return e, true, err
 	}
 	var reply ipc.Reply
 	if err := ipc.ReadFrame(conn, &reply); err != nil {
-		return 0, err
+		return e, true, err
 	}
 	if !reply.OK {
-		return 0, fmt.Errorf("無法確認引擎狀態：%s", reply.Error)
+		return e, true, fmt.Errorf("無法確認引擎狀態：%s", reply.Error)
 	}
 	count, err := strconv.Atoi(reply.Info["composing"])
 	if err != nil || count < 0 {
-		return 0, fmt.Errorf("引擎未回報有效組字狀態")
+		return e, true, fmt.Errorf("引擎未回報有效組字狀態")
 	}
-	if count != 0 {
-		return 0, fmt.Errorf("請先完成組字，再完成更新")
+	e.Composing = count
+	if sec, err := strconv.Atoi(reply.Info["idle_seconds"]); err == nil && sec >= 0 {
+		e.Idle, e.IdleKnown = time.Duration(sec)*time.Second, true
 	}
-	pid, err := strconv.Atoi(reply.Info["pid"])
-	if err != nil || pid <= 0 || pid > 2147483647 {
+	if pid, err := strconv.Atoi(reply.Info["pid"]); err == nil && pid > 0 && pid <= 2147483647 {
+		e.PID = pid
+	}
+	return e, true, nil
+}
+
+// macEngineIdle 回傳沒有組字的引擎的寫入者 PID（沒有引擎時為 0）；有組字時回 errComposing。
+func macEngineIdle(dial autoupdate.Dialer) (int, error) {
+	e, running, err := macEngineStatus(dial)
+	if err != nil || !running {
+		return 0, err
+	}
+	if e.Composing != 0 {
+		return 0, errComposing
+	}
+	if e.PID == 0 {
 		return 0, fmt.Errorf("引擎未回報有效寫入者狀態")
 	}
-	return pid, nil
+	return e.PID, nil
 }

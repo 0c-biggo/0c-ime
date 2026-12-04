@@ -3,6 +3,8 @@ import Foundation
 /// 輸入法外殼的診斷計數（#266）：喚醒後打不出中文時，分辨按鍵有沒有進到輸入法。
 /// 只記次數、時間與浮動組字（#84）用在哪些 App（bundle ID），不記按鍵、文字或欄位內容。
 /// 安全輸入卡住（#349）只記次數與時間，不記是哪個程式。
+/// 主執行緒停頓（#391）：系統叫輸入法做的事（按鍵、選單、切換欄位）或輸入法自己的計時工作在主執行緒上做了 0.3 秒以上的次數、
+/// 最長多久與發生在哪一類工作（來源是固定的幾個名稱，見 noteStall）。主執行緒卡住時系統把按鍵原樣交給 App、組字從 App 消失。
 /// 寫進 ~/Library/Application Support/0c/input-method-stats.json，由 0c-update status -json -diagnostics
 /// 附在「匯出狀態」的 shell.input_method_stats。合併寫入：有變化後最多每 writeDelay 秒寫一次。
 final class ShellStats {
@@ -28,20 +30,31 @@ final class ShellStats {
         var secureWarnings = 0
         var lastSecureStuck: Date?
         var lastSecureReleased: Date?
+        var stalls = 0
+        var stallSources: [String: Int] = [:]
+        var longestStallMs = 0
+        var lastStall: Date?
+        var lastStallSource: String?
     }
+
+    /// 主執行緒上一段工作超過這麼久才記（#391）。IMKit 等不到輸入法回覆時就把按鍵交給 App；打字感覺得到的停頓也在這個量級。
+    static let stallThreshold: TimeInterval = 0.3
 
     private(set) var counts = Counts()
     private let path: URL
     private let started: Date
     private let now: () -> Date
     private let writeDelay: TimeInterval
+    private let uptime: () -> TimeInterval
     private var pending: Timer?
 
-    init(path: URL, now: @escaping () -> Date = Date.init, writeDelay: TimeInterval = 5) {
+    init(path: URL, now: @escaping () -> Date = Date.init, writeDelay: TimeInterval = 5,
+         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.path = path
         self.now = now
         self.started = now()
         self.writeDelay = writeDelay
+        self.uptime = uptime
     }
 
     func noteActivate() {
@@ -99,6 +112,26 @@ final class ShellStats {
         changed(soon: true)
     }
 
+    /// 主執行緒上一段工作的開始時間（開機後的秒數，不含睡眠），結束時交給 noteStall(_:since:)：
+    /// `let started = ShellStats.shared.mark(); defer { ShellStats.shared.noteStall("key", since: started) }`。
+    func mark() -> TimeInterval { uptime() }
+
+    /// 主執行緒停頓（#391）：source 是固定的名稱（key、menu、menu_action、activate、deactivate、commit、replay、
+    /// secure_input），不含按鍵或 App。未滿 stallThreshold 的不記；只在主執行緒呼叫。
+    func noteStall(_ source: String, since start: TimeInterval) {
+        let seconds = uptime() - start
+        guard seconds >= Self.stallThreshold else { return }
+        counts.stalls += 1
+        let id = String(source.prefix(32))
+        if counts.stallSources[id] != nil || counts.stallSources.count < Self.maxApps {
+            counts.stallSources[id, default: 0] += 1
+        }
+        counts.longestStallMs = max(counts.longestStallMs, Int((seconds * 1000).rounded()))
+        counts.lastStall = now()
+        counts.lastStallSource = id
+        changed() // 合併寫入：App 忙著時可能連續好幾個鍵都慢，不在每一次停頓後再寫檔
+    }
+
     private func changed(soon: Bool = false) {
         if soon {
             pending?.invalidate()
@@ -131,6 +164,10 @@ final class ShellStats {
         if let date = counts.lastSecureStuck { secure["last_stuck_at"] = format.string(from: date) }
         if let date = counts.lastSecureReleased { secure["last_released_at"] = format.string(from: date) }
         out["secure_input"] = secure
+        var stalls: [String: Any] = ["count": counts.stalls, "longest_ms": counts.longestStallMs, "sources": counts.stallSources]
+        if let date = counts.lastStall { stalls["last_at"] = format.string(from: date) }
+        if let source = counts.lastStallSource { stalls["last_source"] = source }
+        out["main_thread_stalls"] = stalls
         if let version = Bundle.main.object(forInfoDictionaryKey: "ZCBuildVersion") as? String { out["version"] = version }
         for (key, date) in [("last_activate_at", counts.lastActivate), ("last_key_at", counts.lastKey),
                             ("last_wake_at", counts.lastWake), ("last_sleep_at", counts.lastSleep)] {

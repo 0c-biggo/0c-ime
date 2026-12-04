@@ -149,6 +149,7 @@ func (m *Model) PruneWith(p PrunePolicy) PruneStats {
 		left, _, _ := strings.Cut(k, "\t")
 		s.Ctx[left] -= s.Bi[k]
 		delete(s.Bi, k)
+		delete(s.BiReadings, k)
 		st.Bi++
 	}
 	// 前文底下的詞對都清掉後，Ctx 只剩浮點殘差（Ctx[L] 一直等於 Σ Bi[L,·]）。
@@ -186,6 +187,7 @@ func (m *Model) PruneWith(p PrunePolicy) PruneStats {
 	for w := range dropUni {
 		s.Total -= s.Uni[w]
 		delete(s.Uni, w)
+		delete(s.UniReadings, w)
 		st.Uni++
 	}
 	if s.Total < 0 || len(s.Uni) == 0 {

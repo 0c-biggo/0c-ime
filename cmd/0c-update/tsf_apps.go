@@ -37,6 +37,8 @@ type tsfApp struct {
 	Flags    []string       `json:"activate_flags,omitempty"`
 	Events   map[string]int `json:"events"`
 	Details  []string       `json:"details,omitempty"`
+	// OldDLL：這個程式還有行程載著更新前留下的舊 DLL（現在的檔名，例如 0c_tsf.dll.old-0.2.16-…），要重開才會用新版（#392）。
+	OldDLL string `json:"old_dll,omitempty"`
 
 	starts, dones int
 }
@@ -48,8 +50,12 @@ type tsfLogSummary struct {
 	Apps    []*tsfApp  `json:"apps"`
 }
 
+// tsfRunning 回答「記下舊 DLL 那一行（at）的行程現在是否還在跑、而且還是 exe」；查不到（權限不足）時回 true。
+// nil 表示不查，記過舊 DLL 而之後沒有重新啟用的行程都當成還在。
+type tsfRunning func(pid int, exe string, at time.Time) bool
+
 // tsfAppsFromFile 讀 tsf.log 的尾端並整理；檔案不存在時回 nil（沒有裝過 TSF 外殼，或外殼寫不了檔）。
-func tsfAppsFromFile(path string, now time.Time) *tsfLogSummary {
+func tsfAppsFromFile(path string, now time.Time, running tsfRunning) *tsfLogSummary {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -75,7 +81,7 @@ func tsfAppsFromFile(path string, now time.Time) *tsfLogSummary {
 			data = data[i+1:]
 		}
 	}
-	s := summarizeTSFLog(bytes.NewReader(data), now)
+	s := summarizeTSFLog(bytes.NewReader(data), now, running)
 	s.Bytes, s.Partial = info.Size(), partial
 	return s
 }
@@ -90,13 +96,26 @@ var (
 	tsfGUIDPattern = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
 )
 
+// tsfOldDLL 是外殼發現自己是更新前留下的舊 DLL 時記的行（platforms/windows/tsf/src/replaced.rs 的 log_line）。
+var tsfOldDLLPattern = regexp.MustCompile(`^舊版 DLL：([^，\s]+)`)
+
+type tsfOldDLL struct {
+	name string
+	at   time.Time
+}
+
 // summarizeTSFLog 把 tsf.log 的內容整理成每個程式一筆，依最近一次出現排序。
 // 每行是「毫秒時間 pid=行程 訊息」；只有部分訊息帶 exe=，其他行以同一個行程最近一次帶 exe= 的行歸到那個程式。
-func summarizeTSFLog(r io.Reader, now time.Time) *tsfLogSummary {
+//
+// 舊 DLL（#392）：外殼每次 Activate 與開 session 都檢查，緊接在「activate 開始」之後記「舊版 DLL：」。
+// 所以一個行程最後一次 activate 開始之後有這一行，它就還載著舊 DLL（卸載舊 DLL、改載新版的行程下一次啟用就不再記）；
+// 再由 running 確認那個行程還在（重開的程式是新行程），才標在程式的 old_dll。
+func summarizeTSFLog(r io.Reader, now time.Time, running tsfRunning) *tsfLogSummary {
 	cutoff := now.Add(-tsfAppsWindow)
 	apps := map[string]*tsfApp{}
-	exeOf := map[string]string{}   // pid → 程式
-	pending := map[string]string{} // pid → 下一次 activate 開始的啟用旗標（flags 那行在 exe 那行之前）
+	exeOf := map[string]string{}     // pid → 程式
+	pending := map[string]string{}   // pid → 下一次 activate 開始的啟用旗標（flags 那行在 exe 那行之前）
+	oldDLL := map[string]tsfOldDLL{} // pid → 最後一次 activate 開始之後記下的舊 DLL
 	var since time.Time
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -123,10 +142,21 @@ func summarizeTSFLog(r io.Reader, now time.Time) *tsfLogSummary {
 			exeOf[pid] = exe
 		}
 		exe := exeOf[pid]
-		if exe == "" || at.Before(cutoff) {
+		if exe == "" {
 			continue
 		}
 		kind, detail := classifyTSFLine(msg)
+		switch kind {
+		case "activate":
+			delete(oldDLL, pid) // 新行程（pid 重複使用）或同一個行程重新啟用：之後有沒有舊 DLL 那行再說
+		case "old_dll":
+			if m := tsfOldDLLPattern.FindStringSubmatch(msg); m != nil {
+				oldDLL[pid] = tsfOldDLL{name: baseName(m[1]), at: at}
+			}
+		}
+		if at.Before(cutoff) {
+			continue
+		}
 		if kind == "" {
 			continue
 		}
@@ -164,6 +194,18 @@ func summarizeTSFLog(r io.Reader, now time.Time) *tsfLogSummary {
 		app.Events[kind]++
 		if detail != "" && len(app.Details) < tsfDetailsLimit && !slices.Contains(app.Details, detail) {
 			app.Details = append(app.Details, detail)
+		}
+	}
+	for pid, old := range oldDLL {
+		app := apps[strings.ToLower(exeOf[pid])]
+		if app == nil {
+			continue
+		}
+		if n, err := strconv.Atoi(pid); err != nil || (running != nil && !running(n, exeOf[pid], old.at)) {
+			continue
+		}
+		if app.OldDLL == "" || old.name > app.OldDLL {
+			app.OldDLL = old.name // 同一個程式幾個行程載著不同的舊版時，固定取一個（名稱含版本，較新的排後面）
 		}
 	}
 	list := make([]*tsfApp, 0, len(apps))
@@ -257,6 +299,8 @@ func classifyTSFLine(msg string) (kind, detail string) {
 		return "composition_terminated", ""
 	case has("edit session"), has("RequestEditSession"), has("非同步"), has("提交"), has("沒有 context 可提交"), has("顯示屬性設定失敗"):
 		return "edit_failed", tsfDetail(msg)
+	case has("舊版 DLL："):
+		return "old_dll", "" // 檔名放在 old_dll 欄
 	case has("TestKeyDown 已吃下的鍵引擎沒有處理"):
 		return "key_typed_literal", ""
 	case has("handle: server 不可用"):

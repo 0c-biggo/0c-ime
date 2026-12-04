@@ -48,16 +48,23 @@ func searchableTexts(it Item) []string {
 	return out
 }
 
-// allItems 是三個平台合起來的設定項目：這台機器的 Items()，加上只有別的平台才有的（macOS 沒有 Caps Lock 那一項）。
+// allItems 是三個平台合起來的設定項目：這台機器的 Items()，加上只有別的平台才有的（macOS 沒有 Caps Lock 那一項，
+// 切換中英的提示只有 macOS 有，候選字大小 Linux 沒有）。
 func allItems() []Item {
 	items := Default().Items()
+	seen := map[string]bool{}
 	for _, it := range items {
-		if it.Key == "caps-lock-english" {
-			return items
+		seen[it.Key] = true
+	}
+	for _, goos := range helpGOOS {
+		for _, it := range Default().itemsOn(goos) {
+			if !seen[it.Key] {
+				seen[it.Key] = true
+				items = append(items, it)
+			}
 		}
 	}
-	return append(items, Item{Key: "caps-lock-english", Label: "Caps Lock 開著時直接打英文", Description: "Caps Lock 開著時暫時打英文，關掉回到注音。",
-		Keywords: keywords("caps-lock-english")})
+	return items
 }
 
 // 關鍵字是名稱、說明與選項裡沒有的詞：已經寫在那些文字裡的詞搜尋本來就找得到，列了只是重複。
@@ -136,6 +143,7 @@ func TestCommonSearchWordsFindTheirItem(t *testing.T) {
 		{"空白", "space-selects"}, {"空格", "space-selects"}, {"候選", "space-selects"},
 		{"表情", "emoji-shortcut"}, {"記憶", "personal-learning"}, {"上下文", "document-context"},
 		{"空格", "cjk-latin-space"}, {"空白", "cjk-latin-space"}, {"數字", "cjk-latin-space"}, {"中英文", "cjk-latin-space"}, {"英文", "cjk-latin-space"}, {"盤古", "cjk-latin-space"}, // #365
+		{"字體", "candidate-size"}, {"字型", "candidate-size"}, {"放大", "candidate-size"}, {"大小", "candidate-size"}, // #396
 	} {
 		found := false
 		for _, it := range items {

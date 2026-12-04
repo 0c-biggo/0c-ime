@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -98,7 +99,8 @@ func install(bundle string, release *update.Release) error {
 		keepRightShift(basePath())
 	}
 	// 先確認兩個新舊端點都沒有組字，再正常存檔交接；交接失敗不改 App 或收據。
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// 組字是卡住的輸入法程式留下的時候，判斷與結束它另外要一點時間（strandedAllowance，#393）。
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second+strandedAllowance)
 	defer cancel()
 	home, _ := os.UserHomeDir()
 	var dialers []autoupdate.Dialer
@@ -108,7 +110,7 @@ func install(bundle string, release *update.Release) error {
 			return net.DialTimeout("unix", sock, timeout)
 		})
 	}
-	if err := prepareMacInstall(ctx, dialers); err != nil {
+	if err := prepareMacInstall(ctx, dialers, releaseStrandedComposition(app)); err != nil {
 		return err
 	}
 	// 舊 App 只有父項在啟用清單裡時，換掉它之前先以它補上模式（換上模式預設啟用的新 App 之後就補不進去了，#348）。
@@ -348,8 +350,9 @@ func rollback(_ string, restoreUser bool) error {
 	return nil
 }
 func uninstall() error {
+	var agentErr error
 	if app := installedApp(); fileExists(appAgent(app)) {
-		_, _ = agentState(app, "unregister") // App 移走後就無法再取消註冊
+		_, agentErr = agentState(app, "unregister") // App 移走後就無法再取消註冊
 	}
 	changed, err := update.UninstallMac(paths())
 	if err != nil {
@@ -360,7 +363,10 @@ func uninstall() error {
 		fmt.Printf("已安裝的 App 有檔案被改動或缺少（%v），仍照常移除。\n", changed)
 	}
 	if target, err := update.MacRollbackTarget(paths()); err == nil {
-		unregisterMovedAgent(target) // 搬移前的取消不一定生效，見 unregisterMovedAgent
+		// 搬移前的取消不一定生效，見 unregisterMovedAgent；背景項目服務沒有回應時不再等，其餘照常移除（#393）。
+		if e := unregisterMovedAgent(target); e != nil {
+			agentErr = e
+		}
 	}
 	// 舊外殼尚未退場時也會讀這個移除選擇，不再自行補註冊；不破壞備份簽章。
 	scheduleErr := setScheduleRemoved(basePath(), true)
@@ -371,6 +377,9 @@ func uninstall() error {
 	stopUI(uiWaitInstall)
 	os.Remove(reloginMarker(basePath()))
 	fmt.Println("已移除靈犀注音 App（移入備份，可用 rollback 恢復）；請在選單列的輸入方式改用其他輸入法。個人詞庫、設定與備份保留。")
+	if errors.Is(agentErr, errAgentService) {
+		fmt.Println(agentLeftNotice)
+	}
 	if scheduleErr != nil {
 		return fmt.Errorf("App 已移除，但無法記錄排程移除選擇：%w", scheduleErr)
 	}
