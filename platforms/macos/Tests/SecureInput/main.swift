@@ -121,4 +121,39 @@ do {
           "steps only when nothing is named")
 }
 
+// Chromium 156–158 在密碼欄有游標時切走不放掉安全輸入（crbug.com/577708579，159 修正）。版本號第一段是 Chromium 主版號的
+// 瀏覽器在這個範圍時，第一步改成點那個視窗的網址列或關掉那個分頁（點網頁空白處不會放掉，不寫「點密碼欄以外的地方」），
+// 並提更新；仍然寫成線索（「如果剛才 X 的游標停在密碼欄」）。
+do {
+    let chrome = SecureInputWatch.clue(bundle: "com.google.Chrome", name: "Google Chrome", version: "158.0.8127.89")
+    check(chrome == SecureInputWatch.Clue(name: "Google Chrome", browser: true, chromiumLeak: 158), "Chrome 158")
+    check(SecureInputWatch.clue(bundle: "com.google.Chrome", name: "Google Chrome", version: "159.0.8154.59")?.chromiumLeak == nil,
+          "fixed in 159")
+    check(SecureInputWatch.clue(bundle: "com.google.Chrome", name: "Google Chrome", version: "155.0.8059.86")?.chromiumLeak == nil,
+          "155 is not affected")
+    check(SecureInputWatch.clue(bundle: "com.brave.Browser", name: "Brave Browser", version: "156.1.98.60")?.chromiumLeak == 156,
+          "Brave leads with the Chromium major")
+    check(SecureInputWatch.clue(bundle: "com.microsoft.edgemac.Dev", name: "Microsoft Edge Dev", version: "157.0.3700.1")?.chromiumLeak == 157,
+          "Edge channels")
+    check(SecureInputWatch.clue(bundle: "company.thebrowser.Browser", name: "Arc", version: "157.1")?.chromiumLeak == nil,
+          "Arc's version is not Chromium's")
+    check(SecureInputWatch.clue(bundle: "com.apple.Notes", name: "備忘錄", version: "157.0")?.chromiumLeak == nil, "not a browser")
+    check(SecureInputWatch.clue(bundle: "com.google.Chrome", name: "Google Chrome")?.chromiumLeak == nil, "no version")
+    check(SecureInputWatch.clue(bundle: "com.google.Chrome", name: "Google Chrome", version: "x.1")?.chromiumLeak == nil, "unreadable version")
+
+    let leak = SecureInputWatch.message(chrome)
+    check(leak.contains("（開啟時在用的是 Google Chrome）"), "same clue wording")
+    check(leak.contains("1. 如果剛才 Google Chrome 的游標停在密碼欄（例如登入頁）：在那個視窗的網址列點一下，或關掉那個分頁")
+          && leak.contains("不必結束 Google Chrome"), "first step: the address bar or closing the tab")
+    check(!leak.contains("密碼欄以外"), "clicking elsewhere on the page does not release it")
+    check(leak.contains("（Chromium 158）") && leak.contains("Chromium 159 起已修正") && leak.contains("更新 Google Chrome"),
+          "names the version and the update")
+    check(leak.contains("2. 沒用的話，先結束 Google Chrome 再開") && leak.contains("1Password"), "quit, then password managers")
+    check(leak.contains("3. 還是不行就鎖定螢幕"), "lock last")
+    check(!leak.contains("卡住了") && !leak.contains("造成"), "still a clue, not the holder")
+    let fixed = SecureInputWatch.message(SecureInputWatch.clue(bundle: "com.google.Chrome", name: "Google Chrome", version: "159.0.8154.59"))
+    check(fixed.contains("1. 先結束 Google Chrome 再開，或停用它會自動填密碼的擴充功能") && !fixed.contains("Chromium"),
+          "other versions keep the browser steps")
+}
+
 print("secure input checks passed: \(checks)")
