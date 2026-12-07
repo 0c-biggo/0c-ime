@@ -88,12 +88,15 @@ struct SecureInputWatch {
         if let clue {
             opening = "macOS 的「安全輸入」被開著沒放掉（開啟時在用的是 \(clue.name)），靈犀注音會變灰、打字變成英文。可以照順序試："
             if let major = clue.chromiumLeak {
+                // 修正的版本跟著 chromiumLeak 的範圍走。Edge、Brave 的穩定版可能還沒到這一版（2026-12：Edge 158、Brave 用 158），
+                // 所以寫「更新到 Chromium N 以上的版本」，不說更新就好。
+                let fixed = chromiumLeak.upperBound + 1
                 // 仍然只是線索：開啟時的前景 App 可能不是持有者（1Password 開的記成 Edge），所以寫成「如果…」。
                 // 不寫「點密碼欄以外的地方」：點網頁空白處不會放掉（見 chromiumLeak）。
                 steps = ["如果剛才 \(clue.name) 的游標停在密碼欄（例如登入頁）：在那個視窗的網址列點一下，或關掉那個分頁，"
                          + "就會恢復，不必結束 \(clue.name)。這一版（Chromium \(major)）在密碼欄有游標時切走，不會放掉安全輸入；"
-                         + "Chromium 159 起已修正，更新 \(clue.name) 就不會再這樣。",
-                         "沒用的話，先結束 \(clue.name) 再開，或結束密碼管理程式（例如 1Password）、瀏覽器的自動填密碼擴充功能。",
+                         + "Chromium \(fixed) 起已修正，\(clue.name) 更新到 Chromium \(fixed) 以上的版本就不會再這樣。",
+                         "沒用的話，先結束 \(clue.name) 再開，或結束密碼管理程式（例如 1Password）、停用瀏覽器的自動填密碼擴充功能。",
                          "還是不行就" + lock]
             } else {
                 steps = [clue.browser ? "先結束 \(clue.name) 再開，或停用它會自動填密碼的擴充功能，通常就會恢復。"

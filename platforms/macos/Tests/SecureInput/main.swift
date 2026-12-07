@@ -133,6 +133,13 @@ do {
           "155 is not affected")
     check(SecureInputWatch.clue(bundle: "com.brave.Browser", name: "Brave Browser", version: "156.1.98.60")?.chromiumLeak == 156,
           "Brave leads with the Chromium major")
+    // 從官方安裝檔抽出的 Info.plist（2026-12）：Brave 1.100.62、Edge 穩定版、Chrome Canary。
+    check(SecureInputWatch.clue(bundle: "com.brave.Browser", name: "Brave Browser", version: "158.1.100.62")?.chromiumLeak == 158,
+          "Brave 1.100.62 Info.plist")
+    check(SecureInputWatch.clue(bundle: "com.microsoft.edgemac", name: "Microsoft Edge", version: "158.0.4370.61")?.chromiumLeak == 158,
+          "Edge stable")
+    check(SecureInputWatch.clue(bundle: "com.google.Chrome.canary", name: "Google Chrome Canary", version: "157.0.8100.0")?.chromiumLeak == 157,
+          "Chrome channels by prefix")
     check(SecureInputWatch.clue(bundle: "com.microsoft.edgemac.Dev", name: "Microsoft Edge Dev", version: "157.0.3700.1")?.chromiumLeak == 157,
           "Edge channels")
     check(SecureInputWatch.clue(bundle: "company.thebrowser.Browser", name: "Arc", version: "157.1")?.chromiumLeak == nil,
@@ -146,9 +153,10 @@ do {
     check(leak.contains("1. 如果剛才 Google Chrome 的游標停在密碼欄（例如登入頁）：在那個視窗的網址列點一下，或關掉那個分頁")
           && leak.contains("不必結束 Google Chrome"), "first step: the address bar or closing the tab")
     check(!leak.contains("密碼欄以外"), "clicking elsewhere on the page does not release it")
-    check(leak.contains("（Chromium 158）") && leak.contains("Chromium 159 起已修正") && leak.contains("更新 Google Chrome"),
-          "names the version and the update")
-    check(leak.contains("2. 沒用的話，先結束 Google Chrome 再開") && leak.contains("1Password"), "quit, then password managers")
+    check(leak.contains("（Chromium 158）") && leak.contains("Chromium 159 起已修正")
+          && leak.contains("Google Chrome 更新到 Chromium 159 以上的版本"), "names the version and the update")
+    check(leak.contains("2. 沒用的話，先結束 Google Chrome 再開") && leak.contains("1Password")
+          && leak.contains("停用瀏覽器的自動填密碼擴充功能"), "quit, then password managers, then disable the extension")
     check(leak.contains("3. 還是不行就鎖定螢幕"), "lock last")
     check(!leak.contains("卡住了") && !leak.contains("造成"), "still a clue, not the holder")
     let fixed = SecureInputWatch.message(SecureInputWatch.clue(bundle: "com.google.Chrome", name: "Google Chrome", version: "159.0.8154.59"))
