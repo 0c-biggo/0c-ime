@@ -45,6 +45,8 @@ struct SecureInputWatch {
         let name: String
         /// 瀏覽器：第一步另外提到它的自動填密碼擴充功能。
         let browser: Bool
+        /// 切走時不放掉安全輸入的 Chromium 主版號（見 `chromiumLeak`）：第一步改成點那個視窗的網址列或關掉那個分頁，並提更新。
+        var chromiumLeak: Int? = nil
     }
 
     static let unnamedHolders: Set<String> = ["com.apple.loginwindow", "com.apple.SecurityAgent"]
@@ -53,11 +55,28 @@ struct SecureInputWatch {
                                   "com.vivaldi.Vivaldi", "com.operasoftware.Opera", "org.chromium.Chromium", "com.apple.Safari",
                                   "com.apple.WebKit.WebContent", "org.mozilla.firefox"]
 
-    static func clue(bundle: String?, name: String?) -> Clue? {
+    /// Chromium 156–158：密碼欄有游標時切到別的 App，安全輸入一直開著。156 起視窗不是 key 時 `HasFocus()` 為 false
+    /// （crrev.com/c/7085807，預設開啟的 kRWHVMacHasFocusReturnsFalseForNonKeyWindow），視窗失去 key 時 `SetActive(false)`
+    /// 先看 `HasFocus()`，因此跳過放掉安全輸入的 `SetTextInputActive(false)`；159 修正（crbug.com/577708579，crrev.com/c/8681398）。
+    /// Chrome 158.0.8127.89 實測：切走後一直開著。網頁在背景把游標移到一般欄位、回到那個視窗點網頁空白處都不會放掉
+    /// （沒有文字欄位有游標時不再重新判斷）；點那個視窗的網址列（Chrome 在背景時點一下也行）、點網頁上的文字欄位、
+    /// 關掉那個分頁或結束瀏覽器就放掉。關掉這個 feature 的同一個 Chrome，切走就放掉。
+    static let chromiumLeak = 156...158
+    /// 版本號第一段就是 Chromium 主版號的瀏覽器（Chrome、Edge、Brave、Chromium；前綴比對，Beta／Dev／Canary 版也算）。
+    /// Arc、Vivaldi、Opera 的版本號另有編法，看不出 Chromium 版本，照一般瀏覽器提醒。
+    static let chromiumVersioned = ["com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser", "org.chromium.Chromium"]
+
+    /// version：開啟時前景 App 的 CFBundleShortVersionString，用來看是不是 `chromiumLeak` 的版本。
+    static func clue(bundle: String?, name: String?, version: String? = nil) -> Clue? {
         guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
               !unnamedHolders.contains(bundle ?? "") else { return nil }
         let browser = bundle.map { id in browserPrefixes.contains { id.hasPrefix($0) } } ?? false
-        return Clue(name: String(name.prefix(60)), browser: browser)
+        var leak: Int?
+        if let bundle, chromiumVersioned.contains(where: { bundle.hasPrefix($0) }),
+           let major = version?.split(separator: ".").first.flatMap({ Int($0) }), chromiumLeak.contains(major) {
+            leak = major
+        }
+        return Clue(name: String(name.prefix(60)), browser: browser, chromiumLeak: leak)
     }
 
     static let title = "靈犀注音暫時不能用"
@@ -68,10 +87,23 @@ struct SecureInputWatch {
         let opening: String
         if let clue {
             opening = "macOS 的「安全輸入」被開著沒放掉（開啟時在用的是 \(clue.name)），靈犀注音會變灰、打字變成英文。可以照順序試："
-            steps = [clue.browser ? "先結束 \(clue.name) 再開，或停用它會自動填密碼的擴充功能，通常就會恢復。"
-                                  : "先結束 \(clue.name) 再開，通常就會恢復。",
-                     "沒用的話，結束密碼管理程式（例如 1Password）或瀏覽器的自動填密碼擴充功能。",
-                     "還是不行就" + lock]
+            if let major = clue.chromiumLeak {
+                // 修正的版本跟著 chromiumLeak 的範圍走。Edge、Brave 的穩定版可能還沒到這一版（2026-12：Edge 158、Brave 用 158），
+                // 所以寫「更新到 Chromium N 以上的版本」，不說更新就好。
+                let fixed = chromiumLeak.upperBound + 1
+                // 仍然只是線索：開啟時的前景 App 可能不是持有者（1Password 開的記成 Edge），所以寫成「如果…」。
+                // 不寫「點密碼欄以外的地方」：點網頁空白處不會放掉（見 chromiumLeak）。
+                steps = ["如果剛才 \(clue.name) 的游標停在密碼欄（例如登入頁）：在那個視窗的網址列點一下，或關掉那個分頁，"
+                         + "就會恢復，不必結束 \(clue.name)。這一版（Chromium \(major)）在密碼欄有游標時切走，不會放掉安全輸入；"
+                         + "Chromium \(fixed) 起已修正，\(clue.name) 更新到 Chromium \(fixed) 以上的版本就不會再這樣。",
+                         "沒用的話，先結束 \(clue.name) 再開，或結束密碼管理程式（例如 1Password）、停用瀏覽器的自動填密碼擴充功能。",
+                         "還是不行就" + lock]
+            } else {
+                steps = [clue.browser ? "先結束 \(clue.name) 再開，或停用它會自動填密碼的擴充功能，通常就會恢復。"
+                                      : "先結束 \(clue.name) 再開，通常就會恢復。",
+                         "沒用的話，結束密碼管理程式（例如 1Password）或瀏覽器的自動填密碼擴充功能。",
+                         "還是不行就" + lock]
+            }
         } else {
             opening = "macOS 的「安全輸入」被開著沒放掉，靈犀注音會變灰、打字變成英文。可以照順序試："
             steps = ["結束密碼管理程式（例如 1Password）或瀏覽器的自動填密碼擴充功能。",

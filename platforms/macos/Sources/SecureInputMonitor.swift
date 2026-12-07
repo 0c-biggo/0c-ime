@@ -62,7 +62,8 @@ final class SecureInputMonitor: NSObject {
             ShellStats.shared.noteSecureInputStuck(warned: warn)
             if warn {
                 let app = observation.holder.flatMap { NSRunningApplication(processIdentifier: $0) }
-                show(SecureInputWatch.message(SecureInputWatch.clue(bundle: app?.bundleIdentifier, name: app?.localizedName)))
+                show(SecureInputWatch.message(SecureInputWatch.clue(bundle: app?.bundleIdentifier, name: app?.localizedName,
+                                                                    version: Self.version(of: app))))
             }
         case .released:
             NSLog("0c: secure input released")
@@ -93,6 +94,15 @@ final class SecureInputMonitor: NSObject {
             if let pid = user["kCGSSessionSecureInputPID"] as? Int, pid > 0 { return Int32(pid) }
         }
         return nil
+    }
+
+    /// App 的 CFBundleShortVersionString，每次從磁碟上的 Info.plist 讀：Bundle(url:) 會在本行程快取，瀏覽器更新、重開之後
+    /// 還讀到舊版本。Chrome 下載了更新、還沒重開時，磁碟上是新版本（實測執行中 158.0.8127.89、讀到 158.0.8127.108）；
+    /// 新版本已經是 159 時提醒照一般瀏覽器寫，第一步就是結束再開，重開就換成修正過的版本。
+    static func version(of app: NSRunningApplication?) -> String? {
+        guard let url = app?.bundleURL,
+              let info = CFBundleCopyInfoDictionaryInDirectory(url as CFURL) as? [String: Any] else { return nil }
+        return info["CFBundleShortVersionString"] as? String
     }
 
     private func show(_ message: String) {
