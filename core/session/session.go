@@ -149,7 +149,7 @@ type Session struct {
 	mixedKeys             map[int]string      // completed phonetic position → original keys, retained until edited/committed
 	mixedOrigins          map[int]mixedOrigin // literal positions: independently typed vs system-assisted
 	pendingToneKey        *toneKeyPending     // 上一鍵是單獨的聲調鍵：緊接著的空白換成聲調符號（#135）
-	toneKeyDone           string              // 上一鍵用這個聲調鍵打完一個字：緊接著再按同一個鍵是連按（#321）
+	toneKeyDone           string              // 上一鍵用聲調鍵打完一個字（或是吞掉的連按）：緊接著的聲調鍵不留數字（#321）
 	untonedRun            *untonedRun         // 聲調選填時這一串連續打的注音鍵（#150），認「我的詞彙」的英文詞
 	literalKeys           map[int]string      // 照字面留下的符號位置 → 原按鍵，↓ 第二項可選回（#135 聲調符號、#190 混打的「，」「。」）
 	retypeLiteral         bool                // 上一鍵剛把沒有字的音節原樣留下：緊接著的同類介音／韻母是在改它（#85）
@@ -1008,7 +1008,7 @@ func (s *Session) key(k string) (handled bool, commit string) {
 		}
 		// 沒有待完成音節的聲調鍵不可漏到應用程式，否則數字會跑到組字之前。
 		// 沒開中英混打時，沒在組字也先留在組字區，緊接著空白就是聲調符號（#135）。
-		if s.toneKey(k, sym, toneDone == k) {
+		if s.toneKey(k, sym, toneDone != "") {
 			return true, ""
 		}
 	}
@@ -1497,7 +1497,9 @@ func (s *Session) openCandidates(length int) {
 		return
 	}
 	if s.mixed.raw != "" {
-		s.openMixedCandidates()
+		if !s.openMixedSymbol() {
+			s.openMixedCandidates()
+		}
 		return
 	}
 	if s.keysPending() && !s.finishUntoned() {

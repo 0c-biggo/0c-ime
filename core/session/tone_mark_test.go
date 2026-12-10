@@ -275,8 +275,8 @@ func TestLoneToneKeyDownBeforeSpace(t *testing.T) {
 	}
 }
 
-// #321：沒開中英混打時，剛用某個聲調鍵打完一個字、緊接著又按同一個聲調鍵（打太快連按兩下），
-// 第二下不留數字（同 macOS 注音、小麥注音「聲調鍵改前一個字的聲調」遇到同一個聲調時沒有變化）。
+// #321：沒開中英混打時，剛用聲調鍵打完一個字、緊接著又按聲調鍵（打太快連按兩下、按到旁邊的聲調鍵），
+// 不論哪個聲調鍵、按幾下都不留數字。
 // #135 的聲調符號照舊：第二下緊接空白仍是聲調符號（我ˇ），↓ 第二項是原本的數字。
 func repeatToneSession() *Session {
 	return syllableLiteralSession(word{"好", "ㄏㄠˇ", 3e-3}, word{"對", "ㄉㄨㄟˋ", 3e-3}, word{"嘛", "ㄇㄚˊ", 1e-3},
@@ -307,21 +307,29 @@ func TestRepeatedToneKeyAfterSyllableIsDropped(t *testing.T) {
 		t.Fatalf("連按後接注音：%q", snap.Text())
 	}
 
-	// 第三下是使用者真的要的數字（照 #135 先以數字留著）。
+	// 按幾下都一樣（客戶回信 2026-12-05：不管按幾次都不要數字）。
 	s = repeatToneSession()
 	typeSyl(s, "ㄏㄠˇ")
-	if snap := keys(s, "3", "3"); snap.Text() != "好3" {
-		t.Fatalf("連按後再按一次：%q", snap.Text())
+	if snap := keys(s, "3", "3", "3"); snap.Text() != "好" {
+		t.Fatalf("連按三下：%q", snap.Text())
 	}
-	if snap := key(s, proto.KeyEnter); snap.Commit != "好3" {
+	if snap := key(s, proto.KeyEnter); snap.Commit != "好" {
 		t.Fatalf("提交 %q", snap.Commit)
 	}
 
-	// 不同的聲調鍵不是連按，照舊是數字。
-	s = repeatToneSession()
-	typeSyl(s, "ㄏㄠˇ")
-	if snap := key(s, "4"); snap.Text() != "好4" {
-		t.Fatalf("不同聲調鍵：%q", snap.Text())
+	// 不同的聲調鍵（按到旁邊的鍵：ㄇㄚ˙ 後的 6、ㄏㄠˇ 後的 4）也不留數字。
+	for _, c := range []struct{ syl, keys, want string }{
+		{"ㄇㄚ˙", "6", "嗎"}, {"ㄏㄠˇ", "4", "好"}, {"ㄉㄨㄟˋ", "36", "對"},
+	} {
+		s = repeatToneSession()
+		typeSyl(s, c.syl)
+		var snap proto.Snapshot
+		for _, k := range c.keys {
+			snap = key(s, string(k))
+		}
+		if snap.Text() != c.want {
+			t.Fatalf("%s 後按 %s：%q", c.syl, c.keys, snap.Text())
+		}
 	}
 
 	// 中間隔了別的按鍵就不是連按。
@@ -355,6 +363,13 @@ func TestRepeatedToneKeyPlusSpaceStillTypesToneMark(t *testing.T) {
 		t.Fatalf("選回數字後提交 %q", snap.Commit)
 	}
 	assertNoZhuyinLearned(t, s, "ˇ")
+
+	// 吞掉幾個聲調鍵後的空白，打的是最後那個鍵的聲調符號。
+	s = repeatToneSession()
+	typeSyl(s, "ㄏㄠˇ")
+	if snap := keys(s, "3", "4", " "); snap.Text() != "好ˋ" {
+		t.Fatalf("吞掉 3 4 後接空白：%q", snap.Text())
+	}
 }
 
 func TestRepeatedToneKeyLeavesOtherSetupsAlone(t *testing.T) {

@@ -635,7 +635,8 @@ window.ZcVocab = function (ctx) {
     let text = null;
     if (file.size > 16 * 1024 * 1024) toast('這個檔案太大，不是匯出的詞彙檔。', 'error');
     else {
-      try { text = await file.text(); } catch (error) { toast('無法讀取「' + file.name + '」：' + message(error), 'error'); }
+      // 依 BOM 解碼：微軟注音「使用者造詞工具」匯出的是 UTF-16（#402），我們匯出的是 UTF-8。
+      try { text = VT.decode(await file.arrayBuffer()); } catch (error) { toast('無法讀取「' + file.name + '」：' + message(error), 'error'); }
     }
     el.fileInput.value = ''; // 同一個檔案再選一次也會觸發
     if (text == null) return;

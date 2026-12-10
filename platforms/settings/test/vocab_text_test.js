@@ -170,3 +170,84 @@ test('分批：一批最多 500 筆，而且不超過大小上限', () => {
   assert.strictEqual(parts.flat().length, 200);
   for (const part of parts) assert.ok(new TextEncoder().encode(JSON.stringify(part)).length <= 512 * 1024 + 4096);
 });
+
+// 微軟注音「使用者造詞工具」匯出的檔案（#402）：在 Windows 11 25H2（IMCCPHR.exe 10.0.26100）的「使用者造詞」與「常用新詞」
+// 兩頁用「檔案 → 匯出」存下來的行，每行一個字也沒改（含行尾空白）。UTF-16 LE＋BOM、CRLF；詞、兩個半形空白、讀音；讀音每個音節固定四格（聲母、介音、韻母、聲調），
+// 空的格子填全形空白（U+3000），一聲寫 ˉ，音節之間一個半形空白；有捷徑鍵的在最後寫「(捷徑)」，超過 9 字或含非漢字的詞沒有讀音。
+// 「常用新詞」頁匯出的格式相同（沒有結尾空白），裡面也會有打字時留下的注音符號，例如「台ㄅㄟˇ」。
+const MS_EXPORT = [
+  '世傑  ㄕ　　ˋ ㄐㄧㄝˊ  ',
+  '極音速  ㄐㄧ　ˊ 　ㄧㄣˉ ㄙㄨ　ˋ   ',
+  '鍵帽  ㄐㄧㄢˋ ㄇ　ㄠˋ   ',
+  '生成式  ㄕ　ㄥˉ ㄔ　ㄥˊ ㄕ　　ˋ   ',
+  '一堆  　ㄧ　ˊ ㄉㄨㄟˉ   ',
+  '桌子  ㄓㄨㄛˉ ㄗ　　ˇ   ',
+  '靈犀測試  ㄌㄧㄥˊ ㄒㄧ　ˉ ㄘ　ㄜˋ ㄕ　　ˋ   (lxcs)',
+  '媽咪寶貝  ㄇ　ㄚˉ ㄇㄧ　ˉ ㄅ　ㄠˇ ㄅ　ㄟˋ   ',
+  '靈犀注音是好用的輸入法喔    (lxzy)',
+  'ABC公司    (abcg)',
+  '你好  ㄋㄧ　ˇ ㄏ　ㄠˇ',
+  '兒童  　　ㄦˊ ㄊㄨㄥˊ',
+  '台ㄅㄟˇ  ㄊ　ㄞˊ ㄅ　　ˉ 　　ㄟˉ 　　　ˇ',
+  'ˋˋ  　　　ˋ 　　　ˋ',
+  '',
+].join('\r\n');
+const utf16le = (text) => Uint8Array.from(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]));
+
+test('微軟注音匯出的檔案（UTF-16 LE）讀得出來；我們自己匯出的 UTF-8 照舊', () => {
+  assert.strictEqual(T.decode(utf16le(MS_EXPORT)), MS_EXPORT);
+  const be = Buffer.from(MS_EXPORT, 'utf16le').swap16();
+  assert.strictEqual(T.decode(Uint8Array.from(Buffer.concat([Buffer.from([0xfe, 0xff]), be]))), MS_EXPORT);
+  const ours = T.format({ words: WORDS, phrases: [], date: new Date(2026, 10, 4) });
+  assert.strictEqual(T.decode(new TextEncoder().encode(ours)), ours);
+  assert.strictEqual(T.decode(Uint8Array.from([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('陳怡君')])).replace(/^﻿/, ''), '陳怡君');
+  assert.ok(T.decode(Uint8Array.from([0xb3, 0xaf])).includes('�'), 'Big5 等其他編碼照舊認不出來，畫面請使用者另存成 UTF-8');
+});
+
+test('微軟注音匯出的檔案：音節裡補位的全形空白不是分隔，一聲的 ˉ 拿掉，捷徑鍵略過', () => {
+  const p = T.parse(T.decode(utf16le(MS_EXPORT)));
+  assert.deepStrictEqual(p.words.map((w) => [w.word, w.readings]), [
+    ['世傑', ['ㄕˋ ㄐㄧㄝˊ']],
+    ['極音速', ['ㄐㄧˊ ㄧㄣ ㄙㄨˋ']],
+    ['鍵帽', ['ㄐㄧㄢˋ ㄇㄠˋ']],
+    ['生成式', ['ㄕㄥ ㄔㄥˊ ㄕˋ']],
+    ['一堆', ['ㄧˊ ㄉㄨㄟ']],
+    ['桌子', ['ㄓㄨㄛ ㄗˇ']],
+    ['靈犀測試', ['ㄌㄧㄥˊ ㄒㄧ ㄘㄜˋ ㄕˋ']],
+    ['媽咪寶貝', ['ㄇㄚ ㄇㄧ ㄅㄠˇ ㄅㄟˋ']],
+    ['靈犀注音是好用的輸入法喔', []], // 只有捷徑鍵、沒有讀音：當成要查讀音的詞
+    ['ABC公司', []],
+    ['你好', ['ㄋㄧˇ ㄏㄠˇ']],
+    ['兒童', ['ㄦˊ ㄊㄨㄥˊ']],
+    ['台ㄅㄟˇ', ['ㄊㄞˊ ㄅ ㄟ ˇ']],
+    ['ˋˋ', ['ˋ ˋ']],
+  ]);
+  const plan = T.plan(p, { words: [], phrases: [] });
+  const problems = Object.fromEntries(plan.rows.map((r) => [r.word, r.problem]));
+  for (const w of ['世傑', '極音速', '鍵帽', '生成式', '一堆', '桌子', '靈犀測試', '媽咪寶貝', '靈犀注音是好用的輸入法喔', '你好', '兒童']) {
+    assert.strictEqual(problems[w], null, w);
+  }
+  assert.match(problems['ABC公司'], /我的片語/, '含英文的詞照舊請使用者放到片語');
+  assert.match(problems['台ㄅㄟˇ'], /只能加漢字/, '打字時留下的注音符號不是詞');
+  assert.match(problems['ˋˋ'], /只能加漢字/, '只有聲調的也一樣，詞面不會連讀音一起顯示');
+  assert.deepStrictEqual(plan.rows.filter((r) => r.word === '靈犀注音是好用的輸入法喔').map((r) => r.given), [false], '沒有讀音的要查讀音');
+});
+
+test('微軟注音的輕聲寫在音節最後（ㄇ　ㄜ˙），教育部辭典寫在前面（˙ㄇㄜ）：都整理成 ㄇㄜ˙', () => {
+  const p = T.parse('什麼  ㄕ　ㄜˊ ㄇ　ㄜ˙   \n朋友們\tㄆㄥˊ ㄧㄡˇ ˙ㄇㄣ\n東西 ㄉㄨㄥˉ ㄒㄧ˙');
+  assert.deepStrictEqual(p.words.map((w) => [w.word, w.readings]), [
+    ['什麼', ['ㄕㄜˊ ㄇㄜ˙']], ['朋友們', ['ㄆㄥˊ ㄧㄡˇ ㄇㄣ˙']], ['東西', ['ㄉㄨㄥ ㄒㄧ˙']]]);
+});
+
+test('全形空白分隔音節的寫法照舊：不是每個音節都剛好四格就不當成微軟注音的格式', () => {
+  const p = T.parse('林志玲\tㄌㄧㄣˊ　ㄓˋ　ㄌㄧㄥˊ\n陳怡君 ㄔㄣˊ　ㄧˊ　ㄐㄩㄣ\n極音速 ㄐㄧˊ　ㄧㄣˉ　ㄙㄨˋ');
+  assert.deepStrictEqual(p.words.map((w) => [w.word, w.readings]), [
+    ['林志玲', ['ㄌㄧㄣˊ ㄓˋ ㄌㄧㄥˊ']], ['陳怡君', ['ㄔㄣˊ ㄧˊ ㄐㄩㄣ']], ['極音速', ['ㄐㄧˊ ㄧㄣ ㄙㄨˋ']]]);
+  // 微軟注音的讀音貼進試算表再複製出來（詞、Tab、讀音）：開頭補位的全形空白不能被當成多餘的空白去掉。
+  assert.deepStrictEqual(T.parse('一堆\t　ㄧ　ˊ ㄉㄨㄟˉ').words.map((w) => w.readings), [['ㄧˊ ㄉㄨㄟ']]);
+});
+
+test('讀音真的對不上時，錯誤訊息顯示整理過的讀音（音節以空白分隔、沒有補位的全形空白）', () => {
+  const plan = T.plan(T.parse('極音速  ㄐㄧ　ˊ 　ㄧㄣˉ'), { words: [], phrases: [] });
+  assert.match(plan.rows[0].problem, /「極音速」有 3 個字，讀音「ㄐㄧˊ ㄧㄣ」卻有 2 個音節/);
+});

@@ -64,8 +64,8 @@ func TestEllipsisAndDashAlternatives(t *testing.T) {
 		key  string
 		want []string
 	}{
-		{"^", []string{"……", "⋯⋯", "…", "⋯", "︿", "^"}},
-		{"_", []string{"——", "—", "―", "─", "－", "＿", "←", "→", "_"}},
+		{"^", []string{"……", "⋯⋯", "…", "⋯", "︿", "^", "‥"}},
+		{"_", []string{"——", "—", "―", "─", "－", "＿", "←", "→", "_", "…", "‥", "–", "￣", "¯", "ˍ", "╴", "﹉", "﹊"}},
 	} {
 		for name, s := range dashSessions(t) {
 			key(s, c.key)

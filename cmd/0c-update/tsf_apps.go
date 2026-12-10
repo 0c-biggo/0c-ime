@@ -297,6 +297,12 @@ func classifyTSFLine(msg string) (kind, detail string) {
 		return "candidate_host_drawn", ""
 	case has("組字被宿主終止"):
 		return "composition_terminated", ""
+	case has("組字中的按鍵交給程式：沒有 context"):
+		return "edit_failed", tsfDetail(msg)
+	case has("組字中的按鍵交給程式"):
+		// 0.2.17 起（#400）：組字中的按鍵沒有經過引擎就交給程式，外殼先照畫面結束組字。跟同一個程式的
+		// engine_unavailable／engine_error 對照，分得出是引擎沒有回應，還是外殼沒吃、引擎回未處理（#401）。
+		return "key_released_to_host", ""
 	case has("edit session"), has("RequestEditSession"), has("非同步"), has("提交"), has("沒有 context 可提交"), has("顯示屬性設定失敗"):
 		return "edit_failed", tsfDetail(msg)
 	case has("舊版 DLL："):
