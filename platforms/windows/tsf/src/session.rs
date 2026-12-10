@@ -1315,7 +1315,9 @@ mod tests {
                 assert!(snap.ok);
                 assert_eq!(want, snap.handled, "全形={full_width} {key:?}：預檢 {want}，引擎 {snap:?}");
                 if full_width && "@#$%*+=|".contains(&key) {
-                    assert_eq!(snap.commit, char::from_u32(c as u32 + 0xfee0).unwrap().to_string(), "{key}");
+                    // #406：這個測試的引擎是微軟習慣。有同組寫法的符號沒在組字時跟微軟注音一樣留在組字區（↓ 換同組），不直接送出。
+                    let wide = char::from_u32(c as u32 + 0xfee0).unwrap().to_string();
+                    assert!(snap.commit.is_empty() && snap.text() == wide, "{key}：{snap:?}");
                 }
                 s.reset();
             }

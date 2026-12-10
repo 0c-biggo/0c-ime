@@ -434,4 +434,17 @@ if window_up; then
   sleep 1.5; wshot vocab-live-imported
 else bad "vlive 匯出視窗沒有出現"; fi
 stop_app
+# 微軟注音「使用者造詞工具」匯出的檔案（#402）：UTF-16 LE＋BOM、CRLF，音節固定四格、空格補全形空白、一聲寫 ˉ、行尾捷徑鍵。
+# 內容取自 Windows 11 25H2 實際匯出的行（platforms/settings/test/vocab_text_test.js 的 MS_EXPORT）。
+python3 -c 'import sys; open(sys.argv[1],"wb").write("\r\n".join(["極音速  ㄐㄧ　ˊ 　ㄧㄣˉ ㄙㄨ　ˋ   ","鍵帽  ㄐㄧㄢˋ ㄇ　ㄠˋ   ","靈犀測試  ㄌㄧㄥˊ ㄒㄧ　ˉ ㄘ　ㄜˋ ㄕ　　ˋ   (lxcs)",""]).encode("utf-16"))' /tmp/mslive.txt
+launch vlive vocab
+if window_up; then
+  ready
+  tabs $((NAV + 2)); pick_file /tmp/mslive.txt   # 標題列的「匯入」
+  wshot vocab-live-ms-import-preview
+  xdotool key space
+  check "（真引擎）微軟注音匯出的檔案：三個詞照檔案的讀音加入（補位的全形空白、ˉ、捷徑鍵都去掉）" bash -c "for i in \$(seq 30); do l=\$(HOME='$vlive_home' '$UPDATE_BIN' vocab list -json); echo \"\$l\" | grep -q 'ㄐㄧˊ ㄧㄣ ㄙㄨˋ' && echo \"\$l\" | grep -q 'ㄐㄧㄢˋ ㄇㄠˋ' && echo \"\$l\" | grep -q 'ㄌㄧㄥˊ ㄒㄧ ㄘㄜˋ ㄕˋ' && exit 0; sleep .2; done; exit 1"
+  sleep 1.5; wshot vocab-live-ms-imported
+else bad "vlive 微軟注音匯入視窗沒有出現"; fi
+stop_app
 kill "$VSERVER" 2>/dev/null; wait "$VSERVER" 2>/dev/null

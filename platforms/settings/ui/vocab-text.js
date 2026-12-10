@@ -6,7 +6,8 @@
 //   [我加的詞] 以下一行一個詞：詞、Tab、讀音（音節以空白分隔）；同一個詞有幾個讀音就寫幾行，英文詞只有詞。
 //   [我的片語] 以下一行一則片語；有換行、Tab，開頭結尾有空白，或以 " # [ 開頭的片語寫成 JSON 字串（"第一行\n第二行"）。
 // 讀入時也認得：沒有讀音的一行一詞（要查讀音）、Tab 分隔的多個詞（從試算表複製的一列）、詞和讀音以空白分隔、
-// 讀音以 - 分隔音節、同一格以「／」分隔的多個讀音（設定程式清單上的顯示方式），以及 Windows 換行與 BOM。
+// 讀音以 - 分隔音節、同一格以「／」分隔的多個讀音（設定程式清單上的顯示方式），以及 Windows 換行與 BOM；
+// 微軟注音「使用者造詞工具」匯出的檔案（UTF-16、音節以全形空白補位、一聲寫 ˉ、行尾帶捷徑鍵，#402）。
 window.ZcVocabText = (function () {
   'use strict';
 
@@ -23,7 +24,18 @@ window.ZcVocabText = (function () {
   // 注音符號（含擴充）、聲調、空白，以及音節分隔 - 與讀音分隔 ／ /。
   const BOPOMOFO = /^[ㄅ-ㄯㆠ-ㆿˉˊˇˋ˙\s　\-／/]+$/;
   const HAS_BOPOMOFO = /[ㄅ-ㄯㆠ-ㆿ]/;
-  const isReading = (field) => BOPOMOFO.test(field) && HAS_BOPOMOFO.test(field);
+  // 微軟注音「使用者造詞工具」匯出的音節（#402）：固定四格（聲母、介音、韻母、聲調），空的格子填全形空白，一定有聲調
+  // （一聲寫 ˉ），音節之間一個半形空白，例如「ㄐㄧ　ˊ 　ㄧㄣˉ ㄙㄨ　ˋ」。這裡的全形空白是補位，不是音節分隔。
+  const MS_SYLLABLE = /^[ㄅ-ㄙ　][ㄧ-ㄩ　][ㄚ-ㄦ　][ˉˊˇˋ˙]$/;
+  // 同一行最後的「(捷徑鍵)」：微軟注音的捷徑鍵，我們沒有對應的功能，略過；只有捷徑鍵、沒有讀音的詞（超過 9 字等）就去查讀音。
+  const MS_SHORTCUT = /[ \t　]+\([\x21-\x27\x2a-\x7e]+\)$/;
+  const isMsReading = (field) => {
+    const parts = field.split(/[ \t]+/).filter(Boolean);
+    return field.includes('　') && parts.length > 0 && parts.every((p) => MS_SYLLABLE.test(p));
+  };
+  // 微軟注音「常用新詞」裡打字留下的「ˋˋ」也是四格的音節（只有聲調）：照樣切成詞與讀音，再由 wordProblem 標出原因。
+  const isReading = (field) => BOPOMOFO.test(field) && (HAS_BOPOMOFO.test(field) || isMsReading(field));
+
   // 片語要寫成 JSON 字串的情況：讀回時會被當成換行、說明、標題或被去掉的內容。
   const NEEDS_QUOTE = /[\u0000-\u001f\u007f\u0085\u2028\u2029]/;
 
@@ -54,7 +66,28 @@ window.ZcVocabText = (function () {
 
   // 一格讀音：可能用「／」分隔多個讀音、用 - 或全形空白分隔音節。回傳整理好的讀音（音節以一個空白分隔）。
   function splitReadings(field) {
-    return field.split(/[／/]/).map((r) => r.replace(/-/g, ' ').trim().split(/[\s　]+/).filter(Boolean).join(' ')).filter(Boolean);
+    return field.split(/[／/]/).map(splitReading).filter(Boolean);
+  }
+
+  function splitReading(r) {
+    r = r.replace(/-/g, ' ');
+    const syls = isMsReading(r) ? r.split(/[ \t]+/).filter(Boolean).map((p) => p.replace(/　/g, '')) : r.split(/[\s　]+/);
+    return syls.map(syllable).filter(Boolean).join(' ');
+  }
+
+  // 一個音節的其他寫法整理成引擎的寫法（core/zhuyin）：一聲不標（拿掉 ˉ），輕聲寫在最後（教育部辭典把 ˙ 寫在前面）。
+  function syllable(s) {
+    if (s.length > 1 && s.charAt(0) === '˙') s = s.slice(1) + '˙';
+    return s.replace(/ˉ$/, '');
+  }
+
+  // 讀檔（#402）：微軟注音匯出的是 UTF-16 LE（有 BOM），我們匯出的是 UTF-8。依 BOM 決定，沒有 BOM 當 UTF-8；
+  // 其他編碼（Big5 等）會出現 U+FFFD，由畫面請使用者另存成 UTF-8。
+  function decode(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b.subarray(2));
+    if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b.subarray(2));
+    return new TextDecoder('utf-8').decode(b);
   }
 
   function quotePhrase(text) {
@@ -113,20 +146,23 @@ window.ZcVocabText = (function () {
     };
     let section = 'words';
     String(text || '').replace(/^﻿/, '').split(/\r\n|\r|\n/).forEach((raw, i) => {
-      const line = raw.trim();
+      let line = raw.trim();
       const n = i + 1;
       if (!line || line.charAt(0) === '#') return;
       if (line === WORDS) { section = 'words'; return; }
       if (line === PHRASES) { section = 'phrases'; return; }
       if (section === 'phrases') { out.phrases.push({ text: unquotePhrase(line), line: n }); return; }
+      line = line.replace(MS_SHORTCUT, '');
       if (line.includes('\t')) {
-        const fields = line.split('\t').map((x) => x.trim()).filter(Boolean);
+        // 讀音只去掉半形空白：微軟注音的音節可能以補位的全形空白開頭（「　ㄧㄣˉ」）。
+        const fields = line.split('\t').filter((x) => x.trim()).map((x) => x.replace(/^ +| +$/g, ''));
         const rest = fields.slice(1);
-        if (rest.length && rest.every(isReading)) { addWord(fields[0], rest.flatMap(splitReadings), n); return; }
-        fields.forEach((f) => addWord(f, [], n)); // 從試算表複製的一列：每格一個詞
+        if (rest.length && rest.every(isReading)) { addWord(fields[0].trim(), rest.flatMap(splitReadings), n); return; }
+        fields.forEach((f) => addWord(f.trim(), [], n)); // 從試算表複製的一列：每格一個詞
         return;
       }
-      const m = /^(\S+)[ 　]+(.+)$/.exec(line);
+      // 詞和讀音之間是半形或全形空白；不混著吃，留下微軟注音讀音開頭補位的全形空白（「一堆  　ㄧ　ˊ ㄉㄨㄟˉ」）。
+      const m = /^(\S+)(?: +|　+)(.+)$/.exec(line);
       if (m && isReading(m[2])) { addWord(m[1], splitReadings(m[2]), n); return; }
       addWord(line, [], n);
     });
@@ -194,5 +230,5 @@ window.ZcVocabText = (function () {
     return out;
   }
 
-  return { format, parse, plan, chunks, wordProblem, readingProblem, isEnglish, isReading, WORDS, PHRASES };
+  return { format, parse, decode, plan, chunks, wordProblem, readingProblem, isEnglish, isReading, WORDS, PHRASES };
 })();

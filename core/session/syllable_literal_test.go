@@ -140,7 +140,10 @@ func TestSyllableLiteralKeepsExistingRules(t *testing.T) {
 	if snap := keys(s, "i", "7"); snap.Text() != "我喔" {
 		t.Fatalf("ㄛ˙ 沒有字時仍改用一聲的語氣詞：%q", snap.Text())
 	}
-	if snap := key(s, "6"); snap.Text() != "我喔6" {
+	if snap := key(s, "6"); snap.Text() != "我喔" {
+		t.Fatalf("剛用聲調鍵打完字，緊接的聲調鍵不留數字（#321）：%q", snap.Text())
+	}
+	if snap := keys(s, proto.KeyLeft, proto.KeyRight, "6"); snap.Text() != "我喔6" {
 		t.Fatalf("注音暫存為空時聲調鍵照舊輸出數字：%q", snap.Text())
 	}
 

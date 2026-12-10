@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/decode"
@@ -22,12 +23,29 @@ import (
 // ^、_ 兩組參考新酷音（libchewing symbol.rs）與小麥注音（BPMFPunctuations.txt）的 ^、_ 符號組，
 // 最後附半形原字元，讓中文模式要打半形 ^、_ 的人換得回來。
 // 斜線和問號同一個實體鍵：標準排列的 / 是 ㄥ，Shift＋/ 打出「？」後按 ↓ 換全形「／」或半形「/」（#148）。
+//
+// 開頭十一組是微軟注音全形模式（Shift＋空白）下各符號鍵按 ↓ 的清單（#406，2026-12-09 在 Windows 11 25H2 實測）：
+// 順序照微軟，全形字元在前，選字鍵的號碼才跟微軟一樣；最後附這一鍵的半形原字元，半形的 = + @ 上按 ↓ 也列同一組。
+// 排在最前面，所以同時在後面各組的符號（〈《︿、↑↓、—）本組不變。
+// 既有各組只在尾端補微軟有、這裡原本沒有的寫法（︰、直排與小寫括號、﹋﹌、… ‥ 等），原有項目的號碼不動；
+// 刪節號組排在破折號組之後，「…」「‥」雖然也列在破折號組（微軟的 _ 清單有），本組仍是刪節號組。
 var symbolGroups = [][]string{
+	{"＝", "≒", "≠", "≡", "≦", "≧", "﹦", "="},
+	{"＋", "±", "﹢", "+"},
+	{"＠", "⊕", "⊙", "㊣", "﹫", "@"},
+	{"＃", "﹟", "#"},
+	{"＄", "€", "﹩", "￠", "￡", "￥", "$"},
+	{"％", "﹪", "%"},
+	{"＊", "×", "※", "╳", "﹡", "*"},
+	{"＼", "↖", "↘", "﹨", "\\"},
+	{"｜", "↑", "↓", "∣", "∥", "︱", "︳", "︴", "|"},
+	{"＜", "〈", "《", "︽", "︿", "﹤", "<"},
+	{"＞", "〉", "》", "︾", "﹀", "﹥", ">"},
 	runes("「『﹁﹃“‘"), runes("」』﹂﹄”’"),
-	runes("（〔【〈《［｛"), runes("）〕】〉》］｝"),
-	runes("，、﹐､"), runes("。．｡⋯…"), runes("？！﹖﹗／/"), runes("：；﹕﹔"), runes("～〜—–－"), runes("＆&﹠"),
-	{"……", "⋯⋯", "…", "⋯", "︿", "^"},
-	{"——", "—", "―", "─", "－", "＿", "←", "→", "_"},
+	runes("（〔【〈《［｛︵﹙︹︻﹝︷﹛"), runes("）〕】〉》］｝︶﹚︺︼﹞︸﹜"),
+	runes("，、﹐､"), runes("。．｡⋯…"), runes("？！﹖﹗／/"), runes("：；﹕﹔︰"), runes("～〜—–－﹋﹌"), runes("＆&﹠"),
+	{"——", "—", "―", "─", "－", "＿", "←", "→", "_", "…", "‥", "–", "￣", "¯", "ˍ", "╴", "﹉", "﹊"},
+	{"……", "⋯⋯", "…", "⋯", "︿", "^", "‥"},
 	runes("←→↑↓"),
 	runes("ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦˉˊˇˋ˙"),
 }
@@ -53,8 +71,15 @@ func runes(group string) []string {
 	return out
 }
 
-// symbolHome 回傳符號的本組（最後一個列出它的組）；不在任何組時回傳 -1。
+// symbolHomeKept：補進後面某一組尾端的符號，本組仍是原本那組（#406）。「–」照微軟 _ 的清單補進破折號組，
+// 本組留在 ～ 組：在 ～ 上選了 – 之後按 ↓ 還換得回 ～，清單跟 0.2.17 一樣（值是原本那組裡的另一個符號）。
+var symbolHomeKept = map[string]string{"–": "～"}
+
+// symbolHome 回傳符號的本組（最後一個列出它的組，symbolHomeKept 例外）；不在任何組時回傳 -1。
 func symbolHome(item string) int {
+	if mate, ok := symbolHomeKept[item]; ok {
+		item = mate
+	}
 	for i := len(symbolGroups) - 1; i >= 0; i-- {
 		if slices.Contains(symbolGroups[i], item) {
 			return i
@@ -73,6 +98,27 @@ func symbolAlternatives(current string) []string {
 		}
 	}
 	return out
+}
+
+// openMixedSymbol（#406）：中英混打時單獨一個符號鍵（= + @ # $ % * |）還是待定的英數，↓ 原本只列它自己。
+// 這個符號有同組寫法時，先照字面放進組字區，再跟沒開混打時一樣列同組符號（= 的 ＝ ≒ ≠ …）。
+// 注音鍵（標準排列的 / - , . ;）、字母、數字與兩鍵以上的待定按鍵照舊走混打的候選；沒處理時回 false。
+func (s *Session) openMixedSymbol() bool {
+	raw := s.mixed.raw
+	if len(raw) != 1 || s.mixed.accepted != "" || s.englishWord || raw[0] <= ' ' || raw[0] > '~' ||
+		unicode.IsLetter(rune(raw[0])) || unicode.IsDigit(rune(raw[0])) || symbolHome(raw) < 0 {
+		return false
+	}
+	if _, phonetic := s.layout.Symbol(rune(raw[0])); phonetic {
+		return false
+	}
+	s.flushMixedAsTyped()
+	start := s.cursor - 1
+	if start < 0 || !s.literals[start] || string(s.syls[start]) != raw {
+		return true
+	}
+	s.openSymbols(s.literalKeyAlternatives(symbolAlternatives(raw), start, 1), start, 1, false)
+	return true
 }
 
 func rawCandidate(text string) decode.Candidate {
@@ -126,7 +172,7 @@ func (s *Session) insertLiteral(text string) {
 // bracketFamilies 是成對標點（#232）：閉括號鍵、半形的開／閉括號，與 ↓ 換得到的全形開／閉括號（同 symbolGroups 的括號組）。
 // [ ] 與 { } 打出的「」『』同一組，巢狀時一起算層數。
 var bracketFamilies = []struct{ closeKeys, halfOpen, halfClose, fullOpen, fullClose string }{
-	{")", "(", ")", "（〔【〈《［｛", "）〕】〉》］｝"},
+	{")", "(", ")", "（〔【〈《［｛︵﹙︹︻﹝︷﹛", "）〕】〉》］｝︶﹚︺︼﹞︸﹜"},
 	{"]}", "[{", "]}", "「『﹁﹃“‘", "」』﹂﹄”’"},
 }
 

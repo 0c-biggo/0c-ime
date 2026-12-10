@@ -3042,7 +3042,8 @@ Successfully verified: 0c-update.exe
 
     def test_settings_ui_vocab_text(self):
         # #255「我的詞彙」匯出與匯入的文字格式：匯出再匯入詞彙相同（破音字讀音、英文詞、含換行與 Tab 的片語），
-        # 貼上「詞＋Tab＋讀音」不再把讀音切成另一行，合併只加不刪，超過 500 個分批。
+        # 貼上「詞＋Tab＋讀音」不再把讀音切成另一行，合併只加不刪，超過 500 個分批；
+        # 微軟注音「使用者造詞工具」匯出的 UTF-16 檔（音節以全形空白補位、一聲寫 ˉ、行尾捷徑鍵，#402）。
         node = shutil.which("node")
         if not node:
             self.skipTest("沒有 node")

@@ -361,6 +361,7 @@ int main(int argc, char **argv) {
 
         // 落單聲調鍵與中英混合文字都留在組字區；重連後可繼續編輯。
         for (const char *k : {"j", "i", "3"}) { s.key(k); } // 我
+        s.key("Home"); s.key("End"); // 緊接著打完字的聲調鍵會被吞掉（#321），先隔一個按鍵
         snap = s.key("4");
         CHECK(snap.handled && snap.text() == "我4" && snap.commit.empty(), "落單聲調鍵不可漏到句首");
         CHECK(s.key("Backspace").text() == "我", "誤按數字可單獨刪除");
