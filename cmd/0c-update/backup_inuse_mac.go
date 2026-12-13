@@ -15,7 +15,7 @@ import (
 // 查詢系統的部分在 backup_inuse_darwin.go。
 //
 // 備份裡的 App 仍可能被用到：
-//   - 有程式從裡面執行：例如系統開到備份裡的舊外殼（#98）、還沒交接完的舊引擎與它的 Python，
+//   - 有程式從裡面執行：例如系統開到備份裡的舊外殼（#98）、還沒交接完的舊引擎與它的神經 worker，
 //     或正在執行這次安裝的 0c-update 本身。以 lsof 列出這個帳號所有程序的執行檔（每個程序第一個 txt）、
 //     載入的程式庫（.dylib、.so、Contents/MacOS、.framework 裡的 txt）與工作目錄（cwd）核對。
 //     只是開著或映射著其中某個檔案不算：系統的輸入法選單（TextInputMenuAgent）會一直映射著登入時那個 App 的

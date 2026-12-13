@@ -95,8 +95,8 @@
       case 'fallback': return '模型無法使用，已退回' + fallback;
       case 'disabled_by_setting': return '依設定關閉';
       case 'not_installed': return '未附模型，使用' + fallback;
-      // #181：只有 Linux 的系統安裝用系統的 python3，才提示 Debian 套件名；macOS、Windows 的推論元件內附在安裝包裡。
-      case 'runtime_missing': return '缺少推論元件' + (/^linux\//.test(state.info?.platform || '') ? '（請安裝 python3-numpy、python3-onnxruntime）' : '') + '，使用' + fallback;
+      // 找到模型卻沒有推論程式 0c-neural（隨套件出貨，不見了只能重新安裝）。
+      case 'runtime_missing': return '缺少推論程式（請重新安裝靈犀注音），使用' + fallback;
       case 'closed': return '已停止，使用' + fallback;
       default: return '未知（引擎未提供即時狀態）';
     }
@@ -208,6 +208,7 @@
     if (vocabEnabled() && page === 'overview') await vocab.refreshOverview();
     if (page === 'models') await models.refresh();
     render();
+    loadNotes(false);
   }
 
   async function change(key, value) {
@@ -263,6 +264,7 @@
     }
     state.checking = false;
     await refresh();
+    loadNotes(true); // 檢查時 0c-update 順便取了新版的內容（#410）
   }
 
   async function updateNow(kind) {
@@ -315,6 +317,40 @@
   // 0.2.15 起的 0c-update 才接受 mode -json（status 的 features.update_mode）；舊版只顯示更新方式。
   const updateModeSelect = () => !!(state.status?.features?.update_mode && typeof state.status.mode === 'string' && state.status.mode);
 
+  // ---- 更新頁的「新版內容」（#410，update-notes.js） ----
+  // 0c-update notes -json：有待更新版本時是目前版本之後到它為止的每一版，否則是目前這一版；0c-update 只在快取沒有
+  // 要列的版本時才連線。開更新頁、按完「檢查更新」、目前版本或待更新版本變了才重讀，每秒的狀態輪詢不重讀。
+  // 那一塊畫面只在內容變了才重建，之後一直是同一個節點：更新頁每秒重畫時留在原位，捲到哪裡、選取的文字都不動。
+  const notes = { key: null, busy: false, again: false, shown: undefined, node: null };
+  const expectedVersion = () => (state.status ? window.ZcEngineState(state.status, state.info?.platform).expected : '') || '';
+  function notesNode() {
+    if (!notes.node) notes.node = window.ZcUpdateNotes.build(h, null, openHelp);
+    return notes.node;
+  }
+  function showNotes(view) {
+    const shown = JSON.stringify(view);
+    if (shown === notes.shown) return;
+    notes.shown = shown;
+    const old = notes.node;
+    notes.node = window.ZcUpdateNotes.build(h, view, openHelp);
+    if (old && old.parentNode) old.parentNode.replaceChild(notes.node, old);
+  }
+  async function loadNotes(force) {
+    if (page !== 'update' || !state.status) return;
+    // 舊版 0c-update 沒有這個命令（回復到舊版之後也是）：不呼叫，只留官網連結。
+    if (!window.ZcUpdateNotes.enabled(state.status)) { notes.key = null; showNotes(null); return; }
+    const key = window.ZcUpdateNotes.key(state.status, expectedVersion());
+    if (!force && key === notes.key) return;
+    if (notes.busy) { notes.again = true; return; }
+    notes.busy = true;
+    notes.key = key;
+    let view = null;
+    try { view = window.ZcUpdateNotes.model(await invoke('update_notes')); } catch (_) { /* 取不到就不顯示，不報錯 */ }
+    notes.busy = false;
+    showNotes(view);
+    if (notes.again) { notes.again = false; loadNotes(true); }
+  }
+
   let pollingStatus = false;
   async function pollUpdate() {
     if (document.hidden || pollingStatus || (page !== 'update' && !state.updating)) return;
@@ -322,6 +358,7 @@
     try {
       state.status = await invoke('get_status');
       render();
+      loadNotes(false);
     } catch (_) { /* refresh reports persistent read failures; retain the last known progress */ }
     finally { pollingStatus = false; }
   }
@@ -663,15 +700,21 @@
     }
   }
 
-  function update(root) {
+  // 這一頁由 render 交給它整個區段、自己清（同「我的詞彙」）：「新版內容」那一塊（#410）是固定的節點，每秒重畫時
+  // 留在原位不拿下來，其他部分照舊重建，分成它前面（head）與後面（tail）兩段。
+  function update(section) {
+    const head = document.createDocumentFragment();
+    const tail = document.createDocumentFragment();
+    let root = head;
     root.append(h('h1', {}, '更新'));
-    if (problem(root)) return;
+    if (problem(root)) { clear(section).append(head); return; }
     const status = state.status;
     if (packageManaged()) {
       root.append(h('p', { class: 'lead' }, '目前版本 ' + (status.installed || '未知'), pageHelpLink('update', '更新')),
         h('div', { class: 'notice info' },
           h('p', {}, PACKAGE_MANAGED + '。'),
           h('p', {}, '這份靈犀注音是用系統的套件管理員（例如 apt）安裝的，更新與移除也請用套件管理員；這裡不會檢查、下載或安裝更新。')));
+      clear(section).append(head);
       return;
     }
     const view = status.update || {};
@@ -719,6 +762,8 @@
           onblur: () => { if (renderLater) setTimeout(render); },
         }, ...options))));
     }
+    // 「新版內容」排在按鈕與更新方式之後：內容晚一步才讀到，出現時不會把正要按的按鈕和選單往下推。
+    root = tail;
     const facts = [
       ['上次檢查', fmtTime(view.last_check)],
       ['上次成功', fmtTime(view.last_success)],
@@ -734,6 +779,11 @@
     if (!selectable && mode.note) root.append(h('p', { class: 'muted', id: 'update-mode-note' }, mode.label + '：' + mode.note));
     // 按鈕的名稱就說明了用途，底下只留 Windows 安裝前要知道的事（#362）；完整說明在設定說明頁的「更新」。
     if (isWindows()) root.append(h('p', { class: 'muted' }, '安裝時可能要求系統管理員確認；已經開著的應用程式要重新開啟才會換成新版。'));
+    const keep = notesNode();
+    for (const child of Array.from(section.childNodes)) if (child !== keep) section.removeChild(child);
+    if (keep.parentNode !== section) section.append(keep);
+    section.insertBefore(head, keep);
+    section.append(tail);
   }
 
   // 設定視窗不開外部網址（main.rs 的 local_origin），所以信箱只寫成文字，點一下整段選取方便複製（#152）。
@@ -824,7 +874,7 @@
     styles: { description: '選一種熟悉的操作習慣，看過差異再套用；想微調可以複製成自訂。', keywords: ['風格', '微軟注音', 'Apple'] },
     vocab: { description: '加進來的人名、術語打得出來，也看得到靈犀自己學到了什麼。', keywords: ['加詞', '詞庫', '片語', '學到的', '匯入匯出', '清除學習紀錄'] },
     models: { description: '神經選字與補標點使用的模型。', keywords: ['下載模型', '刪除模型', 'AI', 'Hugging Face'] },
-    update: { description: '檢查有沒有新版，下載並安裝。', keywords: ['版本', '自動更新', '升級'] },
+    update: { description: '檢查有沒有新版，下載並安裝。', keywords: ['版本', '自動更新', '升級', '更新紀錄', '新版內容'] },
     troubleshoot: { description: '匯出狀態摘要，寫信回報問題。', keywords: ['客服', '信箱', '故障', '命令列'] },
     about: { description: '設定程式與輸入法的版本、平台與設定檔的位置。', keywords: ['資訊', 'About'] },
   };
@@ -1237,7 +1287,7 @@
       const section = document.getElementById('page-' + name);
       section.hidden = !!found || name !== page;
       if (!found && name === page) {
-        RENDER[name](name === 'vocab' ? section : clear(section));
+        RENDER[name](name === 'vocab' || name === 'update' ? section : clear(section));
         // 從搜尋結果跳到一整頁時，焦點放在頁首標題上（go()）；背景重畫後還原焦點要找得到它。
         const heading = find.heading === name ? section.querySelector('h1') : null;
         if (heading) { heading.tabIndex = -1; heading.dataset.focus = 'heading'; }
@@ -1279,6 +1329,7 @@
     if (page === 'overview' && vocabEnabled()) vocab.refreshOverview().then(() => { if (page === 'overview') render(); });
     if (page === 'models') models.refresh().then(() => { if (page === 'models') render(); });
     render();
+    if (page === 'update') loadNotes(true); // 開更新頁：快取沒有要列的版本時 0c-update 取一次（#410）
   }
 
   async function init() {

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/0c-biggo/0c-ime/internal/neural/qsel"
 )
 
 // assertUsable：配對目錄與權重都是一般檔案（不是連結），內容與清單相符。
@@ -14,11 +16,20 @@ func assertUsable(t *testing.T, s Store, l Lock, dictionary string) {
 	for _, role := range Roles {
 		m := l.Models[role]
 		for _, n := range m.FileNames() {
-			if err := checkFile(filepath.Join(s.WeightsDir(role, m.Revision), n), m.Files[n]); err != nil {
+			actual, err := checkWeight(s.WeightsDir(role, m.Revision), n, m.Files[n])
+			if err != nil {
 				t.Fatalf("權重 %s/%s：%v", role, n, err)
 			}
+			if n == upstreamModel && actual != nativeModel {
+				t.Fatalf("權重 %s 沒有轉成 model.qsel", role)
+			}
+			n = actual
 			if p := filepath.Join(s.PairDir(dictionary), role, n); n != "manifest.json" && n != "vocab.json" {
-				if err := checkFile(p, m.Files[n]); err != nil {
+				if n == nativeModel {
+					if _, err := qsel.Check(p, -1, m.Files[upstreamModel].SHA256, true); err != nil {
+						t.Fatalf("配對的 %s/%s：%v", role, n, err)
+					}
+				} else if err := checkFile(p, m.Files[n]); err != nil {
 					t.Fatalf("配對的 %s/%s：%v", role, n, err)
 				}
 			}

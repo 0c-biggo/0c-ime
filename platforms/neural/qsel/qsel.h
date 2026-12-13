@@ -1,5 +1,8 @@
 /* qsel: the selection model (sequence-v2, q4 block 16) without onnxruntime.
  *
+ * 桌面另用它跑 fp32 的選字模型與補標點的雙向 encoder（qsel v2，見 README 的「桌面」）：
+ * 同一個 handle 只會是一種模型（qsel_kind），選字用 qsel_score，補標點用 qsel_punct。
+ *
  * The weights stay in a read-only file mapping: nothing is copied, unpacked or
  * repacked at load time, so they are clean file pages that the system may drop
  * and read back. Each call allocates its activations and frees them before it
@@ -31,6 +34,15 @@ enum {
     QSEL_ETHREAD = 5,
 };
 
+/* 模型種類（qsel_kind） */
+enum {
+    QSEL_SELECT = 0, /* 選字：sequence-v2 decoder，輸出候選的對數機率 */
+    QSEL_PUNCT = 1,  /* 補標點：雙向 encoder，輸出每個字之後各標點的機率 */
+};
+
+/* qsel_punct 一次最多幾個 token（含開頭的 BOS 與任務 token） */
+#define QSEL_PUNCT_MAX_L 1024
+
 typedef struct qsel_model qsel_model;
 
 typedef struct {
@@ -47,7 +59,8 @@ typedef struct {
 int qsel_open(const char *path, const char *data_path, int threads, qsel_model **out);
 void qsel_close(qsel_model *m);
 
-/* Writes R scores. Returns QSEL_OK or an error; scores are untouched on error. */
+/* Writes R scores. Returns QSEL_OK or an error; scores are untouched on error.
+ * 只收選字模型（補標點的 handle 回 QSEL_EINPUT）。 */
 int qsel_score(qsel_model *m, const qsel_inputs *in, float *scores);
 
 /* The same inputs as the APP core packs them for the host (mobile/neural Pack, all
@@ -55,6 +68,15 @@ int qsel_score(qsel_model *m, const qsel_inputs *in, float *scores);
  * int64 proj_pos [P], target_node [R*N], target_ids [R*N]; byte mask [L*L].
  * Writes R scores (at most cap); *n gets R. The buffer may have any alignment. */
 int qsel_score_packed(qsel_model *m, const void *buf, size_t len, float *scores, size_t cap, size_t *n);
+
+/* 補標點：ids [L] → probs [L][qsel_classes]（每一列 softmax 過的機率）。模型不是補標點時回 QSEL_EINPUT。 */
+int qsel_punct(qsel_model *m, const int64_t *ids, int64_t L, float *probs);
+
+/* QSEL_SELECT 或 QSEL_PUNCT */
+int qsel_kind(const qsel_model *m);
+
+/* 補標點的類別數（選字模型回 0） */
+int qsel_classes(const qsel_model *m);
 
 /* Bytes one qsel_score call allocates for these shapes. */
 size_t qsel_workspace_bytes(const qsel_model *m, int64_t L, int64_t P, int64_t R, int64_t N);
@@ -81,6 +103,9 @@ int qsel_set_prefix_cache(qsel_model *m, int max_rows);
 void qsel_prefix_info(qsel_model *m, int *reused, int *kept, size_t *bytes);
 
 const char *qsel_strerror(int code);
+
+/* 只有 x86 的分派建置（qsel_dispatch.c）有：這個行程用的是不是 AVX2 版（1）或一般 C 版（0）。 */
+int qsel_uses_avx2(void);
 
 #ifdef __cplusplus
 }

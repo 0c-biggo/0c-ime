@@ -148,6 +148,8 @@ func (s Store) EngineState(dictionary string) string {
 		dir := s.PairDir(dictionary)
 		for _, role := range Roles {
 			fmt.Fprintf(h, "pair %s %t\n", role, regular(filepath.Join(dir, role, "manifest.json")))
+			// 0.2.19 起引擎要 model.qsel：舊版配的目錄狀態就不同，引擎會叫 0c-update 在本機重新配對（轉檔）一次
+			fmt.Fprintf(h, "native %s %t\n", role, regular(filepath.Join(dir, role, nativeModel)))
 		}
 		record, _ := os.ReadFile(filepath.Join(dir, pairedRecord))
 		fmt.Fprintf(h, "paired %x\n", sha256.Sum256(record))

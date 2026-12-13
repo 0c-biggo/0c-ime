@@ -54,6 +54,10 @@ func (p *system) Running(context.Context) (string, bool, error) {
 }
 func (p *system) Fetch(ctx context.Context, lastSerial uint64) (*update.SignedFeed, error) {
 	f, _, err := update.ReadSignedFeed(ctx, update.Client(), p.feed, update.TrustedKeys(), time.Now(), lastSerial)
+	if err == nil {
+		// 索引上的版本還沒有更新內容的快取時順便取一次（#410）；取不到不影響這次查詢。
+		refreshNotes(p.base, p.feed, f.Version, notesBackgroundRetry)
+	}
 	return f, err
 }
 func (p *system) Download(ctx context.Context, t autoupdate.Target, dir string) (string, error) {

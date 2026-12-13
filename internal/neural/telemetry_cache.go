@@ -8,7 +8,8 @@ import (
 	"runtime"
 )
 
-// TelemetryQueueDir 是 onnxruntime 1.30.0 在 Linux／macOS 寫遙測資料的目錄（NoTelemetryEnv 的說明）；Windows 改寫 ETW，沒有這個目錄。
+// TelemetryQueueDir 是 onnxruntime 1.30.0 在 Linux／macOS 寫遙測資料的目錄（0.2.18 以前的 Python worker 用 onnxruntime）；
+// Windows 改寫 ETW，沒有這個目錄。
 func TelemetryQueueDir(home, goos string) string {
 	switch goos {
 	case "linux":

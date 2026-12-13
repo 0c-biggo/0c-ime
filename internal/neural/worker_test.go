@@ -1,10 +1,8 @@
 package neural
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -18,111 +16,24 @@ import (
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
-func TestWorkerProcess(t *testing.T) {
-	mode := os.Getenv("ZUIN_TEST_NEURAL_CHILD")
-	if mode == "" {
-		return
-	}
-	if mode == "dll_missing" { // 模擬 Windows 缺 MSVCP140.dll：import 時失敗，沒有 ready 握手（#80）
-		fmt.Fprintln(os.Stderr, "ImportError: DLL load failed while importing onnxruntime_pybind11_state: The specified module could not be found.")
-		os.Exit(1)
-	}
-	if mode == "silent_exit" {
-		os.Exit(1)
-	}
-	if mode == "module_missing" { // 模擬系統 Python 沒裝 python3-onnxruntime（#181）
-		fmt.Fprintln(os.Stderr, "Traceback (most recent call last):\nModuleNotFoundError: No module named 'onnxruntime'")
-		os.Exit(1)
-	}
-	schema := os.Getenv("ZUIN_TEST_NEURAL_SCHEMA")
-	if schema == "" {
-		schema = "zuin-encoder-runtime-v1"
-	}
-	fmt.Printf(`{"ready":true,"schema":%q,"model_sha256":"model","dictionary_sha256":"dictionary"}`+"\n", schema)
-	scanner := bufio.NewScanner(os.Stdin)
-	for scanner.Scan() {
-		var r map[string]any
-		_ = json.Unmarshal(scanner.Bytes(), &r)
-		switch mode {
-		case "timeout":
-			time.Sleep(time.Second)
-		case "crash":
-			os.Exit(3)
-		case "oversize":
-			fmt.Println(strings.Repeat("x", frameLimit+1))
-			continue
-		}
-		if mode == "stale" {
-			r["revision"] = 0
-		}
-		if mode == "wrong_model" {
-			r["model_sha256"] = "other"
-		}
-		if mode == "wrong_id" {
-			r["id"] = 0
-		}
-		r["scores"] = []float64{0, 20}
-		if mode == "context" { // 回報收到的前文字數，驗證宿主是否依契約送出
-			context, _ := r["context"].(string)
-			r["scores"] = []float64{float64(len([]rune(context))), 0}
-			if _, ok := r["digit_before"]; ok { // 模型的協定沒有這個欄位（#337）
-				r["scores"] = []float64{-1, -1}
-			} else if context == DigitContext {
-				r["scores"] = []float64{float64(len([]rune(context))), 1}
-			}
-		}
-		b, _ := json.Marshal(r)
-		fmt.Println(string(b))
-	}
-	os.Exit(0)
-}
-func child(t *testing.T, mode string) *Worker {
-	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestWorkerProcess$")
-	cmd.Env = append(os.Environ(), "ZUIN_TEST_NEURAL_CHILD="+mode)
-	w, err := start(cmd, Manifest{Schema: "zuin-encoder-runtime-v1", DictionarySHA256: "dictionary", Files: map[string]string{"model.onnx": "model"}, Weight: .1}, 20*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(w.Close)
-	return w
-}
-func contextChild(t *testing.T, schema, policy string) *Worker {
-	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestWorkerProcess$")
-	cmd.Env = append(os.Environ(), "ZUIN_TEST_NEURAL_CHILD=context", "ZUIN_TEST_NEURAL_SCHEMA="+schema)
-	w, err := start(cmd, Manifest{Schema: schema, ContextPolicy: policy, DictionarySHA256: "dictionary", Files: map[string]string{"model.onnx": "model"}, Weight: 1, Margin: 2, HintGap: 1.5}, 20*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(w.Close)
-	return w
-}
-
 func TestContractsAndContextPolicy(t *testing.T) {
 	for _, c := range []struct {
 		schema, policy string
 		ok             bool
-		runes          int
 	}{
-		{"zuin-encoder-runtime-v1", "empty", true, 0},
-		{"zuin-sequence-runtime-v1", "confirmed_left_64", true, rerank.MaxContextRunes},
-		{"zuin-encoder-runtime-v1", "confirmed_left_64", false, 0},
-		{"zuin-sequence-runtime-v1", "empty", false, 0},
-		{"other", "empty", false, 0},
+		{"zuin-sequence-runtime-v1", "confirmed_left_64", true},
+		{"zuin-encoder-runtime-v1", "empty", false}, // 以前的 encoder worker，原生推論不跑
+		{"zuin-sequence-runtime-v1", "empty", false},
+		{"other", "empty", false},
 	} {
 		m := Manifest{Schema: c.schema, ContextPolicy: c.policy}
-		if validContract(m) != c.ok || (c.ok && contextRunes(m) != c.runes) {
+		if validContract(m) != c.ok || (c.ok && contextRunes(m) != rerank.MaxContextRunes) {
 			t.Fatalf("%+v", c)
 		}
 	}
 	r := request()
 	r.Context = "今天天氣很好"
-	encoder := contextChild(t, "zuin-encoder-runtime-v1", "empty")
-	if scores, err := encoder.Score(r); err != nil || scores[0] != 0 || encoder.Options().ContextRunes != 0 {
-		t.Fatalf("encoder received context: %v %v", scores, err)
-	}
-	sequence := contextChild(t, "zuin-sequence-runtime-v1", "confirmed_left_64")
+	sequence := childWorker(t, "context", testManifest(t, nil))
 	opt := sequence.Options()
 	if scores, err := sequence.Score(r); err != nil || scores[0] != 6 || opt.ContextRunes != rerank.MaxContextRunes || opt.Weight != 1 || opt.Margin != 2 || opt.HintGap != 1.5 {
 		t.Fatalf("sequence context: %v %v %+v", scores, err, opt)
@@ -134,19 +45,12 @@ func TestContractsAndContextPolicy(t *testing.T) {
 func TestDigitBeforeBecomesFixedContext(t *testing.T) {
 	r := request()
 	r.DigitBefore = true
-	sequence := contextChild(t, "zuin-sequence-runtime-v1", "confirmed_left_64")
+	sequence := childWorker(t, "context", testManifest(t, nil))
 	if !sequence.Options().DigitContext {
 		t.Fatal("序列模型應宣告 DigitContext")
 	}
 	if scores, err := sequence.Score(r); err != nil || scores[0] != 1 || scores[1] != 1 {
 		t.Fatalf("sequence: %v %v", scores, err)
-	}
-	encoder := contextChild(t, "zuin-encoder-runtime-v1", "empty")
-	if encoder.Options().DigitContext {
-		t.Fatal("不收前文的套件不應宣告 DigitContext")
-	}
-	if scores, err := encoder.Score(r); err != nil || scores[0] != 0 || scores[1] != 0 {
-		t.Fatalf("encoder: %v %v", scores, err)
 	}
 	r.Context = "有前文"
 	if _, err := sequence.Score(r); err == nil {
@@ -157,7 +61,9 @@ func TestDigitBeforeBecomesFixedContext(t *testing.T) {
 // v2 套件（#281）要帶合法的 tone_policy 才載入；v1 不能帶。桌面的請求沒有 tone_known，打了聲調的段落照常評分。
 func TestSequenceV2TonePolicy(t *testing.T) {
 	zero, one := 0, 1
-	mask := func(id *int) *rerank.TonePolicy { return &rerank.TonePolicy{Schema: rerank.ToneMaskSchema, UnknownToneID: id} }
+	mask := func(id *int) *rerank.TonePolicy {
+		return &rerank.TonePolicy{Schema: rerank.ToneMaskSchema, UnknownToneID: id}
+	}
 	for _, c := range []struct {
 		name   string
 		schema string
@@ -171,13 +77,8 @@ func TestSequenceV2TonePolicy(t *testing.T) {
 		{"v2 policy without id", rerank.SequenceSchemaV2, mask(nil), false},
 		{"v2 policy id 1", rerank.SequenceSchemaV2, mask(&one), false},
 		{"v2 other policy", rerank.SequenceSchemaV2, &rerank.TonePolicy{Schema: "other", UnknownToneID: &zero}, false},
-		{"encoder with policy", "zuin-encoder-runtime-v1", mask(&zero), false},
 	} {
-		policy := "empty"
-		if strings.HasPrefix(c.schema, "zuin-sequence-") {
-			policy = "confirmed_left_64"
-		}
-		m := Manifest{Schema: c.schema, ContextPolicy: policy, TonePolicy: c.policy}
+		m := Manifest{Schema: c.schema, ContextPolicy: "confirmed_left_64", TonePolicy: c.policy}
 		if validContract(m) != c.ok {
 			t.Errorf("%s: validContract = %v", c.name, !c.ok)
 		}
@@ -196,13 +97,14 @@ func request() rerank.Request {
 	}}
 }
 func TestWorkerDeadlineIdentityAndCrash(t *testing.T) {
-	for _, mode := range []string{"success", "timeout", "stale", "wrong_model", "wrong_id", "crash", "oversize"} {
+	m := testManifest(t, nil)
+	for _, mode := range []string{"success", "timeout", "wrong_id", "crash", "oversize", "wrong_count", "nan"} {
 		t.Run(mode, func(t *testing.T) {
-			w := child(t, mode)
+			w := childWorker(t, mode, m)
 			start := time.Now()
 			scores, err := w.Score(request())
 			if mode == "success" {
-				if err != nil || len(scores) != 2 {
+				if err != nil || len(scores) != 2 || scores[1] != 20 {
 					t.Fatalf("%v %v", scores, err)
 				}
 				return
@@ -216,6 +118,12 @@ func TestWorkerDeadlineIdentityAndCrash(t *testing.T) {
 			if time.Since(start) > 500*time.Millisecond {
 				t.Fatal("unbounded worker wait")
 			}
+			if mode == "timeout" {
+				if w.Dead() {
+					t.Fatal("a timeout must not kill the worker")
+				}
+				return // 見 TestLateReplies
+			}
 			if _, err = w.Score(request()); !errors.Is(err, ErrUnavailable) {
 				t.Fatalf("late worker reused: %v", err)
 			}
@@ -223,10 +131,123 @@ func TestWorkerDeadlineIdentityAndCrash(t *testing.T) {
 	}
 }
 
-func TestONNXPackageIntegration(t *testing.T) {
-	packagePath := os.Getenv("ZUIN_TEST_NEURAL_PACKAGE")
-	if packagePath == "" {
-		t.Skip("requires isolated ONNX package and runtime")
+// 逾時只放棄那一次：晚到的回覆照序號丟掉，worker 繼續服務；放棄的請求太久沒回才殺掉。
+func TestLateReplies(t *testing.T) {
+	m := testManifest(t, nil)
+	score := func(w *Worker) error {
+		scores, err := w.Score(request())
+		if err == nil && (len(scores) != 2 || scores[1] != 20) {
+			t.Fatalf("scores %v", scores)
+		}
+		return err
+	}
+
+	// 晚到的回覆在下一次呼叫前就到了
+	w := childWorker(t, "slow_first", m)
+	if err := score(w); !errors.Is(err, ErrTimeout) || w.Dead() {
+		t.Fatalf("first: %v dead=%v", err, w.Dead())
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := score(w); err != nil {
+		t.Fatalf("after the late reply: %v", err)
+	}
+	if s := w.Stats(); s.Timeouts != 1 || s.Scored != 1 || s.Errors != 0 {
+		t.Fatalf("stats %+v", s)
+	}
+
+	// 下一次呼叫等回覆時，先收到前一個放棄的請求的回覆
+	w, err := start(nativeChild("slow_first", m.header, 0), m, 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if err = score(w); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("first: %v", err)
+	}
+	if err = score(w); err != nil {
+		t.Fatalf("queued behind the late request: %v", err)
+	}
+
+	// 卡住的 worker：最多兩個放棄的請求，之後不送；超過 hungAfter 殺掉
+	defer func(d time.Duration) { hungAfter = d }(hungAfter)
+	hungAfter = 300 * time.Millisecond
+	w = childWorker(t, "timeout", m)
+	for i := range 3 {
+		started := time.Now()
+		if err := score(w); !errors.Is(err, ErrTimeout) || w.Dead() {
+			t.Fatalf("call %d: %v dead=%v", i, err, w.Dead())
+		}
+		if i == 2 && time.Since(started) > 20*time.Millisecond {
+			t.Fatal("a third request was queued behind two abandoned ones")
+		}
+	}
+	time.Sleep(350 * time.Millisecond)
+	if err := score(w); !errors.Is(err, ErrTimeout) || !w.Dead() {
+		t.Fatalf("hung worker: %v dead=%v", err, w.Dead())
+	}
+	if err := score(w); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("after kill: %v", err)
+	}
+
+	// 只是慢、沒有卡住：第一個放棄的請求回來之後，卡住與否改看第二個放棄的請求送出多久，不沿用第一個的時間。
+	// 時間軸（ms）：A 送出 0、逾時 200；B 送出 200、逾時 400；A 算完 500、B 算完 1000。900 時 A 已回、B 才等 700。
+	hungAfter = 800 * time.Millisecond
+	w, err = start(nativeChild("slow_all", m.header, 0), m, 200*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	t0 := time.Now()
+	for i := range 2 {
+		if err := score(w); !errors.Is(err, ErrTimeout) || w.Dead() {
+			t.Fatalf("slow call %d: %v dead=%v", i, err, w.Dead())
+		}
+	}
+	time.Sleep(900*time.Millisecond - time.Since(t0))
+	if err := score(w); !errors.Is(err, ErrTimeout) || w.Dead() {
+		t.Fatalf("a slow worker was taken for hung: %v dead=%v", err, w.Dead())
+	}
+
+	// 每次都來不及（跑不動的電腦）：連續 slowAfter 次逾時就停掉；中間有一次來得及就重新計算
+	hungAfter = time.Hour
+	w = childWorker(t, "slow_first", m)
+	if err := score(w); !errors.Is(err, ErrTimeout) {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := score(w); err != nil || w.proc.missed != 0 {
+		t.Fatalf("a reply in time resets the count: %v missed=%d", err, w.proc.missed)
+	}
+	w = childWorker(t, "timeout", m)
+	for i := range slowAfter {
+		if err := score(w); !errors.Is(err, ErrTimeout) || w.Dead() != (i == slowAfter-1) {
+			t.Fatalf("call %d: %v dead=%v", i, err, w.Dead())
+		}
+	}
+}
+
+// worker 判定輸入不合法（QSEL_EINPUT）或本機 prepare 不收的請求照統計引擎，worker 照常服務。
+func TestUnsupportedInputKeepsWorker(t *testing.T) {
+	w := childWorker(t, "einput", testManifest(t, nil))
+	if _, err := w.Score(request()); !errors.Is(err, errNativeInput) || w.Dead() {
+		t.Fatalf("einput: %v dead=%v", err, w.Dead())
+	}
+	ok := childWorker(t, "success", testManifest(t, nil))
+	r := request()
+	r.Candidates[1].Segments[0].Word = "甲甲" // 分段與候選的字對不上：prepare 不收
+	if _, err := ok.Score(r); err == nil || ok.Dead() || ok.Stats().Errors != 0 {
+		t.Fatalf("misaligned segment: %v dead=%v %+v", err, ok.Dead(), ok.Stats())
+	}
+	if scores, err := ok.Score(request()); err != nil || len(scores) != 2 {
+		t.Fatalf("worker unusable after a rejected request: %v %v", scores, err)
+	}
+}
+
+// 真的 worker 與模型：ZUIN_TEST_NEURAL_WORKER（建好的 0c-neural）與 ZUIN_TEST_NEURAL_PACKAGE（有 model.qsel 的選字套件）。
+func TestNativePackageIntegration(t *testing.T) {
+	worker, packagePath := os.Getenv("ZUIN_TEST_NEURAL_WORKER"), os.Getenv("ZUIN_TEST_NEURAL_PACKAGE")
+	if worker == "" || packagePath == "" {
+		t.Skip("requires ZUIN_TEST_NEURAL_WORKER and ZUIN_TEST_NEURAL_PACKAGE")
 	}
 	b, err := os.ReadFile(packagePath + "/manifest.json")
 	if err != nil {
@@ -236,7 +257,7 @@ func TestONNXPackageIntegration(t *testing.T) {
 	if err = json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Python: os.Getenv("ZUIN_TEST_NEURAL_PYTHON"), Script: os.Getenv("ZUIN_TEST_NEURAL_SCRIPT"), Package: packagePath, DictionarySHA256: m.DictionarySHA256, Threads: 2, Timeout: 20 * time.Millisecond}
+	cfg := Config{Worker: worker, Package: packagePath, DictionarySHA256: m.DictionarySHA256, Threads: 2, Timeout: 100 * time.Millisecond}
 	w, err := Open(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -244,13 +265,11 @@ func TestONNXPackageIntegration(t *testing.T) {
 	defer w.Close()
 	r := request()
 	r.AllowPartial = m.AllowPartial
-	if r.AllowPartial {
-		r.Candidates[1].Segments[0].Partial = true
-	}
 	scores, err := w.Score(r)
 	if err != nil || len(scores) != 2 {
-		t.Fatalf("actual ONNX: %v %v", scores, err)
+		t.Fatalf("native worker: %v %v", scores, err)
 	}
+	t.Logf("scores %v", scores)
 	wrong := cfg
 	wrong.DictionarySHA256 = strings.Repeat("0", 64)
 	if other, err := Open(wrong); err == nil {
@@ -260,7 +279,7 @@ func TestONNXPackageIntegration(t *testing.T) {
 }
 
 func TestTextModeNeedsDeclaredWeight(t *testing.T) {
-	w := contextChild(t, "zuin-sequence-runtime-v1", "confirmed_left_64")
+	w := childWorker(t, "success", testManifest(t, nil))
 	r := rerank.Request{Revision: 1, Mode: rerank.ModeText, Context: "前文", Reading: zhuyin.ParseReading("ㄐㄧㄚˇ"), Candidates: []decode.Hypothesis{
 		{Text: "甲", LogScore: -2, Segments: []decode.Seg{{Word: "甲", Start: 0, End: 1}}},
 		{Text: "假", LogScore: -3, Segments: []decode.Seg{{Word: "假", Start: 0, End: 1}}},
@@ -271,85 +290,68 @@ func TestTextModeNeedsDeclaredWeight(t *testing.T) {
 	if o := w.Options(); o.TextWeight != 0 {
 		t.Fatalf("text weight leaked into options: %+v", o)
 	}
-}
-
-// 內附 Python 必須隔離、不寫 bytecode（安裝後檔案要與收據一致）、stdio 用 UTF-8。
-func TestPythonCommandIsIsolatedAndReadOnly(t *testing.T) {
-	cmd := pythonCommand("python", "worker.py", "--package", "p")
-	want := []string{"python", "-I", "-B", "-X", "utf8", "worker.py", "--package", "p"}
-	if strings.Join(cmd.Args, " ") != strings.Join(want, " ") {
-		t.Fatalf("args = %v", cmd.Args)
+	declared := childWorker(t, "success", testManifest(t, map[string]any{"text_weight": 2.0}))
+	if scores, err := declared.Score(r); err != nil || len(scores) != 2 {
+		t.Fatalf("declared text mode: %v %v", scores, err)
 	}
 }
 
-// onnxruntime 的遙測在 import 時就啟動，worker 的環境一定要帶 ORT_DISABLE_TELEMETRY=1；
-// 使用者環境裡設成別的值也要被蓋掉（exec 對重複的鍵取最後一個），其他變數照常傳下去。
-func TestPythonCommandDisablesOnnxruntimeTelemetry(t *testing.T) {
-	t.Setenv("ORT_DISABLE_TELEMETRY", "0")
-	t.Setenv("ORT_RUNNING_UNIT_TESTS", "")
-	t.Setenv("ZC_TEST_KEEP", "1")
-	got := map[string]string{}
-	for _, kv := range pythonCommand("python", "punct_runtime.py", "--package", "p").Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			got[k] = v
-		}
-	}
-	for k, want := range map[string]string{"ORT_DISABLE_TELEMETRY": "1", "ORT_RUNNING_UNIT_TESTS": "1", "ZC_TEST_KEEP": "1"} {
-		if got[k] != want {
-			t.Errorf("env %s=%q, want %q", k, got[k], want)
-		}
-	}
-}
-
-// select、punct 與評測工具都經 Open／OpenPunct 啟動 worker；本套件不得在 pythonCommand 以外另開子行程，
-// 否則新的啟動點會漏掉 NoTelemetryEnv。
-func TestWorkersOnlyStartThroughPythonCommand(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	if err != nil {
+// model.qsel 要是從 manifest 記的 model.onnx 轉出、資料段完整、種類相符；否則不啟動 worker。
+func TestLoadManifestChecksModel(t *testing.T) {
+	cfg := selectConfig(t, nil)
+	if _, err := loadManifest(cfg); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
+	path := filepath.Join(cfg.Package, ModelFile)
+	good, _ := os.ReadFile(path)
+	for name, edit := range map[string]func([]byte) []byte{
+		"damaged":   func(b []byte) []byte { b[len(b)-1] ^= 1; return b },
+		"source":    func(b []byte) []byte { b[80] ^= 1; return b },
+		"kind":      func(b []byte) []byte { b[20] = kindPunct; return b },
+		"truncated": func(b []byte) []byte { return b[:len(b)-1] },
+		"magic":     func(b []byte) []byte { b[0] = 'X'; return b },
+	} {
+		write(t, path, edit(append([]byte(nil), good...)))
+		if _, err := loadManifest(cfg); err == nil {
+			t.Errorf("%s model.qsel accepted", name)
 		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n := strings.Count(string(b), "exec.Command"); n > 0 && !(f == "worker.go" && n == 1) {
-			t.Errorf("%s 有 %d 處 exec.Command；worker 一律經 pythonCommand 啟動", f, n)
-		}
+	}
+	os.Remove(path)
+	if _, err := loadManifest(cfg); !errors.Is(err, fs.ErrNotExist) || startupReason(err) != ReasonFailed {
+		t.Fatalf("missing model.qsel: %v", err)
+	}
+	write(t, path, good)
+	other := selectConfig(t, nil)
+	other.Package = cfg.Package
+	other.DictionarySHA256 = strings.Repeat("0", 64)
+	if _, err := loadManifest(other); err == nil {
+		t.Fatal("mismatched dictionary accepted")
 	}
 }
 
 func TestStartupFailureReason(t *testing.T) {
-	m := Manifest{Schema: "zuin-encoder-runtime-v1", DictionarySHA256: "dictionary", Files: map[string]string{"model.onnx": "model"}}
-	for mode, want := range map[string]string{"dll_missing": ReasonMissingRuntime, "silent_exit": ReasonFailed, "module_missing": ReasonRuntimeMissing} {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestWorkerProcess$")
-		cmd.Env = append(os.Environ(), "ZUIN_TEST_NEURAL_CHILD="+mode)
-		_, err := start(cmd, m, 20*time.Millisecond)
+	m := testManifest(t, nil)
+	for mode, want := range map[string]string{"silent_exit": ReasonFailed, "failed_open": ReasonFailed, "bad_ready": ReasonFailed} {
+		_, err := start(nativeChild(mode, m.header, 0), m, 20*time.Millisecond)
 		if got := startupReason(err); got != want {
 			t.Fatalf("%s: reason %q (%v), want %q", mode, got, err, want)
 		}
+		if mode == "failed_open" && !strings.Contains(err.Error(), "not a qsel model") {
+			t.Fatalf("worker's reason not kept: %v", err)
+		}
 	}
-	if got := startupReason(errors.New("exec: python.exe not found")); got != ReasonFailed {
+	if got := startupReason(errors.New("exec: 0c-neural.exe not found")); got != ReasonFailed {
 		t.Fatalf("plain error reason %q", got)
 	}
-	// 找不到 Python 執行檔（系統沒有 python3）也是缺少推論環境。
-	_, err := start(exec.Command(filepath.Join(t.TempDir(), "python3")), m, 20*time.Millisecond)
+	// 找不到 worker 執行檔（安裝不完整）是缺少推論環境。
+	_, err := start(exec.Command(filepath.Join(t.TempDir(), WorkerName())), m, 20*time.Millisecond)
 	if got := startupReason(err); got != ReasonRuntimeMissing {
-		t.Fatalf("missing python: reason %q (%v)", got, err)
+		t.Fatalf("missing worker: reason %q (%v)", got, err)
 	}
-	// 模型檔（manifest、model.onnx、vocab.json）讀不到也是 fs.ErrNotExist，但那是模型的問題：照舊 failed，
+	// 模型檔（manifest、model.qsel、vocab.json）讀不到也是 fs.ErrNotExist，但那是模型的問題：照舊 failed，
 	// 3 秒冷卻重試，不報成缺推論環境（#181）。
-	if _, err := Open(Config{Python: "python3", Package: t.TempDir(), Threads: 1, Timeout: 50 * time.Millisecond}); !errors.Is(err, fs.ErrNotExist) || startupReason(err) != ReasonFailed {
+	if _, err := Open(Config{Worker: "0c-neural", Package: t.TempDir(), Threads: 1, Timeout: 50 * time.Millisecond}); !errors.Is(err, fs.ErrNotExist) || startupReason(err) != ReasonFailed {
 		t.Fatalf("missing manifest: reason %q (%v)", startupReason(err), err)
-	}
-	pkg := t.TempDir()
-	manifest := `{"schema":"zuin-encoder-runtime-v1","context_policy":"empty","dictionary_sha256":"` + strings.Repeat("a", 64) + `","weight":1}`
-	os.WriteFile(filepath.Join(pkg, "manifest.json"), []byte(manifest), 0o644)
-	if _, err := Open(Config{Python: "python3", Package: pkg, DictionarySHA256: strings.Repeat("a", 64), Threads: 1, Timeout: 50 * time.Millisecond}); !errors.Is(err, fs.ErrNotExist) || startupReason(err) != ReasonFailed {
-		t.Fatalf("missing model.onnx: reason %q (%v)", startupReason(err), err)
 	}
 	if got := startupReason(&fs.PathError{Op: "open", Path: "vocab.json", Err: fs.ErrNotExist}); got != ReasonFailed {
 		t.Fatalf("missing vocab.json: reason %q", got)
@@ -362,7 +364,7 @@ func TestStartupStderrStopsAfterReady(t *testing.T) {
 	if text := s.finish(); len(text) != 8192 {
 		t.Fatalf("startup stderr not capped: %d", len(text))
 	}
-	// 就緒後的 traceback 可能含使用者文字，不能留下。
+	// 就緒後的輸出可能含使用者文字，不能留下。
 	if n, err := s.Write([]byte("使用者文字")); err != nil || n != len("使用者文字") || len(s.buf) != 0 {
 		t.Fatalf("stderr kept after ready: %d %v %q", n, err, s.buf)
 	}

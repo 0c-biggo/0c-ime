@@ -16,11 +16,11 @@ import sys
 import tempfile
 import time
 
-from install_package import (STATUS_ICONS, LEGACY_STATUS_ICONS, status_icon_config_changes,
-                             kimpanel_spacing_changes, kimpanel_block, kimpanel_record,
-                             KIMPANEL_SPACING, KIMPANEL_INDICATOR, KIMPANEL_RECORD, OPTIONAL, destination,
-                             KIMPANEL_START, KIMPANEL_END, icon_files, refresh_icon_theme,
-                             addon_conf, addon_env_change, addon_env_cleanup, obsolete_addon_dirs, clear_session_addon_dirs)
+from linux_install_helpers import (STATUS_ICONS, LEGACY_STATUS_ICONS, status_icon_config_changes,
+                                   kimpanel_spacing_changes, kimpanel_block, kimpanel_record,
+                                   KIMPANEL_SPACING, KIMPANEL_INDICATOR, KIMPANEL_RECORD, OPTIONAL, destination,
+                                   KIMPANEL_START, KIMPANEL_END, icon_files, refresh_icon_theme,
+                                   addon_conf, addon_env_change, addon_env_cleanup, obsolete_addon_dirs, clear_session_addon_dirs)
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / "platforms/linux-fcitx5"

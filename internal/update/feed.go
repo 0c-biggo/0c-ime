@@ -86,6 +86,16 @@ func get(ctx context.Context, client *http.Client, address string) (*http.Respon
 	}
 	return response, nil
 }
+
+// Open 以查詢索引的同一套規則開啟網址（只走 HTTPS、同一個 User-Agent、不是 200 就算失敗），回傳回應內容。
+// 呼叫端負責關閉，並自己限制讀取量。給跟索引放在一起、但不必簽章的附帶內容用（官網清單的更新說明，#410）。
+func Open(ctx context.Context, client *http.Client, address string) (io.ReadCloser, error) {
+	response, err := get(ctx, client, address)
+	if err != nil {
+		return nil, err
+	}
+	return response.Body, nil
+}
 func ReadFeed(ctx context.Context, client *http.Client, address, channel string) (*Feed, error) {
 	response, err := get(ctx, client, address)
 	if err != nil {

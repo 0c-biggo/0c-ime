@@ -8,7 +8,7 @@ import tarfile
 from urllib.parse import urlsplit
 import zipfile
 
-from install_package import digest
+from linux_install_helpers import digest
 from package_release import valid_version
 
 

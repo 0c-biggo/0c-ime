@@ -38,6 +38,7 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 | Go 程式（引擎、更新工具、IBus 外殼、0c-mcp） | `golang-go`（Go 1.26 以上，見 `go.mod`）與 `go.sum` 列的模組 |
 | Fcitx5 外殼 | `g++`（C++20）、`pkg-config`、`libfcitx5core-dev`、`libfcitx5utils-dev`、`libfcitx5config-dev`；內附的 `nlohmann/json.hpp` 可換成 `nlohmann-json3-dev` |
 | 設定程式（Tauri 2） | `cargo`／`rustc` 1.90 以上、`libwebkit2gtk-4.1-dev`、`libgtk-3-dev`，以及 `Cargo.lock` 列的 crate |
+| 神經推論 worker（`0c-neural`） | C11 編譯器（`gcc` 或 `clang`）與 `make`；x86-64 另編一份 AVX2＋FMA，執行時依 CPU 選用 |
 
 ### 執行相依
 
@@ -45,7 +46,7 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 |---|---|
 | 輸入法框架（擇一或兩者） | `fcitx5`，或 `ibus` |
 | 設定程式 | `libwebkit2gtk-4.1-0` |
-| 神經選字、補標點（選用，見[神經模型](#神經模型180)） | `python3`、`python3-numpy`、`python3-onnxruntime`；模型由使用者在設定程式下載。沒有模型或缺少時自動退回統計選字 |
+| 神經選字、補標點（選用，見[神經模型](#神經模型180)） | 不需要額外套件（推論程式 `0c-neural` 隨套件安裝）；模型由使用者在設定程式下載。沒有模型時自動退回統計選字 |
 
 ## 放到哪裡
 
@@ -60,11 +61,11 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 | `/usr/bin/0c-update` | 指向 `../libexec/0c/0c-update` 的相對符號連結，讓指令打得到；判斷是不是系統安裝時會解開連結。`BINDIR` 已有別的 `0c-update`（例如 `PREFIX=~/.local` 碰上官網安裝）時不覆蓋，`uninstall` 也只刪指向自己的連結 |
 | `/usr/share/man/man1/0c-update.1`、`0c-mcp.1` | man page，由 `platforms/linux-system/man/*.1.in` 帶入版號與日期（`SOURCE_DATE_EPOCH`，沒有時用 HEAD 的 commit 日期）產生 |
 | `/usr/libexec/0c/0c-ibus` | IBus 外殼，由 ibus-daemon 依元件檔啟動 |
+| `/usr/libexec/0c/0c-neural` | 神經推論 worker（`platforms/neural/qsel`，C），0c-server 在自己旁邊找到它 |
 | `/usr/lib/x86_64-linux-gnu/fcitx5/lib0c.so` | Fcitx5 外殼 |
 | `/usr/share/fcitx5/addon/0c.conf`、`/usr/share/fcitx5/inputmethod/zuin.conf` | Fcitx5 addon 與輸入法（ID `zuin`） |
 | `/usr/share/ibus/component/0c.xml` | IBus 元件（`org.biggo.ime.IBus`、engine `0c`），由 `platforms/linux-ibus/0c.xml.in` 產生 |
 | `/usr/share/0c/data/` | 字典 |
-| `/usr/share/0c/neural/sequence_runtime.py`、`punct_runtime.py` | 神經推論 worker |
 | `/usr/share/0c/neural/pairing.lock.json` | 字典與 Hugging Face 模型的配對清單（#180） |
 | `/usr/share/0c/distribution.json` | 模式標記，例如 `{"schema":1,"updates":"package-manager","version":"0.2.3"}` |
 | `/usr/share/applications/0c-settings.desktop`、`/usr/share/icons/hicolor/…` | 應用程式選單項目、設定程式圖示、中／英狀態圖示 |
@@ -102,7 +103,7 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 - 字典不是 `pairing.lock.json` 上的那一份（例如自己重建字典）時，設定程式說明原因，不提供下載。
 - 套件升級換了字典、模型沒換（`models.lock.json` 相同）時，引擎在本機用已下載的權重重新配對，不重新下載、不打擾使用者；`models.lock.json` 換了時設定程式提示重新下載，下載成功後才刪舊的。
 - 沒有模型時，引擎在安裝滿一小時、使用者打過字之後送桌面通知提醒可以下載（最多 3 次、間隔 24 小時，可按「不再提醒」）。`MODEL_DOWNLOAD=0` 同時關掉下載與提醒。
-- 推論用系統的 `python3`、`python3-numpy`、`python3-onnxruntime`；缺少時設定程式列出要裝的套件，仍允許先下載。
+- 下載的 `model.onnx` 核對後在本機轉成推論用的 `model.qsel`（約 1–2 秒），只留 `model.qsel`；推論程式 `0c-neural` 隨套件安裝，不需要 Python 或 onnxruntime。0.2.18 以前下載的模型在升級後第一次打字時自動轉檔一次，不重新下載。
 
 ## 加入輸入法
 

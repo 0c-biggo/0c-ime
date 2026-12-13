@@ -150,7 +150,7 @@ func register(want map[string]bool) error {
 	return nil
 }
 
-// unregister 撤銷 register。與安裝器移除時的 ibus_unregister（scripts/install_package.py）做同樣的事：
+// unregister 撤銷 register。與安裝器移除時的 ibusUnregister（internal/linuxinstall）做同樣的事：
 // 只刪內容是靈犀注音的元件檔；GTK／Qt 的輸入設定只清我們設的（removeToolkits）。
 func unregister() error {
 	home := os.Getenv("HOME")

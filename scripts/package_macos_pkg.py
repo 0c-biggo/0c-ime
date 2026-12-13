@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-from install_package import digest
+from linux_install_helpers import digest
 from macos_version import bundle_version
 
 IDENTIFIER = "com.biggo.inputmethod.0c.pkg"

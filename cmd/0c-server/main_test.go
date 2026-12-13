@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -20,6 +21,8 @@ import (
 	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
+	"github.com/0c-biggo/0c-ime/internal/neural"
+	"github.com/0c-biggo/0c-ime/internal/neural/qsel"
 )
 
 func buildServer(t *testing.T) string {
@@ -192,10 +195,8 @@ func TestSelectionSettingAndBundledDiscovery(t *testing.T) {
 		os.Symlink(toy, filepath.Join(root, "data"))
 		if withBundle {
 			n := filepath.Join(root, "neural")
-			os.MkdirAll(filepath.Join(n, "python", "bin"), 0o755)
 			os.MkdirAll(filepath.Join(n, "select"), 0o755)
-			os.WriteFile(filepath.Join(n, "python", "bin", "python3"), []byte("#!/bin/sh\nexit 1\n"), 0o755)
-			os.WriteFile(filepath.Join(n, "sequence_runtime.py"), nil, 0o644)
+			os.WriteFile(filepath.Join(n, neural.WorkerName()), []byte("#!/bin/sh\nexit 1\n"), 0o755)
 			os.WriteFile(filepath.Join(n, "select", "manifest.json"), []byte(`{}`), 0o644)
 		}
 		return root
@@ -248,29 +249,36 @@ func TestHealthReportsBackgroundWorkerFailureWhileInputContinues(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(data, "manifest.json"), manifest, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	packages := map[string]string{"select": "zuin-sequence-runtime-v1", "punct": "zuin-punct-runtime-v1"}
-	for name, schema := range packages {
+	// 合法的模型套件（檔頭雜湊正確的 model.qsel），worker 卻啟動就結束：背景載入失敗，輸入照常
+	dictionary := fmt.Sprintf("%x", sha256.Sum256(manifest))
+	for kind, name := range []string{"select", "punct"} {
 		path := filepath.Join(dir, name)
 		if err := os.Mkdir(path, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		files := map[string]string{}
-		for _, file := range []string{"model.onnx", "vocab.json"} {
-			body := []byte(file)
+		vocab, _ := json.Marshal(map[string]any{"bases": []string{"ㄇㄚ"}, "characters": []string{"麻", "婆"}, "dictionary_sha256": dictionary})
+		src := fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
+		for file, body := range map[string][]byte{"vocab.json": vocab, "model.qsel": qsel.Stub(kind, src, []byte(name))} {
 			if err := os.WriteFile(filepath.Join(path, file), body, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			files[file] = fmt.Sprintf("%x", sha256.Sum256(body))
 		}
-		body, _ := json.Marshal(map[string]any{"schema": schema, "files": files, "weight": .1,
-			"context_policy": "confirmed_left_64", "dictionary_sha256": fmt.Sprintf("%x", sha256.Sum256(manifest))})
+		m := map[string]any{"files": map[string]string{"model.onnx": src, "vocab.json": fmt.Sprintf("%x", sha256.Sum256(vocab))}}
+		if name == "select" {
+			maps.Copy(m, map[string]any{"schema": "zuin-sequence-runtime-v1", "weight": .1, "context_policy": "confirmed_left_64",
+				"dictionary_sha256": dictionary})
+		} else {
+			maps.Copy(m, map[string]any{"schema": neural.PunctSchema, "labels": neural.PunctLabels, "threshold": 0.63, "window": 128,
+				"stride": 64, "input": "bidirectional"})
+		}
+		body, _ := json.Marshal(m)
 		if err := os.WriteFile(filepath.Join(path, "manifest.json"), body, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	sock := filepath.Join(dir, "e.sock")
 	server := exec.Command(binary, "-data", data, "-user", filepath.Join(dir, "user.json"), "-socket", sock,
-		"-neural-package", filepath.Join(dir, "select"), "-punct-package", filepath.Join(dir, "punct"), "-neural-python", "/usr/bin/false")
+		"-neural-package", filepath.Join(dir, "select"), "-punct-package", filepath.Join(dir, "punct"), "-neural-worker", "/usr/bin/false")
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}

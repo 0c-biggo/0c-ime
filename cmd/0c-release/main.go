@@ -1,5 +1,6 @@
 // 0c-release 是發布端工具：產生發行金鑰、由實際套件建立並簽署自動更新索引（schema 2）、
-// 續簽線上索引（renew），以及用客戶端相同的規則核對已上架的索引與套件（verify）。不上傳；私鑰不得提交到版本庫。
+// 續簽線上索引（renew），以及用客戶端相同的規則核對已上架的索引與套件（verify）、檢查公開摘要的平台前綴
+// （notes-lint，#410）。不上傳；私鑰不得提交到版本庫。
 package main
 
 import (
@@ -26,7 +27,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail(fmt.Errorf("用法：0c-release keygen|feed|renew|verify [選項]"))
+		fail(fmt.Errorf("用法：0c-release keygen|feed|renew|verify|notes-lint [選項]"))
 	}
 	var err error
 	switch os.Args[1] {
@@ -38,6 +39,8 @@ func main() {
 		err = renew(os.Args[2:])
 	case "verify":
 		err = verify(os.Args[2:])
+	case "notes-lint":
+		err = notesLint(os.Args[2:], os.Stdin)
 	default:
 		err = fmt.Errorf("未知命令：%s", os.Args[1])
 	}

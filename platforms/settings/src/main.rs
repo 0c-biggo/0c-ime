@@ -213,7 +213,15 @@ async fn set_update_mode(mode: String) -> Result<Value, String> {
     call(updater::update_mode_args(&mode)?, 20).await
 }
 
-/// 用系統瀏覽器開外部網址：「模型」頁的 Hugging Face 連結、設定項目的「說明」連結（官網的設定說明頁，#362）。
+/// 更新頁的「新版內容」（#410）：0c-update notes -json，結果原樣回傳。網路動作在 0c-update；這裡沒有參數。
+#[tauri::command]
+async fn update_notes() -> Result<Value, String> {
+    let (command, timeout) = updater::update_notes_args();
+    call(command, timeout).await
+}
+
+/// 用系統瀏覽器開外部網址：「模型」頁的 Hugging Face 連結、設定項目的「說明」連結（官網的設定說明頁，#362）、
+/// 更新頁的「完整更新紀錄」（官網的更新紀錄，#410）。
 /// 設定視窗本身不離開本機頁面；放行的網址見 updater::browser_url。
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -340,7 +348,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info, get_status, get_settings, set_settings, check_update, download_update, install_update, export_summary,
             profile_command, vocab_request, export_vocab, api_command, vocab_watch, vocab_unwatch, models_command, open_url,
-            personal_command, set_update_mode
+            personal_command, set_update_mode, update_notes
         ])
         .setup(move |app| {
             open_window(app.handle(), page)?;

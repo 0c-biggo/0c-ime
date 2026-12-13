@@ -15,7 +15,7 @@ const LOCK = [
     repository: 'Funmula/0c-punct-d512', revision: '105c2770e0b7cf4ce44a792b3b186000dd1727d9', url: 'https://huggingface.co/Funmula/0c-punct-d512/tree/105c2770e0b7cf4ce44a792b3b186000dd1727d9', license: 'MIT' },
 ];
 function status(over) {
-  return Object.assign({ schema: 1, source: 'none', can_download: true, disabled_reason: '', runtime: { ok: true, python: '/usr/bin/python3', missing: [] },
+  return Object.assign({ schema: 1, source: 'none', can_download: true, disabled_reason: '', runtime: { ok: true, worker: 'system' },
     need: 'download', download_size: 262000000, models: LOCK, operation: null, last_error: null }, over);
 }
 const bundled = status({ source: 'bundled', can_download: false, disabled_reason: 'bundled', need: 'none',
@@ -24,7 +24,7 @@ const bundled = status({ source: 'bundled', can_download: false, disabled_reason
 test('內建模型：只顯示資訊，沒有任何按鈕', () => {
   assert.deepStrictEqual(L.summary(bundled), { text: '隨安裝包內附。', tone: 'ok' });
   assert.deepStrictEqual(L.actions(bundled), { download: false, redownload: false, cancel: false, remove: false });
-  assert.strictEqual(L.runtimeMissing(bundled), null);
+  assert.strictEqual(L.runtimeMissing(bundled), false);
 });
 
 test('未安裝、可下載：只有「下載模型」，下載前寫明大小、來源與授權', () => {
@@ -55,16 +55,15 @@ test('上游模型換了：提示重新下載；字典換了只重新配對，�
   assert.match(L.summary(re).text, /模型有新版/);
   assert.deepStrictEqual(L.actions(re), { download: true, redownload: true, cancel: false, remove: true });
   const repair = status({ source: 'user', need: 'repair' });
-  assert.strictEqual(L.summary(repair).text, '字典已更新，正在重新配對，不必重新下載。');
+  assert.strictEqual(L.summary(repair).text, '字典或模型格式已更新，正在本機重新配對，不必重新下載。');
   assert.strictEqual(L.actions(repair).download, false);
 });
 
-test('缺推論元件：列出 apt 套件，奇怪的名稱不會進到指令裡', () => {
-  const s = status({ runtime: { ok: false, python: '/usr/bin/python3', missing: ['python3-numpy', 'python3-onnxruntime', '; rm -rf /'] } });
-  assert.deepStrictEqual(L.runtimeMissing(s), ['python3-numpy', 'python3-onnxruntime']);
-  assert.strictEqual(L.runtimeMissing(status()), null);
-  // 發行版關掉下載又沒有模型：不提示裝推論元件（裝了也沒有模型可用）。
-  assert.strictEqual(L.runtimeMissing(status({ can_download: false, disabled_reason: 'distribution', runtime: { ok: false, missing: ['python3-numpy'] } })), null);
+test('缺推論程式：提示重新安裝', () => {
+  assert.strictEqual(L.runtimeMissing(status({ runtime: { ok: false, worker: '' } })), true);
+  assert.strictEqual(L.runtimeMissing(status()), false);
+  // 發行版關掉下載又沒有模型：不提示（裝了也沒有模型可用）。
+  assert.strictEqual(L.runtimeMissing(status({ can_download: false, disabled_reason: 'distribution', runtime: { ok: false, worker: '' } })), false);
 });
 
 test('不能下載又沒有模型：說明原因，不給按鈕', () => {

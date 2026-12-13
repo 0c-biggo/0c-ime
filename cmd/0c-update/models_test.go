@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/models"
+	"github.com/0c-biggo/0c-ime/internal/neural"
+	"github.com/0c-biggo/0c-ime/internal/neural/qsel"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 	upstream "github.com/0c-biggo/0c-ime/models"
 )
@@ -75,8 +77,7 @@ func newModelsFixture(t *testing.T) *modelsFixture {
 	share := filepath.Join(root, "usr/share/0c")
 	data := filepath.Join(share, "data")
 	writeModelFile(t, filepath.Join(data, "manifest.json"), []byte(`{"dictionary":"a"}`+"\n"))
-	writeModelFile(t, filepath.Join(share, "neural", "sequence_runtime.py"), []byte("#"))
-	writeModelFile(t, filepath.Join(share, "neural", "punct_runtime.py"), []byte("#"))
+	writeModelFile(t, filepath.Join(share, "neural", neural.WorkerName()), []byte("#"))
 	os.MkdirAll(base, 0o700)
 
 	files := map[string][]byte{}
@@ -111,10 +112,17 @@ func newModelsFixture(t *testing.T) *modelsFixture {
 
 	f := &modelsFixture{hits: &hits, files: files, noticeOK: true}
 	f.env = modelsEnv{base: base, data: data, goos: "linux", lock: raw, dial: noEngine,
-		runtimeCheck:         func(string) []string { return []string{"python3-onnxruntime"} },
 		distributionDisabled: func(string) bool { return false }, settingsMissing: func() bool { return false }, now: time.Now}
 	f.writePairing(t)
-	oldReload, oldSend, oldOpen := reloadEngineForModels, sendModelsNotice, openSettingsPage
+	oldReload, oldSend, oldOpen, oldConvert := reloadEngineForModels, sendModelsNotice, openSettingsPage, models.ConvertModel
+	// 測試的 model.onnx 是假的位元組：轉檔換成寫一個檔頭雜湊正確的 model.qsel
+	models.ConvertModel = func(onnx, out string) (string, error) {
+		b, err := os.ReadFile(onnx)
+		if err != nil {
+			return "", err
+		}
+		return hexSum(b), os.WriteFile(out, qsel.Stub(0, hexSum(b), b), 0o644)
+	}
 	reloadEngineForModels = func() { f.reloads++ }
 	sendModelsNotice = func() error {
 		f.notices++
@@ -124,7 +132,9 @@ func newModelsFixture(t *testing.T) *modelsFixture {
 		return nil
 	}
 	openSettingsPage = func(page string) error { f.opened = append(f.opened, page); return nil }
-	t.Cleanup(func() { reloadEngineForModels, sendModelsNotice, openSettingsPage = oldReload, oldSend, oldOpen })
+	t.Cleanup(func() {
+		reloadEngineForModels, sendModelsNotice, openSettingsPage, models.ConvertModel = oldReload, oldSend, oldOpen, oldConvert
+	})
 	return f
 }
 
@@ -171,7 +181,7 @@ func TestModelsStatusWithoutModels(t *testing.T) {
 	if len(st.Downloads) != 2 || st.Downloads[0].Role != "select" || st.Downloads[1].Role != "punct" {
 		t.Fatalf("downloads %+v", st.Downloads)
 	}
-	if st.Runtime.OK || strings.Join(st.Runtime.Missing, ",") != "python3-onnxruntime" {
+	if !st.Runtime.OK || st.Runtime.Worker != neural.SourceBundled {
 		t.Fatalf("runtime %+v", st.Runtime)
 	}
 	if len(st.Models) != 2 || st.Models[0].Role != "select" || st.Models[1].Label != "補標點" {
@@ -237,7 +247,7 @@ func TestModelsStatusBundled(t *testing.T) {
 			sha = l.Models[role].Files["model.onnx"].SHA256
 		}
 		writeModelFile(t, filepath.Join(neural, role, "manifest.json"), []byte(`{"files":{"model.onnx":"`+sha+`"}}`))
-		writeModelFile(t, filepath.Join(neural, role, "model.onnx"), []byte("onnx"))
+		writeModelFile(t, filepath.Join(neural, role, "model.qsel"), []byte("qsel"))
 	}
 	st := f.status(t)
 	if st.Source != "bundled" || st.CanDownload || st.DisabledReason != modelsDisabledBundled || st.Need != "none" {
@@ -287,7 +297,7 @@ func TestModelsStatusBundledAcceptsBothShippedHashes(t *testing.T) {
 			neural := filepath.Join(filepath.Dir(f.env.data), "neural")
 			for role, sha := range map[string]string{models.RoleSelect: c.select_, models.RolePunct: c.punct} {
 				writeModelFile(t, filepath.Join(neural, role, "manifest.json"), []byte(`{"files":{"model.onnx":"`+sha+`"}}`))
-				writeModelFile(t, filepath.Join(neural, role, "model.onnx"), []byte("onnx"))
+				writeModelFile(t, filepath.Join(neural, role, "model.qsel"), []byte("qsel"))
 			}
 			st := f.status(t)
 			if st.Source != "bundled" || len(st.Models) != 2 {

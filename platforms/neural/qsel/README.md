@@ -1,4 +1,6 @@
-# qsel：手機選字模型的自寫推論（#336）
+# qsel：選字與補標點模型的自寫推論（#336）
+
+桌面（0.2.19 起）的神經選字與補標點也由 qsel 執行：worker `0c-neural`（`worker.c`）取代 Python＋onnxruntime，見下面的「[桌面](#桌面qsel-v20c-neural)」。
 
 手機的選字模型 q4x-b16（sequence-v2、D512、8 層）不經 onnxruntime，直接用 C 跑。目的是 iOS 鍵盤 77 MB 的上限：onnxruntime 載入時要多 34–45 MB 的 dirty 記憶體（MLAS prepack、arena），qsel 的權重全留在唯讀 mmap 的乾淨檔案頁，dirty 只剩每次呼叫的活化值，呼叫結束就釋放。
 
@@ -8,15 +10,24 @@
 
 | 檔案 | 用途 |
 |---|---|
-| `qsel.h`、`qsel.c` | 推論函式庫（C11＋pthreads；arm64 用 NEON，Apple 可選 Accelerate） |
+| `qsel.h`、`qsel.c` | 推論函式庫（C11＋pthreads；arm64 用 NEON，Apple 可選 Accelerate；Windows 經 `qsel_win.h` 改用 Win32 執行緒與檔案映射） |
+| `qsel_dispatch.c`、`qsel_variant.h` | x86 把 `qsel.c` 編兩份（一般 C 與 AVX2＋FMA），依 CPU 選一份；`QSEL_NO_AVX2=1` 強制一般 C 版 |
+| `worker.c` | 桌面 worker `0c-neural`（stdin／stdout 二進位協定） |
+| `build_windows.cmd` | 在 Windows 以 MSVC 建 `0c-neural.exe`（`/MT` 靜態連結 C 執行階段） |
+| `punct_parity.py` | 補標點模型跟 onnxruntime 逐值比對 |
 | `qsel_convert.py` | `model.onnx`＋`model.onnx.data` → qsel 檔（需要 numpy、onnx；只讀圖，不跑模型） |
 | `qsel_parity.py` | 跟 onnxruntime 逐值比對（fixtures、隨機合法輸入、錄下的手機請求）；`--prefix` 另外要求開前綴快取時逐位元相同 |
 | `qsel_reference.py` | 從 qsel 檔做 float64 的參考計算，判斷差異是哪一邊造成的 |
 | `qsel_test.py` | 不需要模型的測試：隨機小模型對 float64、執行緒數、打包輸入、前綴快取、壞檔與壞輸入 |
+| `qsel_fuzz.py` | 對 sanitizer 版 `0c-neural` 做 fuzz：改壞的請求、隨機位元組、錯的動作碼（1／4 執行緒與前綴快取），以及改壞後重算 CRC 的模型檔；不需要模型 |
 | `qsel_bench.c` | 量延遲、記憶體（smaps_rollup）與分數差的命令列程式，Linux 與 Android 都能跑；`-p` 開前綴快取 |
+
+`make test-release` 會跑 `test`、`test-asan`、`fuzz` 三項（約 1 分鐘）。補標點模型沒有隨機小模型可用，fuzz 只涵蓋選字協定；補標點的請求由 `worker.c` 檢查長度與 id 範圍。
 
 ```sh
 make -C platforms/neural/qsel test            # 輸出在 build/qsel/
+make -C platforms/neural/qsel test-asan       # 同一份測試跑在 ASan＋UBSan 建置上（Linux）
+make -C platforms/neural/qsel fuzz FUZZ_SECONDS=40   # sanitizer 版 0c-neural 的協定與模型檔 fuzz；失敗時輸入存在 build/qsel/asan/fuzz-failure/
 make -C platforms/neural/qsel android NDK=~/Android/Sdk/ndk/27.1.12297006
 make -C platforms/neural/qsel parity MODEL=<套件目錄> PREPARE=<models>/data/fixtures/sequence-prepare-v2/fixtures.json
 ```
@@ -79,6 +90,31 @@ const char *qsel_strerror(int code);
 - 記憶體：每列 層數 × 2 × hidden × 4 bytes（q4x-b16 是 32 KiB），加上輸入與遮罩。呼叫之間一直佔著，下一次呼叫會縮到這次留下的列數；`qsel_release_pages` 與 `max_rows` 0 會釋放。
 - 快取放在 handle 裡，由同一個 mutex 保護；兩個執行緒在同一個 handle 上交錯算不同句子只是互相換掉前綴，結果仍正確。
 - 量測（#336，2026-11-25）：APP 核心照手機節奏打字錄下的 740 次請求（10 句連打、前文累積到 64 字的 146 次，與 Common Voice 60 句每 3 句清前文的 594 次），相鄰請求共同前綴占全部列的 57%。M127F 2 threads：p50 131→83 ms、p95 347→238 ms、平均 161→102 ms；`max_rows` 100 時快取最多 3.1 MB，取樣的 Private Dirty 尖峰 6.3→9.0 MB。不開快取的分數跟改動前逐位元相同，開了也相同（x86、M127F、M1 NEON）；Accelerate 版相差最多 1.1e-5（相對 9.4e-7），對 float64 的最大差不變。
+
+## 桌面（qsel v2、0c-neural）
+
+桌面的兩個模型是 fp32 的 `model.onnx`（Hugging Face 公開版）：選字 sequence-v2 decoder 與補標點的雙向 encoder，都是 8 層、D512。`cmd/0c-qsel`（`internal/neural/qsel`）把它轉成 qsel v2，權重照原樣 fp32、不量化，只把線性層從 ONNX MatMul 的 [K,N] 轉成 [N][K]。轉檔器只接受認得的圖（運算子數量、每層接法、常數），不認得就拒絕；同一個 `model.onnx` 永遠轉出相同的位元組，打包與本機下載後轉出的檔案可以直接比對雜湊。
+
+**檔案格式（qsel v2）：** 檔頭與 v1 相同（版本欄位為 2），差別：
+
+- offset 20 是模型種類：0 選字、1 補標點。
+- 資料段是轉檔器自己寫的（不是 `model.onnx.data`），從 65536 開始，每個張量對齊 4096；資料段 SHA-256 在轉檔時算好記在檔頭，宿主啟動時重算核對。offset 72 是來源 `model.onnx` 的 SHA-256，等於套件 manifest 的 `files["model.onnx"]`。
+- dtype 只有 1（f32）與 3（i64）。選字的輸出層與輸入嵌入共用（tied），張量表裡兩個 slot 指向同一段。
+- 補標點另有 slot 12–15：分類頭第一層 dense 的權重與 bias、第二層的權重與 bias（類別數＝第二層的列數）。
+
+**計算：** x86 的 AVX2＋FMA 版本與一般 C 版各編一份，由 `qsel_dispatch.c` 依 CPU（含作業系統是否保存 YMM）選用；arm64 用 NEON。fp32 乘加，矩陣乘法每 128 個 k 分段累加。可用 `qsel_parity.py`、`punct_parity.py` 比對與 onnxruntime 的分數、選字排序和補標點結果。
+
+**worker 協定**（`worker.c` 開頭有完整說明）：`0c-neural --model <model.qsel> --threads <1–8> [--prefix-rows <0–4096>]`；stdin／stdout 上 u32 長度＋內容的框架。啟動並暖機後送 88 bytes 的就緒框架（`0CNEURAL`、協定版本、種類、類別數、是否 AVX2、檔頭記的兩個 SHA-256）；請求 `u32 序號 u8 動作`，動作 1 是選字（`qsel_score_packed` 的打包輸入）、2 是補標點（token ids）；回覆帶同一個序號與狀態。輸入不合法只回 `QSEL_EINPUT`、繼續服務；stdin 關閉就結束。輸入組裝與補標點分窗在 Go 端（`internal/neural`）。
+
+**建置：**
+
+| 平台 | 指令 | 備註 |
+|---|---|---|
+| Linux | `make -C platforms/neural/qsel BUILD=<目錄> <目錄>/0c-neural`（頂層 `make build-neural`） | 動態連結 glibc，與 0c-server 在同一台建（需要的 glibc 版本相同） |
+| macOS | 同上；Intel 版在 Apple Silicon 上加 `CC='cc -arch x86_64' ARCH=x86_64-apple-darwin` | 最低版本跟 App 一樣是 13.0（`MACOSX_MIN`；不指定時會是建置機的系統版本）；跟 App 內其他 Mach-O 一起簽章，hardened runtime 不需要 entitlement |
+| Windows | `platforms\neural\qsel\build_windows.cmd <目錄>` | MSVC x64（`/std:c11 /experimental:c11atomics /MT`），只依賴 `KERNEL32.dll`；Windows 路徑以 UTF-8 經 `wmain` 傳入，使用者目錄有中文也能開 |
+
+`scripts/prepare_neural.py` 把對應平台的 worker 與轉好的 `model.qsel` 放進套件的 `neural/`，見 [../README.md](../README.md)。
 
 ## 跟 onnxruntime 的差別
 

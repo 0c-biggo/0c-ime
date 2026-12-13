@@ -49,7 +49,7 @@
           ? { text: '模型有新版，下載完成前照常使用目前的模型。', tone: 'warn' }
           : { text: '模型有新版，舊的已不能用，需要重新下載。', tone: 'warn' };
       }
-      if (status.need === 'repair') return { text: '字典已更新，正在重新配對，不必重新下載。', tone: 'warn' };
+      if (status.need === 'repair') return { text: '字典或模型格式已更新，正在本機重新配對，不必重新下載。', tone: 'warn' };
       return { text: '已安裝。', tone: 'ok' };
     }
     if (!status.can_download) return { text: DISABLED[status.disabled_reason] || '沒有模型，目前使用統計選字。', tone: 'muted' };
@@ -70,12 +70,11 @@
     };
   }
 
-  // 推論元件（系統的 python3、numpy、onnxruntime）缺少時要裝的 apt 套件；不缺或沒有可下載的情境回 null。
+  // 找不到推論程式 0c-neural（隨套件出貨）：模型裝好也不能用，要重新安裝。沒有可下載的情境不提示。
   function runtimeMissing(status) {
     const s = status || {};
-    if (s.source === 'bundled' || !s.runtime || s.runtime.ok !== false) return null;
-    if (!s.can_download && s.source !== 'user') return null;
-    return (s.runtime.missing || []).filter((p) => /^[a-z0-9][a-z0-9.+-]*$/.test(p));
+    if (s.source === 'bundled' || !s.runtime || s.runtime.ok !== false) return false;
+    return !!(s.can_download || s.source === 'user');
   }
 
   // 下載前要寫明的大小、來源（repo＋revision）與授權。大小是這次實際要下載的（download_size，沿用的模型不算，#306），
@@ -224,13 +223,8 @@
       const can = actions(s);
       // 有進行中的作業時，下面的進度列就是狀態，不再重複一句。
       if (!op) root.append(h('div', { class: 'notice' + (sum.tone === 'warn' ? '' : ' info'), role: 'status' }, h('p', {}, sum.text)));
-      const missing = runtimeMissing(s);
-      if (missing) {
-        const cmd = 'sudo apt install ' + (missing.length ? missing.join(' ') : 'python3 python3-numpy python3-onnxruntime');
-        root.append(h('div', { class: 'notice' },
-          h('p', {}, '缺少推論元件，模型裝好也無法使用。請先安裝：'),
-          h('div', { class: 'snippet' }, h('pre', { class: 'cmd' }, cmd),
-            h('button', { type: 'button', class: 'secondary small', 'data-focus': 'apt-copy', onclick: () => copyText(cmd) }, '複製'))));
+      if (runtimeMissing(s)) {
+        root.append(h('div', { class: 'notice' }, h('p', {}, '缺少推論程式，模型裝好也無法使用。請重新安裝靈犀注音。')));
       }
       if (s.last_error && s.last_error.message && !op) {
         const canceled = s.last_error.code === 'canceled';

@@ -9,8 +9,16 @@ Older changelog entries may carry their own "platforms" (0c/ime#81) so the downl
 versions. They are carried over from the manifest that is online before publishing (the previous current
 version comes from its top-level platforms), optionally backfilled from S3 sidecars, re-validated, and
 dropped for withdrawn versions. changelog[0] never carries platforms; the top level is authoritative.
+
+The settings app lists these items on its update page, grouped by the platform prefix an item starts with
+("Windows：", "Linux（IBus）：", 0c/ime#410). lint_notes checks the prefixes with the same Go rules the app uses.
 """
+import json
 import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
 
 PLATFORMS = {("windows", "amd64"): "windows-amd64", ("linux", "amd64"): "linux-amd64", ("darwin", "arm64"): "macos-arm64",
              ("darwin", "amd64"): "macos-amd64"}  # 官網顯示順序
@@ -70,6 +78,38 @@ def parse_changelog(text):
         for item in e["items"]:
             check_item(e["version"], item)
     return entries
+
+
+def unreleased_summary(text):
+    """「## 未發布」底下「### 公開摘要」的項目；沒有時為空。還沒有版本號，只給 lint_notes 提早檢查用。"""
+    items, inside, section = [], False, None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if inside:
+                break
+            inside, section = line.strip() == "## 未發布", None
+        elif line.startswith("### "):
+            section = line.strip()
+        elif inside and section == SUMMARY and line.strip():
+            if line.startswith("- "):
+                items.append(line[2:].strip())
+            elif line.startswith("  ") and items:
+                items[-1] += line.strip()
+    return items
+
+
+def lint_notes(entries, go="go", root=ROOT):
+    """檢查公開摘要項目開頭的平台前綴（0c/ime#410）。
+
+    設定程式的更新頁只列「所有系統」與自己系統的項目，靠的是項目開頭的「Windows：」「macOS：」「Linux：」。規則只有
+    internal/releasenotes 那一份，這裡經 `0c-release notes-lint` 用同一份檢查：開頭像平台前綴、卻不是認得的寫法
+    （會被當成所有系統的項目），或超過設定程式顯示上限的，丟出 ValueError，發布中止。entries 是 parse_changelog
+    的結果，可以另外加 {"version": "未發布", "items": unreleased_summary(text)}。"""
+    payload = json.dumps([{"version": e["version"], "items": e["items"]} for e in entries], ensure_ascii=False)
+    result = subprocess.run([go, "run", "./cmd/0c-release", "notes-lint"], cwd=root, input=payload, capture_output=True,
+                            text=True, encoding="utf-8")
+    if result.returncode != 0:
+        raise ValueError(result.stderr.strip() or f"0c-release notes-lint 失敗（結束碼 {result.returncode}）")
 
 
 def classify(name, version):

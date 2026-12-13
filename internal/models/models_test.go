@@ -330,9 +330,13 @@ func TestInstallDownloadsVerifiesAndPairs(t *testing.T) {
 		if role == RoleSelect && m.Dictionary != dictA {
 			t.Fatalf("選字 manifest 沒有綁到字典：%s", m.Dictionary)
 		}
-		// 權重共用同一份檔案，不多佔空間
-		if !same(inode(t, filepath.Join(pair, "model.onnx")), inode(t, filepath.Join(s.WeightsDir(role, f.lock.Models[role].Revision), "model.onnx"))) {
-			t.Fatalf("%s：配對目錄的 model.onnx 不是權重的硬連結", role)
+		// 權重轉成 model.qsel 只留一份，配對目錄是同一份檔案，不多佔空間
+		weights := s.WeightsDir(role, f.lock.Models[role].Revision)
+		if !same(inode(t, filepath.Join(pair, nativeModel)), inode(t, filepath.Join(weights, nativeModel))) {
+			t.Fatalf("%s：配對目錄的 model.qsel 不是權重的硬連結", role)
+		}
+		if regular(filepath.Join(weights, upstreamModel)) || regular(filepath.Join(pair, upstreamModel)) {
+			t.Fatalf("%s：轉檔後還留著 model.onnx", role)
 		}
 	}
 	entries, _ := os.ReadDir(s.Root)
@@ -421,7 +425,7 @@ func TestRepairAfterDictionaryChangeDoesNotDownload(t *testing.T) {
 	if err := s.Install(context.Background(), f.lock, f.pairing(t, dictA), dictA, f.fetcher, nil); err != nil {
 		t.Fatal(err)
 	}
-	weights := filepath.Join(s.WeightsDir(RoleSelect, f.lock.Models[RoleSelect].Revision), "model.onnx")
+	weights := filepath.Join(s.WeightsDir(RoleSelect, f.lock.Models[RoleSelect].Revision), nativeModel)
 	before, hits := inode(t, weights), f.hub.hits.Load()
 	if in := s.Inspect(f.lock, dictB); in.Need() != "repair" || in.DownloadSize() != 0 {
 		t.Fatalf("換字典後 need=%s，要下載 %d", in.Need(), in.DownloadSize())
@@ -442,7 +446,7 @@ func TestRepairAfterDictionaryChangeDoesNotDownload(t *testing.T) {
 	if _, err := os.Stat(s.PairDir(dictA)); !os.IsNotExist(err) {
 		t.Fatal("舊字典的配對應刪除")
 	}
-	if !same(inode(t, weights), before) || !same(inode(t, filepath.Join(s.PairDir(dictB), RoleSelect, "model.onnx")), before) {
+	if !same(inode(t, weights), before) || !same(inode(t, filepath.Join(s.PairDir(dictB), RoleSelect, nativeModel)), before) {
 		t.Fatal("權重應是同一份檔案")
 	}
 }
@@ -455,10 +459,10 @@ func TestRepairWithDamagedWeightsFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := f.lock.Models[RolePunct]
-	path := filepath.Join(s.WeightsDir(RolePunct, m.Revision), "model.onnx")
+	path := filepath.Join(s.WeightsDir(RolePunct, m.Revision), nativeModel)
 	b := read(t, path)
-	b[0] ^= 0xff
-	os.Remove(path) // 硬連結：寫新檔，不動配對目錄那一份
+	b[len(b)-1] ^= 0xff // 資料段壞了
+	os.Remove(path)     // 硬連結：寫新檔，不動配對目錄那一份
 	os.WriteFile(path, b, 0o644)
 	if err := s.Install(context.Background(), f.lock, f.pairing(t, dictB), dictB, nil, nil); AsError(err).Code != CodeChecksum {
 		t.Fatalf("%v", err)

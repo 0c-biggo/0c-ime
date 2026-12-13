@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/core/layout"
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
@@ -82,7 +83,7 @@ func TestFullWidthSymbolVariantsMatchMicrosoftOrder(t *testing.T) {
 }
 
 // 中英混打：單獨一個符號鍵是待定的英數，↓ 原本只列它自己；現在跟沒開混打時一樣列同組符號。
-// 字母、數字、注音鍵與兩鍵以上的待定按鍵照舊走混打的候選。
+// 字母、數字、注音鍵與兩鍵以上的待定按鍵照舊走混打的候選。沒在組字時 = + * % $ # @ | 交還應用程式（#408），只驗組字中。
 func TestMixedLoneSymbolListsVariants(t *testing.T) {
 	for _, c := range microsoftVariants {
 		for _, before := range []string{"", "我"} {
@@ -90,6 +91,13 @@ func TestMixedLoneSymbolListsVariants(t *testing.T) {
 			s.EmojiShortcut = "off"
 			if before != "" {
 				typeSyl(s, "ㄨㄛˇ")
+			}
+			if before == "" && mixedIdleSymbolKey(layout.Standard, []rune(c.key)[0]) {
+				// #408：沒在組字的 = + * % $ # @ | 交還應用程式（Google 試算表的公式要它立刻送出），不留在組字區，也就沒有 ↓ 可按。
+				if snap := key(s, c.key); snap.Handled || s.Composing() {
+					t.Fatalf("混打沒在組字的 %q 應交還應用程式：%+v", c.key, snap)
+				}
+				continue
 			}
 			if snap := key(s, c.key); snap.Text() != before+c.key || snap.Commit != "" {
 				t.Fatalf("混打 %q＋%q：%+v", before, c.key, snap)
@@ -111,11 +119,12 @@ func TestMixedLoneSymbolListsVariants(t *testing.T) {
 	// Esc 關掉候選後符號還在，接著打的字照常。
 	s := mixedSession()
 	s.EmojiShortcut = "off"
-	key(s, "=")
+	typeSyl(s, "ㄨㄛˇ")
+	key(s, "+")
 	key(s, proto.KeyDown)
 	key(s, proto.KeyEscape)
 	typeSyl(s, "ㄨㄛˇ")
-	if snap := key(s, proto.KeyEnter); snap.Commit != "=我" {
+	if snap := key(s, proto.KeyEnter); snap.Commit != "我+我" {
 		t.Fatalf("關掉候選後接著打字：%+v", snap)
 	}
 	// 不是單獨的符號：照舊是混打的候選。

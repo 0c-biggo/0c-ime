@@ -92,7 +92,7 @@ UI 測試：`python3 scripts/test_settings_ui.py --settings <輸出>/0c-settings
 側欄「模型」在「更新」上面（`--page models`、`0c-update open-settings models`），總覽的「神經選字」列有「查看」連過來。選字、補標點各一張卡片：引擎回報的狀態（文字同總覽）、版本、路徑、`model.onnx` 的 SHA-256（等寬字型、截斷顯示、可複製）；`0c-update models status` 給了 Hugging Face 網址（本機雜湊等於 `models.lock.json` 時才有）就顯示連結與授權。
 
 - 內建模型（`source=bundled`）只顯示資訊，沒有按鈕。
-- 可下載（`can_download`，只有沒有內建模型的 Linux 系統安裝）：頁首一句狀態（未安裝、已安裝、需要重新下載、字典更新後自動重新配對），下載中改顯示進度條與已下載大小、核對中、配對中；按鈕「下載模型」（上方寫明大小、Hugging Face 的 repo 與 revision、授權）、下載中「取消」、個人目錄的模型「刪除」（先確認，焦點在「取消」）。`runtime.ok=false` 時列出要 `apt install` 的套件（可複製），`last_error` 顯示它的 `message`。
+- 可下載（`can_download`，只有沒有內建模型的 Linux 系統安裝）：頁首一句狀態（未安裝、已安裝、需要重新下載、字典更新後自動重新配對），下載中改顯示進度條與已下載大小、核對中、配對中；按鈕「下載模型」（上方寫明大小、Hugging Face 的 repo 與 revision、授權）、下載中「取消」、個人目錄的模型「刪除」（先確認，焦點在「取消」）。`runtime.ok=false` 時提示重新安裝靈犀注音以補回推論程式，`last_error` 顯示它的 `message`。
 - 不能下載又沒有模型：依 `disabled_reason`（platform／distribution）說明原因，沒有按鈕。`dictionary_mismatch`（安裝的字典不在 pairing.lock 上，例如發行版自己重建字典）不論有沒有下載過的權重都說明「不能使用下載的模型」，不顯示「已安裝」、不給下載；個人目錄裡的仍可刪除。
 
 網路與檔案動作都在 `0c-update models status|download|cancel|remove -json`；畫面每秒讀一次 status 的 `operation`（只在這一頁顯示中、有進行中的作業時），同「更新」頁。Tauri 指令：
@@ -100,7 +100,7 @@ UI 測試：`python3 scripts/test_settings_ui.py --settings <輸出>/0c-settings
 | 指令 | 參數 | 說明 |
 |---|---|---|
 | `models_command` | `action`：`status`／`download`／`cancel`／`remove` | 對應 `0c-update models <action> -json`，結果原樣回傳；status 逾時 20 秒，其他 60 秒（download 在背景開始、立刻回傳） |
-| `open_url` | `url` | 交給系統瀏覽器（Linux `xdg-open`、macOS `open`、Windows `rundll32 url.dll,FileProtocolHandler`）；只放行兩種：`https://huggingface.co/` 開頭、路徑只有英數與 `/._-` 的網址，以及官網的說明文件 `https://0c.biggo.com/guide/…`（#362，設定項目的「說明」連結；路徑同樣只有英數與 `/._-`，可帶一個小寫英數與 `-` 的錨點，即設定的鍵名）。設定視窗本身照舊不離開本機頁面 |
+| `open_url` | `url` | 交給系統瀏覽器（Linux `xdg-open`、macOS `open`、Windows `rundll32 url.dll,FileProtocolHandler`）；只放行三種：官網更新紀錄 `https://0c.biggo.com/updates/`、`https://huggingface.co/` 開頭、路徑只有英數與 `/._-` 的網址，以及官網的說明文件 `https://0c.biggo.com/guide/…`（#362，設定項目的「說明」連結；路徑同樣只有英數與 `/._-`，可帶一個小寫英數與 `-` 的錨點，即設定的鍵名）。設定視窗本身照舊不離開本機頁面 |
 
 UI 測試：`python3 scripts/test_settings_ui.py --settings <輸出>/0c-settings [--only models]`，`fake-update.py --models` 依契約模擬內建、未安裝、下載中、已安裝、需要重新下載、缺推論元件、發行版關閉下載、字典不在配對清單上；外部網址交給 PATH 上假的 `xdg-open` 記下來。
 
@@ -156,6 +156,8 @@ python scripts\build_settings_windows.py --version <版本> --test
 - 單一實例：已開著就聚焦既有視窗並切到要求的頁面；Linux 沒有 D-Bus session 時這個機制不生效，兩個實例各自執行。在 Wayland 上合成器不准程式自己置頂（沒有 xdg-activation token，在 GNOME 50 實測 `set_focus` 不會把被蓋住的視窗拉到前面），所以第二次啟動改成開新視窗再關掉舊的，新視窗會正常出現在最前面。
 
 更新頁提供檢查更新、立即下載、背景下載加速及立即安裝，按鈕下方是「更新方式」下拉選單（#340）：自動更新（建議）＝`0c-update mode auto`、下載後詢問＝`ask`（在背景下載並通知新版本，按「立即安裝」才更新）、手動更新＝`manual`（照排程檢查並通知新版本，不自己下載；按「立即下載」再按「立即安裝」），選到的那項底下一句說明。Rust 指令 `set_update_mode` 只接受 auto／ask／manual，對應 `0c-update mode <值> -json`；`status -json` 的 `features.update_mode` 為真（0.2.15 起）才顯示選單，舊版 0c-update 照舊只列「更新方式」。更新頁每秒重畫，選單有焦點時先不重畫（離開時補畫），免得打開的選單被換掉。說明文字在 `ui/update-mode.js`（`test/update_mode_test.js`），UI 測試 `test/update-mode.sh`（`--only update`）在真的 WebView 用鍵盤在三個選項間切換、打開選單等 3 秒再選，並核對狀態檔。下載顯示實際百分比與已收到／總大小，每秒重讀執行狀態；核對和安裝顯示處理中的進度條。總覽與關於頁分開標示已安裝版本、目前執行的引擎及設定視窗版本，Windows 新外殼已安裝但尚未重新登入時明確提示。後端命令及進度格式見 [JSON 契約實作](../../cmd/0c-update/contract.go)。
+
+當 `features.update_notes` 啟用，更新頁透過 `update_notes` 呼叫 `0c-update notes -json`。有新版時列出目前版本到新版之間的變更，已是最新版時列出本版內容。每版分成所有系統與本機系統兩組。內容以純文字顯示，每秒更新進度時保留捲動位置與文字選取。取不到資料時仍可開啟官網完整更新紀錄。
 
 Windows 完整更新視窗驗收另有 `test/settings-update-test.ps1`：在沒有安裝的專用測試機，以隔離個人資料目錄、已簽章測試 HTTPS 索引和真套件驗證立即下載、共用並加速背景下載、手動安裝與重新登入前的版本提示。測試使用 e2etest 更新器；互動視窗以管理員執行，所以不包含原生 UAC 同意／取消對話框的真人驗證。
 

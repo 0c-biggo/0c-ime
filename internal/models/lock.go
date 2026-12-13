@@ -3,8 +3,8 @@
 //
 // 個人目錄（~/.local/share/zuin/models）的布局：
 //
-//	weights/<role>/<revision>/          上游檔案，原樣保存（依 models.lock 核對）
-//	<字典 manifest SHA-256>/<role>/      配對後的模型：model.onnx、LICENSE、README.md 硬連結到 weights，
+//	weights/<role>/<revision>/          上游檔案（依 models.lock 核對）；model.onnx 核對後轉成原生推論的 model.qsel，只留 model.qsel
+//	<字典 manifest SHA-256>/<role>/      配對後的模型：model.qsel、LICENSE、README.md 硬連結到 weights，
 //	                                    manifest.json、vocab.json 是本機配對的結果（依 pairing.lock 核對）
 //	<字典 manifest SHA-256>/paired.json  這份配對用的 models.lock 雜湊；models.lock 換了就要重新下載
 //	remind.json                         沒有模型時的提醒紀錄

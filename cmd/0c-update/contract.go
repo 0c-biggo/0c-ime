@@ -153,13 +153,17 @@ type features struct {
 	// UpdateMode：0c-update mode … -json（#340）；設定程式看到它才在更新頁顯示「更新方式」下拉選單，舊版只顯示更新方式。
 	// 同一版起手動更新（manual）也在背景查詢、通知新版（needs_download），不自己下載。
 	UpdateMode bool `json:"update_mode,omitempty"`
+	// UpdateNotes：0c-update notes -json（#410）；設定程式看到它才在更新頁列新版內容（不認得的舊版 0c-update 沒有這個命令）。
+	UpdateNotes bool `json:"update_notes,omitempty"`
 	// 引擎服務（#120，只在 status -json）：是否常駐（0.2.0 起恆為 true）、定義是否存在（installed／absent）與服務管理員的狀態。
 	EngineService      bool   `json:"engine_service,omitempty"`
 	EngineServiceState string `json:"engine_service_state,omitempty"`
 	EngineServiceUnit  string `json:"engine_service_unit,omitempty"`
 }
 
-func featuresOf() features { return features{Vocab: true, PersonalReset: true, UpdateMode: true} }
+func featuresOf() features {
+	return features{Vocab: true, PersonalReset: true, UpdateMode: true, UpdateNotes: true}
+}
 
 // runningValues 把引擎 health 回報的啟動配置換成設定的命令列寫法；沒有回報的項目不出現。
 func runningValues(info map[string]string) map[string]string {

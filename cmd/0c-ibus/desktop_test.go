@@ -241,18 +241,18 @@ func TestSessionRCIsSafeShell(t *testing.T) {
 	}
 }
 
-// 安裝器解除安裝時（scripts/install_package.py 的 remove_session_block）用同一組標記找我們那一段。
+// 安裝器解除安裝時（internal/linuxinstall 的 removeSessionBlock，#412 以前是 install.py）用同一組標記找我們那一段。
 func TestInstallerUsesSameSessionMarkers(t *testing.T) {
-	b, err := os.ReadFile("../../scripts/install_package.py")
+	b, err := os.ReadFile("../../internal/linuxinstall/paths.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	py := string(b)
+	src := string(b)
 	begin := strings.SplitN(sessionBegin, "：", 2)[0] + "："
-	if !strings.Contains(py, `IBUS_SESSION_BEGIN = "`+begin+`"`) || !strings.Contains(py, `IBUS_SESSION_END = "`+sessionEnd+`"`) {
-		t.Errorf("install_package.py 的 ~/.xsessionrc 標記與 %q／%q 不同", begin, sessionEnd)
+	if !strings.Contains(src, `ibusSessionBegin = "`+begin+`"`) || !strings.Contains(src, `ibusSessionEnd   = "`+sessionEnd+`"`) {
+		t.Errorf("linuxinstall 的 ~/.xsessionrc 標記與 %q／%q 不同", begin, sessionEnd)
 	}
-	if !strings.Contains(py, `"`+cinnamonSources+`"`) || !strings.Contains(py, `"`+gnomeSources+`"`) {
-		t.Error("install_package.py 沒有移除 GNOME／Cinnamon 兩個輸入來源清單")
+	if !strings.Contains(src, `"`+cinnamonSources+`"`) || !strings.Contains(src, `"`+gnomeSources+`"`) {
+		t.Error("linuxinstall 沒有移除 GNOME／Cinnamon 兩個輸入來源清單")
 	}
 }

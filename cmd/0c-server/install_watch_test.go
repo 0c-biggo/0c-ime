@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -198,56 +200,66 @@ func healthOf(t *testing.T, sock string) map[string]string {
 	return r.Info
 }
 
-// 系統安裝（Debian）：沒有內附 Python 時用系統的 python3，模型可以放在個人目錄；找到模型卻沒有 Python
+// fakeQsel 是檔頭雜湊正確、內容是假的 model.qsel（kind 0 選字、1 補標點；src 是 manifest 記的 model.onnx 雜湊）。
+func fakeQsel(kind uint32, src string) []byte {
+	data := []byte("weights")
+	b := make([]byte, 128)
+	copy(b, "0CQSEL1\x00")
+	binary.LittleEndian.PutUint32(b[8:], 2)
+	binary.LittleEndian.PutUint32(b[20:], kind)
+	binary.LittleEndian.PutUint64(b[24:], 128)
+	binary.LittleEndian.PutUint64(b[32:], uint64(len(data)))
+	sum := sha256.Sum256(data)
+	copy(b[40:], sum[:])
+	raw, _ := hex.DecodeString(src)
+	copy(b[72:], raw)
+	return append(b, data...)
+}
+
+// 系統安裝（Debian）：worker 在 libexec（與 0c-server 同目錄），模型可以放在個人目錄；找到模型卻沒有 worker
 // 時回報 runtime_missing，照常用統計引擎打字。
 func TestSystemInstallNeuralDiscovery(t *testing.T) {
-	binary := buildServer(t)
 	root := t.TempDir()
+	libexec := filepath.Join(root, "libexec", "0c")
+	os.MkdirAll(libexec, 0o755)
+	built, err := os.ReadFile(buildServer(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := filepath.Join(libexec, "0c-server")
+	os.WriteFile(server, built, 0o755)
 	data := filepath.Join(root, "share", "0c", "data")
 	sha := writeCompiledData(t, data)
-	neuralDir := filepath.Join(root, "share", "0c", "neural")
-	os.MkdirAll(neuralDir, 0o755)
-	os.WriteFile(filepath.Join(neuralDir, "sequence_runtime.py"), nil, 0o644)
-	os.WriteFile(filepath.Join(neuralDir, "punct_runtime.py"), nil, 0o644)
+	os.MkdirAll(filepath.Join(root, "share", "0c", "neural"), 0o755)
 	userDir := filepath.Join(root, "home", "zuin")
-	// 核對得過的模型套件（雜湊與字典配對都對；模型內容是假的，worker 不會真的就緒）。
+	// 核對得過的模型套件（雜湊、字典配對、model.qsel 檔頭都對；模型內容是假的，worker 不會真的就緒）。
+	vocab, _ := json.Marshal(map[string]any{"bases": []string{"ㄅㄚ"}, "characters": []string{"八"}, "dictionary_sha256": sha})
 	for name, manifest := range map[string]map[string]any{
 		"select": {"schema": "zuin-sequence-runtime-v1", "context_policy": "confirmed_left_64", "dictionary_sha256": sha, "weight": 1},
-		"punct":  {"schema": neural.PunctSchema},
+		"punct": {"schema": neural.PunctSchema, "labels": neural.PunctLabels, "threshold": 0.63, "window": 128, "stride": 64,
+			"input": "bidirectional"},
 	} {
 		p := filepath.Join(userDir, "models", sha, name)
 		os.MkdirAll(p, 0o755)
-		files := map[string]string{}
-		for _, f := range []string{"model.onnx", "vocab.json"} {
-			os.WriteFile(filepath.Join(p, f), []byte(f), 0o644)
-			files[f] = fmt.Sprintf("%x", sha256.Sum256([]byte(f)))
+		src := fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
+		kind := uint32(0)
+		if name == "punct" {
+			kind = 1
 		}
-		manifest["files"] = files
+		os.WriteFile(filepath.Join(p, neural.ModelFile), fakeQsel(kind, src), 0o644)
+		os.WriteFile(filepath.Join(p, "vocab.json"), vocab, 0o644)
+		manifest["files"] = map[string]string{"model.onnx": src, "vocab.json": fmt.Sprintf("%x", sha256.Sum256(vocab))}
 		b, _ := json.Marshal(manifest)
 		os.WriteFile(filepath.Join(p, "manifest.json"), b, 0o644)
 	}
 	os.WriteFile(filepath.Join(userDir, "settings.json"), []byte(`{"punctuation":true}`), 0o600)
-	run := func(t *testing.T, python string) map[string]string {
+	health := func(t *testing.T) map[string]string {
 		sock := filepath.Join(t.TempDir(), "0c.sock")
-		server := exec.Command(binary, "-data", data, "-user", filepath.Join(userDir, "user.json"), "-socket", sock,
-			"-system-python", python, "-install-watch", "off")
-		if err := server.Start(); err != nil {
+		cmd := exec.Command(server, "-data", data, "-user", filepath.Join(userDir, "user.json"), "-socket", sock, "-install-watch", "off")
+		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		defer func() { server.Process.Signal(os.Interrupt); server.Wait() }()
-		waitDial(t, sock)
-		return healthOf(t, sock)
-	}
-	t.Run("沒有 Python", func(t *testing.T) {
-		// 照樣以系統 Python 的路徑啟動 worker：執行檔不存在是 runtime_missing（10 分鐘重試，之後裝好 python3
-		// 不必重啟引擎）；模型來源照實回報。
-		sock := filepath.Join(t.TempDir(), "0c.sock")
-		server := exec.Command(binary, "-data", data, "-user", filepath.Join(userDir, "user.json"), "-socket", sock,
-			"-system-python", filepath.Join(root, "no", "python3"), "-install-watch", "off")
-		if err := server.Start(); err != nil {
-			t.Fatal(err)
-		}
-		defer func() { server.Process.Signal(os.Interrupt); server.Wait() }()
+		defer func() { cmd.Process.Signal(os.Interrupt); cmd.Wait() }()
 		waitDial(t, sock)
 		info := healthOf(t, sock)
 		for deadline := time.Now().Add(5 * time.Second); info["selection_state"] == "loading" || info["punctuation_state"] == "loading"; info = healthOf(t, sock) {
@@ -256,22 +268,25 @@ func TestSystemInstallNeuralDiscovery(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		want := map[string]string{"neural_startup_state": "runtime_missing", "selection_state": "runtime_missing",
-			"punctuation_state": "runtime_missing", "neural_python": "missing", "selection_source": "user", "punctuation_source": "user"}
+		return info
+	}
+	check := func(t *testing.T, info, want map[string]string) {
 		for k, v := range want {
 			if info[k] != v {
 				t.Errorf("%s = %q，應為 %q（%v）", k, info[k], v, info)
 			}
 		}
+	}
+	t.Run("沒有 worker", func(t *testing.T) {
+		// 照樣以預設路徑啟動 worker：執行檔不存在是 runtime_missing（10 分鐘重試，補裝後不必重啟引擎）；模型來源照實回報。
+		check(t, health(t), map[string]string{"neural_startup_state": "runtime_missing", "selection_state": "runtime_missing",
+			"punctuation_state": "runtime_missing", "neural_worker": "missing", "selection_source": "user", "punctuation_source": "user"})
 	})
-	t.Run("系統 Python 與個人目錄的模型", func(t *testing.T) {
-		info := run(t, "/bin/sh") // 存在的執行檔；worker 腳本是空的，啟動後沒有就緒就退回
-		want := map[string]string{"neural_python": "system", "neural_startup_state": "enabled", "selection_source": "user", "punctuation_source": "user"}
-		for k, v := range want {
-			if info[k] != v {
-				t.Errorf("%s = %q，應為 %q（%v）", k, info[k], v, info)
-			}
-		}
+	t.Run("libexec 的 worker 與個人目錄的模型", func(t *testing.T) {
+		// 存在的執行檔；不回報就緒就結束，退回統計引擎（fallback），不是 runtime_missing。
+		os.WriteFile(filepath.Join(libexec, neural.WorkerName()), []byte("#!/bin/sh\nexit 1\n"), 0o755)
+		check(t, health(t), map[string]string{"neural_worker": "system", "neural_startup_state": "enabled", "selection_state": "fallback",
+			"punctuation_state": "fallback", "selection_source": "user", "punctuation_source": "user"})
 	})
 }
 

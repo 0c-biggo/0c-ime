@@ -60,17 +60,14 @@ func serve() string {
 	idle := flag.Duration("idle-exit", 0, "沒有任何連線這麼久之後自行結束（0 為不結束）")
 	lockWait := flag.Duration("lock-wait", 5*time.Second, "個人資料目錄被另一個引擎鎖住時最多等這麼久（交接時舊引擎存完檔才放鎖）；逾時照常輸入但不存檔")
 	checkData := flag.Bool("check-data", false, "僅驗證資料包能載入，不開啟管道、不讀寫個人詞庫")
-	neuralPackage := flag.String("neural-package", "", "神經選字 ONNX 包；未指定時依 settings.json 使用資料包旁內附的 neural/select")
-	neuralPython := flag.String("neural-python", "python3", "ONNX worker Python 路徑；指定時也取代內附或系統的 Python")
-	systemPython := flag.String("system-python", neural.SystemPython(), "沒有內附 Python 時使用的系統 Python（需要 numpy、onnxruntime）；空值不使用")
+	neuralPackage := flag.String("neural-package", "", "神經選字模型套件；未指定時依 settings.json 使用資料包旁內附的 neural/select")
 	installWatchMode := flag.String("install-watch", "auto", "執行檔或字典被套件管理員換掉時自己交接重啟：auto（Linux 系統安裝才啟用）、on、off")
 	installWatchEvery := flag.Duration("install-watch-interval", installWatchInterval, "檢查安裝檔案的間隔")
 	installWatchQuiet := flag.Duration("install-watch-idle", installWatchIdle, "最後一個按鍵之後這麼久才交接")
-	neuralWorker := flag.String("neural-worker", "", "worker 腳本路徑（encoder_runtime.py 或 sequence_runtime.py）")
+	neuralWorker := flag.String("neural-worker", "", "神經推論 worker（0c-neural）路徑，選字與補標點共用；未指定時找資料包旁的 neural/ 與引擎同目錄")
 	neuralTimeout := flag.Duration("neural-timeout", 100*time.Millisecond, "模型決策期限，上限 100ms；逾時保留原排序")
 	neuralThreads := flag.Int("neural-threads", neural.DefaultThreads(), "模型 CPU threads（1–8，預設為 CPU 邏輯核心數，最多 8）")
-	punctPackage := flag.String("punct-package", "", "提交時補標點 ONNX 包；未指定時依 settings.json 使用資料包旁內附的 neural/punct")
-	punctWorker := flag.String("punct-worker", "", "補標點 worker 腳本路徑（punct_runtime.py）；Python 同 -neural-python")
+	punctPackage := flag.String("punct-package", "", "提交時補標點模型套件；未指定時依 settings.json 使用資料包旁內附的 neural/punct")
 	punctTimeout := flag.Duration("punct-timeout", 150*time.Millisecond, "補標點期限，上限 500ms；逾時照原文提交")
 	punctThreads := flag.Int("punct-threads", neural.DefaultThreads(), "補標點 CPU threads（1–8，預設為 CPU 邏輯核心數，最多 8）")
 	flag.Parse()
@@ -250,25 +247,27 @@ func serve() string {
 	if manifestErr == nil {
 		dictionarySHA = fmt.Sprintf("%x", sha256.Sum256(dictionaryManifest))
 	}
-	// Python、worker 與模型分開找（#181）：Python 內附優先，Linux 沒有時用系統的 python3；模型依
-	// 安裝包內建 → 個人目錄（#180）的順序；都沒有時統計選字。Linux 找到模型、系統卻沒有 python3 時照樣
-	// 啟動 worker（neural.Bundled）：啟動失敗回報 runtime_missing、每 10 分鐘重試，之後裝好不必重啟引擎。
-	// 0.2.3 以前的 worker 會讓 onnxruntime 留下未送出的遙測事件。0c-update 安裝後也會清，但從舊版背景更新時
-	// 執行安裝的是舊的更新器，碰不到；升級後第一個啟動的一定是新引擎，所以這裡再清一次（檔案不存在時只是幾次 stat）。
+	// worker 與模型分開找：worker 在資料包旁的 neural/（官網安裝包）或引擎同目錄（系統安裝的 libexec）；模型依
+	// 安裝包內建 → 個人目錄（#180）的順序；都沒有時統計選字。找到模型、worker 卻不在時照樣啟動（neural.Bundled）：
+	// 啟動失敗回報 runtime_missing、每 10 分鐘重試，補裝後不必重啟引擎。
+	// 0.2.3 以前的 Python worker 會讓 onnxruntime 留下未送出的遙測事件；從舊版更新上來的使用者可能還留著，這裡清掉
+	// （檔案不存在時只是幾次 stat）。
 	if home, err := os.UserHomeDir(); err == nil {
 		if err := neural.RemoveTelemetryQueue(home); err != nil {
 			lg.Printf("舊的推論元件遙測暫存未刪除：%v", err)
 		}
 	}
-	bundled := neural.Find(neural.Options{DataDir: *data, UserDir: filepath.Dir(*user), DictionarySHA256: dictionarySHA, SystemPython: *systemPython})
-	python, pythonSource := bundled.Python, bundled.PythonSource
-	if explicit["neural-python"] {
-		python, pythonSource = *neuralPython, "custom"
-		bundled.Python, bundled.PythonSource = python, pythonSource
-		bundled.HasSelect, bundled.HasPunct = bundled.SelectSource != "", bundled.PunctSource != ""
+	exeDir := ""
+	if exe, err := os.Executable(); err == nil {
+		exeDir = filepath.Dir(exe)
 	}
-	if pythonSource == "" {
-		pythonSource = "missing"
+	bundled := neural.Find(neural.Options{DataDir: *data, UserDir: filepath.Dir(*user), DictionarySHA256: dictionarySHA, ExecutableDir: exeDir})
+	workerSource := bundled.WorkerSource
+	if explicit["neural-worker"] {
+		bundled.Worker, bundled.WorkerSource, workerSource = *neuralWorker, "custom", "custom"
+	}
+	if workerSource == "" {
+		workerSource = "missing"
 	}
 	// #180：沒有內建選字模型時，在 Linux 檢查要不要重新配對（升級換了字典，或正在用的個人目錄配對是舊的
 	// models.lock 配的）或提醒下載。只看安裝的字典（官網安裝的預設位置或系統安裝的 share/0c/data，與 0c-update
@@ -285,7 +284,7 @@ func serve() string {
 	if config.Selection == settings.Neural && !explicit["neural-package"] {
 		neuralState = "not_installed"
 		if bundled.HasSelect {
-			*neuralPackage, *neuralWorker, *neuralPython = bundled.SelectPackage, bundled.SelectWorker, python
+			*neuralPackage = bundled.SelectPackage
 			selectionSource = bundled.SelectSource
 			if !explicit["neural-threads"] {
 				*neuralThreads = neural.DefaultThreads()
@@ -293,7 +292,7 @@ func serve() string {
 		}
 	}
 	if config.Punctuation && !explicit["punct-package"] && bundled.HasPunct {
-		*punctPackage, *punctWorker, *neuralPython = bundled.PunctPackage, bundled.PunctWorker, python
+		*punctPackage = bundled.PunctPackage
 		punctuationSource = bundled.PunctSource
 		if !explicit["punct-threads"] {
 			*punctThreads = neural.DefaultThreads()
@@ -303,8 +302,8 @@ func serve() string {
 		workerErr := manifestErr
 		var worker *neural.Supervisor
 		if workerErr == nil {
-			// 模型在背景載入；引擎先以統計引擎服務，外殼的第一個按鍵不必等 Python。
-			worker, workerErr = neural.OpenSupervisedAsync(neural.Config{Python: *neuralPython, Script: *neuralWorker, Package: *neuralPackage,
+			// 模型在背景載入；引擎先以統計引擎服務，外殼的第一個按鍵不必等 worker。
+			worker, workerErr = neural.OpenSupervisedAsync(neural.Config{Worker: bundled.Worker, Package: *neuralPackage,
 				DictionarySHA256: dictionarySHA, Threads: *neuralThreads, Timeout: *neuralTimeout})
 		}
 		if workerErr != nil {
@@ -320,13 +319,13 @@ func serve() string {
 			selectionWorker = worker
 			neuralState = "enabled"
 			if selectionSource != "" && bundled.RuntimeMissing(false) {
-				neuralState = "runtime_missing" // 啟動時就知道沒有 python3；之後的狀態看 selection_state
+				neuralState = "runtime_missing" // 啟動時就知道 worker 不在；之後的狀態看 selection_state
 			}
 			lg.Printf("神經選字已啟用（背景載入模型）：%s（%d threads）", filepath.Base(*neuralPackage), *neuralThreads)
 		}
 	}
 	if *punctPackage != "" {
-		pw, punctErr := neural.OpenPunct(neural.PunctConfig{Python: *neuralPython, Script: *punctWorker, Package: *punctPackage,
+		pw, punctErr := neural.OpenPunct(neural.PunctConfig{Worker: bundled.Worker, Package: *punctPackage,
 			Threads: *punctThreads, Timeout: *punctTimeout})
 		if punctErr != nil {
 			lg.Printf("補標點未啟用：%v", punctErr)
@@ -518,8 +517,9 @@ func serve() string {
 		// #169：引擎認得 output_simplified 請求，「輸出簡體字」可以即時切換；目前的值在 RuntimeInfo 的 output_simplified。
 		// 舊引擎沒有這一項，外殼退回 0c-update set output-simplified … -apply（重啟引擎套用）。
 		"output_simplified_live": "true"}
-	// #181：模型從哪裡來（bundled：安裝包內建；user：個人目錄），推論用哪個 Python（bundled、system、custom、missing）。
-	srv.Info["neural_python"] = pythonSource
+	// #181：模型從哪裡來（bundled：安裝包內建；user：個人目錄），worker 從哪裡來（bundled：資料包旁的 neural/；
+	// system：引擎同目錄；custom：-neural-worker；missing）。
+	srv.Info["neural_worker"] = workerSource
 	if selectionSource != "" {
 		srv.Info["selection_source"] = selectionSource
 	}
@@ -596,7 +596,7 @@ func serve() string {
 	if exeErr == nil && (*installWatchMode == "on" || *installWatchMode == "auto" && installWatchEnabled(runtime.GOOS, executable, *data, installs.Default())) {
 		neuralDir := filepath.Join(filepath.Dir(filepath.Clean(*data)), "neural")
 		watch = newInstallWatch([]string{executable, filepath.Join(*data, "manifest.json"),
-			filepath.Join(neuralDir, "sequence_runtime.py"), filepath.Join(neuralDir, "punct_runtime.py"),
+			filepath.Join(neuralDir, neural.WorkerName()), filepath.Join(filepath.Dir(executable), neural.WorkerName()),
 			filepath.Join(neuralDir, "select", "manifest.json"), filepath.Join(neuralDir, "punct", "manifest.json")},
 			runningExecutable(), *installWatchEvery, time.Now())
 		lg.Printf("系統安裝：執行檔或字典被套件管理員換掉時，停手後自己交接到新版（每 %v 檢查）", *installWatchEvery)

@@ -7,7 +7,7 @@ help:
 	@echo 'make assets           下載與這份原始碼相符的字典與模型（RELEASE=vX.Y.Z 指定版本，MODELS=0 只取字典）'
 	@echo 'make upgrade          更新已安裝的 Linux Fcitx5 輸入法（含 git pull）'
 	@echo 'make upgrade PULL=0   使用目前工作目錄，略過 git pull'
-	@echo 'make test-release     驗證套件檢查與隔離安裝／回復流程'
+	@echo 'make test-release     驗證打包檢查與隔離安裝／回復流程（含 go test）、神經推論 C 的測試與 ASan／fuzz'
 	@echo 'make test-source-release  驗證 GitHub 原始碼與模型 tarball 流程'
 	@echo 'make test-arm64       在 arm64（qemu 或 Apple Silicon）跑 core 測試並對照 amd64 的解碼結果'
 	@echo 'python3 scripts/source_release.py --help  建立原始碼發佈檔與另附的模型檔'
@@ -31,9 +31,12 @@ test-upgrade:
 test-sim:
 	go test -count=1 -timeout 60m -run TestSimulated ./internal/autoupdate/ -sim.seeds=300 -sim.days=21
 
+# Linux 套件的安裝、更新、回復與移除在 0c-update（#412）；第二行另與 0.2.18 的 install.py 逐位元組對照（需要 python3）。
 test-release:
 	python3 -m unittest discover -s scripts -p 'test_release.py'
+	go test -count=1 ./internal/linuxinstall/ ./cmd/0c-update/
 	python3 -m unittest discover -s platforms/linux-fcitx5/test -p 'l3_result_test.py'
+	$(MAKE) -C platforms/neural/qsel test test-asan fuzz BUILD=$(abspath build/qsel-test)
 	$(MAKE) test-source-release
 
 test-source-release:
@@ -113,9 +116,9 @@ define install_template
 install -d $(dir $(DESTDIR)$(2)) && sed $(3) $(1) > $(DESTDIR)$(2) && chmod 644 $(DESTDIR)$(2)
 endef
 
-.PHONY: build build-go build-fcitx5 build-settings install uninstall check-version
+.PHONY: build build-go build-neural build-fcitx5 build-settings install uninstall check-version
 
-build: build-go $(if $(filter 1,$(FCITX5)),build-fcitx5) $(if $(filter 1,$(SETTINGS)),$(if $(SETTINGS_BIN),,build-settings))
+build: build-go build-neural $(if $(filter 1,$(FCITX5)),build-fcitx5) $(if $(filter 1,$(SETTINGS)),$(if $(SETTINGS_BIN),,build-settings))
 
 check-version:
 	@test -n '$(VERSION)' || { echo '請指定 VERSION（例如 make VERSION=0.2.3；沒有 git 時無法自動取得）' >&2; exit 1; }
@@ -125,6 +128,10 @@ build-go: check-version
 	@mkdir -p $(SYSBUILD)
 	$(GO) build $(GOBUILDFLAGS) -ldflags '$(GO_LDFLAGS)' -o $(SYSBUILD)/0c-server ./cmd/0c-server
 	$(foreach b,0c-update 0c-mcp $(if $(filter 1,$(IBUS)),0c-ibus),CGO_ENABLED=0 $(GO) build $(GOBUILDFLAGS) -ldflags '$(GO_LDFLAGS)' -o $(SYSBUILD)/$(b) ./cmd/$(b) &&) true
+
+# 神經推論 worker（platforms/neural/qsel，C11＋pthreads）；0c-server 在自己旁邊（libexec）找到它。
+build-neural:
+	$(MAKE) -C platforms/neural/qsel BUILD=$(abspath $(SYSBUILD))/qsel $(abspath $(SYSBUILD))/qsel/0c-neural
 
 build-fcitx5: check-version
 	$(MAKE) -C platforms/linux-fcitx5 BUILD=$(abspath $(SYSBUILD))/fcitx5 SHELL_VERSION=$(VERSION) \
@@ -136,9 +143,10 @@ build-settings: check-version
 
 install: check-version
 	@test -f '$(DATA)/manifest.json' || { echo '找不到字典 $(DATA)/manifest.json；以 DATA=<字典目錄> 指定（0c-ime 原始碼 tarball 在 assets/data）' >&2; exit 1; }
-	@test -x $(SYSBUILD)/0c-server || { echo '請先執行 make build（以同樣的 PREFIX 與 VERSION）' >&2; exit 1; }
+	@test -x $(SYSBUILD)/0c-server -a -x $(SYSBUILD)/qsel/0c-neural || { echo '請先執行 make build（以同樣的 PREFIX 與 VERSION）' >&2; exit 1; }
 	install -Dm755 $(SYSBUILD)/0c-server $(DESTDIR)$(ZC_LIBEXEC)/0c-server
 	install -Dm755 $(SYSBUILD)/0c-update $(DESTDIR)$(ZC_LIBEXEC)/0c-update
+	install -Dm755 $(SYSBUILD)/qsel/0c-neural $(DESTDIR)$(ZC_LIBEXEC)/0c-neural
 	install -Dm755 $(SYSBUILD)/0c-mcp $(DESTDIR)$(BINDIR)/0c-mcp
 	@# 設定、詞彙、模型的命令列入口要打得到；程式本身留在 libexec，判斷系統安裝時會解開連結
 	@if [ -e $(ZC_UPDATE_LINK) -o -L $(ZC_UPDATE_LINK) ] && ! { $(ours_link); }; then \
@@ -148,8 +156,6 @@ install: check-version
 	install -d $(DESTDIR)$(ZC_SHARE)/data
 	cp -R --no-preserve=mode,ownership '$(DATA)/.' $(DESTDIR)$(ZC_SHARE)/data/
 	chmod -R u=rwX,go=rX $(DESTDIR)$(ZC_SHARE)/data
-	install -Dm644 platforms/neural/runtime/sequence_runtime.py $(DESTDIR)$(ZC_SHARE)/neural/sequence_runtime.py
-	install -Dm644 platforms/neural/runtime/punct_runtime.py $(DESTDIR)$(ZC_SHARE)/neural/punct_runtime.py
 ifneq ($(wildcard $(PAIRING_LOCK)),)
 	install -Dm644 '$(PAIRING_LOCK)' $(DESTDIR)$(ZC_SHARE)/neural/pairing.lock.json
 	@grep -q "$$(sha256sum '$(DATA)/manifest.json' | cut -d' ' -f1)" '$(PAIRING_LOCK)' || echo '注意：$(PAIRING_LOCK) 不是 $(DATA) 的配對清單，下載的模型不會啟用' >&2
@@ -176,10 +182,10 @@ endif
 
 uninstall:
 	if $(ours_link); then rm -f $(ZC_UPDATE_LINK); fi
-	rm -f $(DESTDIR)$(ZC_LIBEXEC)/0c-server $(DESTDIR)$(ZC_LIBEXEC)/0c-update $(DESTDIR)$(ZC_LIBEXEC)/0c-ibus \
+	rm -f $(DESTDIR)$(ZC_LIBEXEC)/0c-server $(DESTDIR)$(ZC_LIBEXEC)/0c-update $(DESTDIR)$(ZC_LIBEXEC)/0c-ibus $(DESTDIR)$(ZC_LIBEXEC)/0c-neural \
 	      $(DESTDIR)$(BINDIR)/0c-mcp $(DESTDIR)$(BINDIR)/0c-settings $(DESTDIR)$(ZC_SHARE)/distribution.json \
 	      $(DESTDIR)$(MANDIR)/man1/0c-update.1 $(DESTDIR)$(MANDIR)/man1/0c-mcp.1 \
-	      $(DESTDIR)$(ZC_SHARE)/neural/sequence_runtime.py $(DESTDIR)$(ZC_SHARE)/neural/punct_runtime.py $(DESTDIR)$(ZC_SHARE)/neural/pairing.lock.json \
+	      $(DESTDIR)$(ZC_SHARE)/neural/pairing.lock.json \
 	      $(DESTDIR)$(FCITX5_ADDONDIR)/lib0c.so $(DESTDIR)$(DATAROOTDIR)/fcitx5/addon/0c.conf \
 	      $(DESTDIR)$(DATAROOTDIR)/fcitx5/inputmethod/zuin.conf $(DESTDIR)$(IBUS_COMPONENTDIR)/0c.xml \
 	      $(DESTDIR)$(DATAROOTDIR)/applications/0c-settings.desktop $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/128x128/apps/0c-settings.png \

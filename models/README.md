@@ -17,4 +17,4 @@
 
 字典或模型更新，須由維護者重新驗證並更新固定清單；不在一般建置或安裝時任意改寫綁定。遇到模型不支援的字或讀音，仍依 runtime 的既有規則退回統計選字。
 
-推論 worker 在 `platforms/neural/runtime/`。發行版提供 Python、NumPy 與 ONNX Runtime 執行環境；兩個 tarball 都不攜帶可攜 Python、wheel、訓練 checkpoint 或訓練環境。啟動方式見 [神經推論](../platforms/neural/README.md)。
+0.2.19 起，推論使用 `model.qsel`。從模型 tarball 建置時，請以 `scripts/prepare_neural.py` 轉檔並建置 `0c-neural`，詳見[神經推論](../platforms/neural/README.md)。

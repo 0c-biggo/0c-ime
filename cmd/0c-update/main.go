@@ -203,13 +203,17 @@ func onOff(v bool) string {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("用法：0c-update status|settings|profile|set|models|vocab|api|personal|open-settings|engine|auto|finish|mode|pause|resume|snooze|schedule|verify|check|download|download-now|apply|install|rollback|uninstall [選項]")
+		return fmt.Errorf("用法：0c-update status|settings|profile|set|models|vocab|api|personal|open-settings|engine|auto|finish|mode|pause|resume|snooze|schedule|verify|check|notes|download|download-now|apply|install|rollback|uninstall|bundle [選項]")
 	}
 	action := args[0]
 	switch action {
 	case "selftest":
 		// #293：新版更新器換上穩定副本前的自我測試。只讀，不經過下面的帳號轉換與交給其他安裝的步驟。
 		return selftestCommand(args[1:])
+	case "bundle":
+		// Linux 完整套件的安裝工具（#412，取代套件的 install.py）。套件裡的 install.py 與舊的更新器都轉到這裡；
+		// 跟 install.py 一樣只處理指定的家目錄，不經過下面的帳號轉換與交給其他安裝的步驟。
+		return bundleCommand(args[1:])
 	case "install-staged":
 		// #292：舊的更新器核對完套件後交給新版安裝（固定契約見 handover.go）。不列在用法裡。
 		return installStagedCommand(args[1:])
@@ -246,6 +250,8 @@ func run(args []string) error {
 		return openSettings(args[1:])
 	case "download-now":
 		return downloadNowCommand(args[1:])
+	case "notes": // 更新內容（#410）
+		return notesCommand(args[1:])
 	case "engine":
 		if len(args) != 1 {
 			return fmt.Errorf("engine 不接受參數")
@@ -267,7 +273,7 @@ func run(args []string) error {
 		}
 		return refuseOtherAccount()
 	case "after-install":
-		// 內部用：使用者直接執行套件的 install.py install 時，由它在裝好後呼叫（#276）。那條路不經過 afterInstall，
+		// 內部用：使用者直接執行套件的安裝工具（bundle install，或舊版的 install.py install）時，由它在裝好後呼叫（#276）。那條路不經過 afterInstall，
 		// 沒有自動更新排程，應用程式選單也一直沒有「靈犀注音設定」；這裡補做一行安裝裝完後的同一組步驟。不列在用法裡。
 		if len(args) != 1 {
 			return fmt.Errorf("after-install 不接受參數")

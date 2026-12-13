@@ -9,6 +9,7 @@
 *.pt binary
 *.onnx binary
 *.safetensors binary
+*.cmd text eol=crlf
 
 # TSV cases retain empty trailing columns.
 testdata/cases/*.tsv whitespace=-blank-at-eol

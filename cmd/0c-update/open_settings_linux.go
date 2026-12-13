@@ -91,7 +91,7 @@ func ensureSettingsEntry() {
 	}
 }
 
-// iconsChanged 請目前工作階段的 KDE 重新掃描圖示目錄（與 install.py 的 refresh_kde_icons 同一個廣播，#227）。
+// iconsChanged 請目前工作階段的 KDE 重新掃描圖示目錄（與安裝工具的 refreshKDEIcons 同一個廣播，#227）。
 // 選單項目的圖示寫在 hicolor/128x128/apps；第一次安裝時這個目錄才建立，Plasma 的啟動器不重新掃描就只顯示
 // 空白圖示，要重新登入才有（#276）。其他桌面沒有人收這個訊號；沒有工作階段匯流排（例如背景更新）時不連線。
 var iconsChanged = func() {

@@ -839,28 +839,25 @@ func installLiveBundle(ctx context.Context, root string, r *update.Release, env 
 	if _, legacy := r.Files[update.LinuxLegacyServer]; legacy {
 		return fmt.Errorf("舊 zuin-* 套件請使用 rollback")
 	}
-	cmd := exec.CommandContext(ctx, "python3", filepath.Join(root, "install.py"), "install")
-	cmd.Env = append(append(os.Environ(), "ZC_MANAGED_RELOAD=1", updaterEnv), env...)
-	out, err := cmd.CombinedOutput()
+	out, err := runBundle(ctx, bundleInstallerFor(root), []string{"install", "--bundle", root},
+		append([]string{"ZC_MANAGED_RELOAD=1", updaterEnv}, env...), true)
 	// 舊版安裝器不認得 managed reload 的提示設定。
-	text := strings.ReplaceAll(string(out), "登出再登入後，Fcitx5 會載入「靈犀注音」。", "更新器將重新載入輸入法並核對生效。")
+	text := strings.ReplaceAll(out, "登出再登入後，Fcitx5 會載入「靈犀注音」。", "更新器將重新載入輸入法並核對生效。")
 	fmt.Print(text)
 	if err != nil {
-		return fmt.Errorf("完整安裝失敗：%s (%w)", strings.TrimSpace(text), err)
+		return bundleError("完整安裝失敗", text, err)
 	}
 	return nil
 }
 
 func rollbackLiveBundle(ctx context.Context, base, backup string) error {
-	script := filepath.Join(base, "tools/install.py")
+	exe := installedInstaller(base)
 	err := withPointerSetAside(base, backup, func() error {
-		cmd := exec.CommandContext(ctx, "python3", script, "rollback", "--backup", backup)
-		cmd.Env = append(os.Environ(), "ZC_MANAGED_RELOAD=1")
-		out, err := cmd.CombinedOutput()
-		text := strings.ReplaceAll(string(out), "重新登入後生效。", "套件已回復，更新器正在恢復輸入法。")
+		out, err := runBundle(ctx, exe, rollbackArgs(backup, false), []string{"ZC_MANAGED_RELOAD=1"}, true)
+		text := strings.ReplaceAll(out, "重新登入後生效。", "套件已回復，更新器正在恢復輸入法。")
 		fmt.Print(text)
 		if err != nil {
-			return fmt.Errorf("回復套件失敗：%s (%w)", strings.TrimSpace(text), err)
+			return bundleError("回復套件失敗", text, err)
 		}
 		return nil
 	})

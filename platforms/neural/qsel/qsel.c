@@ -1,5 +1,8 @@
 /* qsel: see qsel.h and README.md.
  *
+ * 桌面（qsel v2）另外跑 fp32 權重的選字模型與補標點的雙向 encoder：線性層照 fp32 乘加，
+ * 不量化；x86 另編一份 AVX2＋FMA 版本，由 qsel_dispatch.c 依 CPU 選用（見 README）。
+ *
  * Numerics follow model.onnx under onnxruntime's CPU provider with fp32 compute
  * (MatMulNBits accuracy_level 1): every 4-bit weight is dequantized as
  * (q - 8) * scale and multiplied in fp32; GELU (erf), softmax and the log softmax
@@ -13,24 +16,39 @@
 #if defined(__linux__) || defined(__ANDROID__)
 #define _GNU_SOURCE
 #endif
+#ifdef QSEL_VARIANT /* qsel_dispatch.c 依 CPU 選一份；名稱見 qsel_variant.h */
+#include "qsel_variant.h"
+#endif
 #include "qsel.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <math.h>
-#include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include "qsel_win.h" /* pthreads 與 mmap 的 Win32 版本 */
+#else
+#include <fcntl.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #define QSEL_NEON 1
 #else
 #define QSEL_NEON 0
+#endif
+
+/* x86：以 -mavx2 -mfma（MSVC 為 /arch:AVX2，同時開放 FMA）編譯的那一份用 AVX2 的核心；其他照一般 C（SSE2）。 */
+#if !QSEL_NEON && defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+#include <immintrin.h>
+#define QSEL_AVX2 1
+#else
+#define QSEL_AVX2 0
 #endif
 
 /* -DQSEL_ACCELERATE (Apple): the matrix products go to Accelerate's cblas_sgemm on
@@ -48,7 +66,7 @@
 
 /* ---- file format (see qsel_convert.py) ---- */
 
-#define QSEL_VERSION 1
+#define QSEL_VERSION 2 /* 1：手機的 q4 選字模型；2：另記模型種類（offset 20），權重可為 fp32 */
 #define HDR_FIXED 424
 #define HDR_ENTRY 32
 #define MAX_LAYERS 32
@@ -58,6 +76,8 @@ enum { DT_F32 = 1, DT_Q4B16 = 2, DT_I64 = 3 };
 enum {
     S_EMB_NORM, S_FINAL_NORM, S_HEAD_DENSE, S_HEAD_NORM, S_DEC_EMB, S_BASE_EMB, S_TONE_EMB,
     S_TYPE_EMB, S_OUT_IDS, S_OUT_BIAS, S_OUT_Q, S_OUT_S,
+    /* 補標點的分類頭：Linear(D, D)＋GELU＋Linear(D, classes)，各有 bias */
+    S_CLS1_W = 12, S_CLS1_B, S_CLS2_W, S_CLS2_B,
     S_LAYER0 = 16, S_LAYER_STRIDE = 16,
 };
 enum {
@@ -77,9 +97,11 @@ enum {
 #define ATT_ROWS 16  /* query rows per attention task */
 #define VCHUNK 256   /* vocabulary rows per output task (fixed, so results do not depend on threads) */
 
+/* 線性層的權重 [n][k]：4-bit 區塊（q、s）或 fp32（f，桌面）。兩種的列都是連續的 k 個元素。 */
 typedef struct {
     const uint8_t *q; /* [n][k/16][8]: element 2j of a block is the low nibble of byte j */
     const float *s;   /* [n][k/16] */
+    const float *f;   /* fp32 [n][k]；有 f 時 q、s 為 NULL */
     int n, k;
 } q4mat;
 
@@ -98,12 +120,17 @@ struct qsel_model {
     const uint8_t *data;
     size_t data_len;
 
+    int kind; /* QSEL_SELECT 或 QSEL_PUNCT */
     int D, layers, heads, hd, inter, vocab, n_bases, n_tones, n_types, n_out, reading_type;
     float eps, scale, inv_freq[64];
     const float *emb_norm, *final_norm, *head_dense, *head_norm, *dec_emb, *base_emb, *tone_emb,
         *type_emb, *out_bias;
     const int64_t *out_ids;
     q4mat out;
+    /* 補標點：分類頭（n_cls 類） */
+    int n_cls;
+    q4mat cls1, cls2;
+    const float *cls1_b, *cls2_b;
     layer_t layer[MAX_LAYERS];
 
     /* threads */
@@ -112,11 +139,13 @@ struct qsel_model {
     pthread_mutex_t mu;
     pthread_cond_t go, done;
     unsigned gen;
-    int stop, active, started;
+    int stop, started;
     task_fn fn;
     void *ctx;
     int ntasks;
-    atomic_int next;
+    /* claim 的高 32 位是這一輪的 gen、低 32 位是下一個工作；pending 是還沒做完的工作數。 */
+    _Atomic uint64_t claim;
+    atomic_int pending;
     pthread_mutex_t call;
 
     /* 前綴快取（qsel_set_prefix_cache），由 call 保護：上一次呼叫前 pc_rows 列每一層的
@@ -144,6 +173,27 @@ const char *qsel_strerror(int code) {
 
 /* ---- thread pool ---- */
 
+/* 領一個這一輪（gen）的工作；這一輪的工作領完了、或已經是下一輪時回傳 -1。 */
+static int claim_task(qsel_model *m, unsigned gen, int n) {
+    uint64_t c = atomic_load(&m->claim);
+    for (;;) {
+        if ((unsigned)(c >> 32) != gen || (int)(uint32_t)c >= n) return -1;
+        if (atomic_compare_exchange_weak(&m->claim, &c, c + 1)) return (int)(uint32_t)c;
+    }
+}
+
+/* 做完一個工作；最後一個叫醒等著的 run()。 */
+static void finish_task(qsel_model *m) {
+    if (atomic_fetch_sub(&m->pending, 1) == 1) {
+        pthread_mutex_lock(&m->mu);
+        pthread_cond_signal(&m->done);
+        pthread_mutex_unlock(&m->mu);
+    }
+}
+
+/* run() 只等工作做完，不等每個執行緒報到：CPU 被別的程式占滿時，沒被排到的執行緒不會拖住這一輪
+ * （它晚醒來時這一輪的工作已經領完，claim 的 gen 也對不上，什麼都不做）。fn、ctx 只在這一輪的工作
+ * 還沒做完時讀：領得到工作就表示 run() 還在等。 */
 static void *worker(void *arg) {
     qsel_model *m = arg;
     int id;
@@ -158,9 +208,11 @@ static void *worker(void *arg) {
         void *ctx = m->ctx;
         int n = m->ntasks;
         pthread_mutex_unlock(&m->mu);
-        for (int t; (t = atomic_fetch_add(&m->next, 1)) < n;) fn(ctx, t, id);
+        for (int t; (t = claim_task(m, seen, n)) >= 0;) {
+            fn(ctx, t, id);
+            finish_task(m);
+        }
         pthread_mutex_lock(&m->mu);
-        if (--m->active == 0) pthread_cond_signal(&m->done);
     }
     pthread_mutex_unlock(&m->mu);
     return NULL;
@@ -175,14 +227,18 @@ static void run(qsel_model *m, task_fn fn, void *ctx, int ntasks) {
     m->fn = fn;
     m->ctx = ctx;
     m->ntasks = ntasks;
-    atomic_store(&m->next, 0);
-    m->active = m->threads - 1;
     m->gen++;
+    atomic_store(&m->pending, ntasks);
+    atomic_store(&m->claim, (uint64_t)m->gen << 32);
+    unsigned gen = m->gen;
     pthread_cond_broadcast(&m->go);
     pthread_mutex_unlock(&m->mu);
-    for (int t; (t = atomic_fetch_add(&m->next, 1)) < ntasks;) fn(ctx, t, 0);
+    for (int t; (t = claim_task(m, gen, ntasks)) >= 0;) {
+        fn(ctx, t, 0);
+        finish_task(m);
+    }
     pthread_mutex_lock(&m->mu);
-    while (m->active > 0) pthread_cond_wait(&m->done, &m->mu);
+    while (atomic_load(&m->pending) > 0) pthread_cond_wait(&m->done, &m->mu);
     pthread_mutex_unlock(&m->mu);
 }
 
@@ -200,6 +256,15 @@ static uint32_t crc32(const uint8_t *p, size_t n) {
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static uint64_t rd64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
 
+#ifdef _WIN32
+static int map_file(const char *path, uint8_t **out, size_t *len) {
+    void *p = qsel_map_readonly(path, len);
+    if (!p) return QSEL_EIO;
+    *out = p;
+    return QSEL_OK;
+}
+#define munmap qsel_unmap
+#else
 static int map_file(const char *path, uint8_t **out, size_t *len) {
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return QSEL_EIO;
@@ -221,6 +286,7 @@ static int map_file(const char *path, uint8_t **out, size_t *len) {
     *len = (size_t)st.st_size;
     return QSEL_OK;
 }
+#endif
 
 typedef struct {
     int present, dtype;
@@ -234,11 +300,20 @@ static int get(const entry_t *e, int slot, int dtype, uint32_t rows, uint32_t co
     return 1;
 }
 
+/* 線性層：v1 一定是 4-bit（qslot 與 qslot+1 的 scale）；v2 也可以是 fp32 [n][k]（只用 qslot）。
+ * k 必須是 32 的倍數（4-bit 一次還原兩個區塊；fp32 的核心一次讀 4 個 k）。 */
 static int get_q4(const entry_t *e, int qslot, int n, int k, q4mat *w) {
     const void *q, *s;
-    if (k % 32 || !get(e, qslot, DT_Q4B16, n, k, &q) || !get(e, qslot + 1, DT_F32, n, k / 16, &s)) return 0;
-    w->q = q;
-    w->s = s;
+    memset(w, 0, sizeof *w);
+    if (k % 32) return 0;
+    if (e[qslot].present && e[qslot].dtype == DT_F32) {
+        if (!get(e, qslot, DT_F32, n, k, &q) || e[qslot + 1].present) return 0;
+        w->f = q;
+    } else {
+        if (!get(e, qslot, DT_Q4B16, n, k, &q) || !get(e, qslot + 1, DT_F32, n, k / 16, &s)) return 0;
+        w->q = q;
+        w->s = s;
+    }
     w->n = n;
     w->k = k;
     return 1;
@@ -246,9 +321,16 @@ static int get_q4(const entry_t *e, int qslot, int n, int k, q4mat *w) {
 
 static int parse(qsel_model *m) {
     const uint8_t *h = m->map;
-    if (m->map_len < HDR_FIXED || memcmp(h, "0CQSEL1\0", 8) != 0 || rd32(h + 8) != QSEL_VERSION) return QSEL_EFORMAT;
+    uint32_t version = m->map_len < HDR_FIXED ? 0 : rd32(h + 8);
+    if (m->map_len < HDR_FIXED || memcmp(h, "0CQSEL1\0", 8) != 0 || version < 1 || version > QSEL_VERSION)
+        return QSEL_EFORMAT;
+    m->kind = version == 1 ? QSEL_SELECT : (int)rd32(h + 20);
+    if (m->kind != QSEL_SELECT && m->kind != QSEL_PUNCT) return QSEL_EFORMAT;
     uint32_t hbytes = rd32(h + 12);
     if (hbytes < HDR_FIXED || hbytes > m->map_len) return QSEL_EFORMAT;
+    /* Bound the CRC scratch allocation by the format, even for large mapped files. */
+    uint32_t nt = rd32(h + 416);
+    if (nt > MAX_TENSORS || (uint64_t)HDR_FIXED + (uint64_t)nt * HDR_ENTRY != hbytes) return QSEL_EFORMAT;
     {
         uint8_t *copy = malloc(hbytes);
         if (!copy) return QSEL_ENOMEM;
@@ -283,14 +365,13 @@ static int parse(qsel_model *m) {
     memcpy(&m->eps, h + 152, 4);
     memcpy(&m->scale, h + 156, 4);
     memcpy(m->inv_freq, h + 160, sizeof m->inv_freq);
-    if (block != 16 || m->D <= 0 || m->D > 4096 || m->D % 16 || m->layers < 1 || m->layers > MAX_LAYERS ||
-        m->heads < 1 || m->hd < 8 || m->hd % 8 || m->hd > 128 || m->heads * m->hd != m->D || m->inter <= 0 ||
-        m->inter % 16 || m->inter > 16384 || m->vocab <= 0 || m->vocab > (1 << 24) || m->n_bases <= 0 ||
-        m->n_tones <= 0 || m->n_types <= 0 || m->n_out <= 0 || m->n_out > m->vocab ||
+    int select = m->kind == QSEL_SELECT;
+    if (block != 16 || m->D <= 0 || m->D > 4096 || m->D % 32 || m->layers < 1 || m->layers > MAX_LAYERS ||
+        m->heads < 1 || m->heads > m->D || m->hd < 8 || m->hd % 8 || m->hd > 128 || m->heads * m->hd != m->D || m->inter <= 0 ||
+        m->inter % 32 || m->inter > 16384 || m->vocab <= 0 || m->vocab > (1 << 24) || m->n_types <= 0 ||
+        (select && (m->n_bases <= 0 || m->n_tones <= 0 || m->n_out <= 0 || m->n_out > m->vocab)) ||
         !(m->eps > 0 && m->eps < 1) || !(m->scale > 0 && m->scale < 1e3f))
         return QSEL_EFORMAT;
-    uint32_t nt = rd32(h + 416);
-    if (nt > MAX_TENSORS || (uint64_t)HDR_FIXED + (uint64_t)nt * HDR_ENTRY != hbytes) return QSEL_EFORMAT;
     entry_t e[MAX_TENSORS];
     memset(e, 0, sizeof e);
     for (uint32_t i = 0; i < nt; i++) {
@@ -298,10 +379,14 @@ static int parse(qsel_model *m) {
         uint32_t slot = rd32(t), dtype = rd32(t + 4), rows = rd32(t + 8), cols = rd32(t + 12);
         uint64_t off = rd64(t + 16), len = rd64(t + 24);
         if (slot >= MAX_TENSORS || e[slot].present || off % 64 || off > dlen || len > dlen - off) return QSEL_EFORMAT;
-        uint64_t want = dtype == DT_F32 ? (uint64_t)rows * cols * 4
-                        : dtype == DT_I64 ? (uint64_t)rows * cols * 8
-                        : dtype == DT_Q4B16 ? (uint64_t)rows * cols / 2 : 0;
-        if (want == 0 || want != len || (dtype == DT_Q4B16 && cols % 16)) return QSEL_EFORMAT;
+        uint64_t elements = (uint64_t)rows * cols;
+        if (!elements) return QSEL_EFORMAT;
+        if (dtype == DT_Q4B16) {
+            if (cols % 16 || len != elements / 2) return QSEL_EFORMAT;
+        } else {
+            unsigned width = dtype == DT_F32 ? 4 : dtype == DT_I64 ? 8 : 0;
+            if (!width || elements > UINT64_MAX / width || len != elements * width) return QSEL_EFORMAT;
+        }
         e[slot] = (entry_t){1, (int)dtype, rows, cols, m->data + off};
     }
     const void *p;
@@ -312,12 +397,30 @@ static int parse(qsel_model *m) {
     NEED(S_HEAD_DENSE, DT_F32, D, D, m->head_dense);
     NEED(S_HEAD_NORM, DT_F32, 1, D, m->head_norm);
     NEED(S_DEC_EMB, DT_F32, m->vocab, D, m->dec_emb);
-    NEED(S_BASE_EMB, DT_F32, m->n_bases, D, m->base_emb);
-    NEED(S_TONE_EMB, DT_F32, m->n_tones, D, m->tone_emb);
     NEED(S_TYPE_EMB, DT_F32, m->n_types, D, m->type_emb);
-    NEED(S_OUT_IDS, DT_I64, 1, m->n_out, m->out_ids);
-    NEED(S_OUT_BIAS, DT_F32, 1, m->vocab, m->out_bias);
-    if (!get_q4(e, S_OUT_Q, m->vocab, D, &m->out)) return QSEL_EFORMAT;
+    if (select) {
+        NEED(S_BASE_EMB, DT_F32, m->n_bases, D, m->base_emb);
+        NEED(S_TONE_EMB, DT_F32, m->n_tones, D, m->tone_emb);
+        NEED(S_OUT_IDS, DT_I64, 1, m->n_out, m->out_ids);
+        NEED(S_OUT_BIAS, DT_F32, 1, m->vocab, m->out_bias);
+        if (!get_q4(e, S_OUT_Q, m->vocab, D, &m->out)) return QSEL_EFORMAT;
+        if (version == 1 && m->out.f) return QSEL_EFORMAT;
+    } else {
+        /* 補標點：分類頭；沒有讀音嵌入與詞表輸出層 */
+        if (!e[S_CLS2_W].present || e[S_CLS2_W].cols != (uint32_t)D) return QSEL_EFORMAT;
+        m->n_cls = (int)e[S_CLS2_W].rows;
+        if (m->n_cls < 2 || m->n_cls > 64) return QSEL_EFORMAT;
+        if (!get(e, S_CLS1_W, DT_F32, D, D, &p)) return QSEL_EFORMAT;
+        m->cls1 = (q4mat){NULL, NULL, p, D, D};
+        if (!get(e, S_CLS2_W, DT_F32, m->n_cls, D, &p)) return QSEL_EFORMAT;
+        m->cls2 = (q4mat){NULL, NULL, p, m->n_cls, D};
+        NEED(S_CLS1_B, DT_F32, 1, D, m->cls1_b);
+        NEED(S_CLS2_B, DT_F32, 1, m->n_cls, m->cls2_b);
+        for (int s = S_BASE_EMB; s <= S_TONE_EMB; s++)
+            if (e[s].present) return QSEL_EFORMAT;
+        for (int s = S_OUT_IDS; s <= S_OUT_S; s++)
+            if (e[s].present) return QSEL_EFORMAT;
+    }
     for (int l = 0; l < m->layers; l++) {
         int b = S_LAYER0 + l * S_LAYER_STRIDE;
         layer_t *ly = &m->layer[l];
@@ -332,11 +435,13 @@ static int parse(qsel_model *m) {
             !get_q4(e, b + L_V_Q, D, D, &ly->wv) || !get_q4(e, b + L_O_Q, D, D, &ly->wo) ||
             !get_q4(e, b + L_UP_Q, 2 * m->inter, D, &ly->up) || !get_q4(e, b + L_DOWN_Q, D, m->inter, &ly->down))
             return QSEL_EFORMAT;
+        if (version == 1 && (ly->wq.f || ly->wk.f || ly->wv.f || ly->wo.f || ly->up.f || ly->down.f)) return QSEL_EFORMAT;
     }
 #undef NEED
     for (int i = 0; i < m->n_out; i++)
         if (m->out_ids[i] < 0 || m->out_ids[i] >= m->vocab) return QSEL_EFORMAT;
     /* The embedding table is read a few rows at a time: no readahead around them. */
+#ifndef _WIN32
     {
         uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
         uintptr_t a = (uintptr_t)m->dec_emb, z = a + (uintptr_t)m->vocab * D * 4;
@@ -344,6 +449,7 @@ static int parse(qsel_model *m) {
         z &= ~(pg - 1);
         if (z > a) madvise((void *)a, z - a, MADV_RANDOM);
     }
+#endif
     return QSEL_OK;
 }
 
@@ -424,8 +530,13 @@ void qsel_close(qsel_model *m) {
 void qsel_release_pages(qsel_model *m) {
     pthread_mutex_lock(&m->call);
     prefix_free(m); /* 快取是一般的 dirty 記憶體，最先還 */
+#ifdef _WIN32
+    /* 映射的頁是乾淨的，從工作集拿掉就好；這個行程只有模型 */
+    SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
+#else
     madvise(m->map, m->map_len, MADV_DONTNEED);
     if (m->dmap) madvise(m->dmap, m->dmap_len, MADV_DONTNEED);
+#endif
     pthread_mutex_unlock(&m->call);
 }
 
@@ -434,6 +545,11 @@ void qsel_release_pages(qsel_model *m) {
 /* Rows [n0, n0+nr) of w as fp32, row-major [nr][k]; with nr < NT, zero rows up to NT. */
 static void dequant(const q4mat *w, int n0, int nr, float *panel) {
     int kb = w->k / 16;
+    if (w->f) {
+        memcpy(panel, w->f + (size_t)n0 * w->k, (size_t)nr * w->k * 4);
+        if (nr < NT) memset(panel + (size_t)nr * w->k, 0, (size_t)(NT - nr) * w->k * 4);
+        return;
+    }
     for (int r = 0; r < nr; r++) {
         const uint8_t *q = w->q + (size_t)(n0 + r) * kb * 8;
         const float *s = w->s + (size_t)(n0 + r) * kb;
@@ -555,6 +671,45 @@ static void kernel(const float *w, int ldw, const float *xt, int k, int wide, fl
     if (wide) kernel8(w, ldw, xt, k, c);
     else kernel4(w, ldw, xt, k, c);
 }
+#elif QSEL_AVX2
+/* 8 列權重 x 一塊 8 列活化值：每個 k 讀一次活化值（8 列），權重逐列廣播；8 個累加器。
+ * 跟一般 C 版本同樣的運算順序（每個 k 依序 FMA），只是 FMA 不另外捨入。 */
+static void kernel(const float *w, int ldw, const float *xt, int k, int wide, float *c) {
+    (void)wide;
+    __m256 a0 = _mm256_setzero_ps(), a1 = a0, a2 = a0, a3 = a0, a4 = a0, a5 = a0, a6 = a0, a7 = a0;
+    const float *w1 = w + ldw, *w2 = w + 2 * (size_t)ldw, *w3 = w + 3 * (size_t)ldw, *w4 = w + 4 * (size_t)ldw,
+                *w5 = w + 5 * (size_t)ldw, *w6 = w + 6 * (size_t)ldw, *w7 = w + 7 * (size_t)ldw;
+    for (int p = 0; p < k; p++) {
+        __m256 xv = _mm256_loadu_ps(xt + (size_t)p * 8);
+        a0 = _mm256_fmadd_ps(_mm256_broadcast_ss(w + p), xv, a0);
+        a1 = _mm256_fmadd_ps(_mm256_broadcast_ss(w1 + p), xv, a1);
+        a2 = _mm256_fmadd_ps(_mm256_broadcast_ss(w2 + p), xv, a2);
+        a3 = _mm256_fmadd_ps(_mm256_broadcast_ss(w3 + p), xv, a3);
+        a4 = _mm256_fmadd_ps(_mm256_broadcast_ss(w4 + p), xv, a4);
+        a5 = _mm256_fmadd_ps(_mm256_broadcast_ss(w5 + p), xv, a5);
+        a6 = _mm256_fmadd_ps(_mm256_broadcast_ss(w6 + p), xv, a6);
+        a7 = _mm256_fmadd_ps(_mm256_broadcast_ss(w7 + p), xv, a7);
+    }
+    _mm256_storeu_ps(c, a0), _mm256_storeu_ps(c + 8, a1), _mm256_storeu_ps(c + 16, a2), _mm256_storeu_ps(c + 24, a3);
+    _mm256_storeu_ps(c + 32, a4), _mm256_storeu_ps(c + 40, a5), _mm256_storeu_ps(c + 48, a6), _mm256_storeu_ps(c + 56, a7);
+}
+#elif defined(_MSC_VER)
+static void kernel(const float *w, int ldw, const float *xt, int k, int wide, float *c) {
+    /* MSVC has no vector extensions: plain loops, the same order of operations */
+    float acc[8][8] = {{0}};
+    for (int p = 0; p < k; p++) {
+        const float *xv = xt + (size_t)p * 8;
+        for (int n = 0; n < 8; n++) {
+            float wv = w[(size_t)n * ldw + p];
+            for (int m = 0; m < 8; m++) acc[n][m] += wv * xv[m];
+        }
+    }
+    for (int n = 0; n < 8; n++) {
+        memcpy(c + n * 8, acc[n], sizeof acc[n]);
+        if (!wide)
+            for (int m = 4; m < 8; m++) c[n * 8 + m] = 0;
+    }
+}
 #else
 static void kernel(const float *w, int ldw, const float *xt, int k, int wide, float *c) {
     /* portable (GCC/Clang vector extensions): the same order of operations */
@@ -607,6 +762,18 @@ static float dot(const float *a, const float *b, int n) {
         s1 = vfmaq_f32(s1, vld1q_f32(a + i + 4), vld1q_f32(b + i + 4));
     }
     return vaddvq_f32(vaddq_f32(s0, s1));
+#elif QSEL_AVX2
+    __m256 s0 = _mm256_setzero_ps(), s1 = s0;
+    int i = 0;
+    for (; i + 16 <= n; i += 16) {
+        s0 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), s0);
+        s1 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i + 8), _mm256_loadu_ps(b + i + 8), s1);
+    }
+    for (; i < n; i += 8) s0 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), s0);
+    s0 = _mm256_add_ps(s0, s1);
+    __m128 h = _mm_add_ps(_mm256_castps256_ps128(s0), _mm256_extractf128_ps(s0, 1));
+    h = _mm_add_ps(h, _mm_movehl_ps(h, h));
+    return _mm_cvtss_f32(_mm_add_ss(h, _mm_shuffle_ps(h, h, 1)));
 #else
     float s[4] = {0};
     for (int i = 0; i < n; i += 4)
@@ -618,6 +785,35 @@ static float dot(const float *a, const float *b, int n) {
 /* LayerNormalization without bias. Mean and variance are taken in two passes in
  * double: against a float64 evaluation of the same graph this is about 3x closer
  * than onnxruntime is (and than float sums of x and x*x, which drift on long inputs). */
+#if QSEL_AVX2
+static inline double hsum4d(__m256d v) {
+    __m128d h = _mm_add_pd(_mm256_castpd256_pd128(v), _mm256_extractf128_pd(v, 1));
+    return _mm_cvtsd_f64(_mm_add_sd(h, _mm_unpackhi_pd(h, h)));
+}
+/* 同樣兩段 double，四個 lane 一起加（n % 8 == 0） */
+static void layernorm(const float *x, const float *w, float *y, int n, float eps) {
+    __m256d s0 = _mm256_setzero_pd(), s1 = s0;
+    for (int i = 0; i < n; i += 8) {
+        s0 = _mm256_add_pd(s0, _mm256_cvtps_pd(_mm_loadu_ps(x + i)));
+        s1 = _mm256_add_pd(s1, _mm256_cvtps_pd(_mm_loadu_ps(x + i + 4)));
+    }
+    double mean = hsum4d(_mm256_add_pd(s0, s1)) / n;
+    __m256d mv = _mm256_set1_pd(mean);
+    s0 = s1 = _mm256_setzero_pd();
+    for (int i = 0; i < n; i += 8) {
+        __m256d d0 = _mm256_sub_pd(_mm256_cvtps_pd(_mm_loadu_ps(x + i)), mv);
+        __m256d d1 = _mm256_sub_pd(_mm256_cvtps_pd(_mm_loadu_ps(x + i + 4)), mv);
+        s0 = _mm256_fmadd_pd(d0, d0, s0);
+        s1 = _mm256_fmadd_pd(d1, d1, s1);
+    }
+    double var = hsum4d(_mm256_add_pd(s0, s1));
+    float m = (float)mean, den = (float)sqrt(var / n + eps);
+    __m256 m8 = _mm256_set1_ps(m), d8 = _mm256_set1_ps(den);
+    for (int i = 0; i < n; i += 8)
+        _mm256_storeu_ps(y + i, _mm256_mul_ps(_mm256_div_ps(_mm256_sub_ps(_mm256_loadu_ps(x + i), m8), d8),
+                                              _mm256_loadu_ps(w + i)));
+}
+#else
 static void layernorm(const float *x, const float *w, float *y, int n, float eps) {
     double mean = 0, var = 0;
     for (int i = 0; i < n; i++) mean += x[i];
@@ -626,6 +822,7 @@ static void layernorm(const float *x, const float *w, float *y, int n, float eps
     float m = (float)mean, den = (float)sqrt(var / n + eps);
     for (int i = 0; i < n; i++) y[i] = (x[i] - m) / den * w[i];
 }
+#endif
 
 static inline float gelu(float x) { return x * (0.5f * (erff(x / 1.41421354f) + 1.0f)); }
 
@@ -676,11 +873,58 @@ static inline float32x4_t vgeluq(float32x4_t x) {
 }
 #endif
 
+#if QSEL_AVX2
+/* 上面 NEON 的 exp 與 erf 近似，8 個 lane */
+static inline __m256 vexp8(__m256 x) {
+    __m256 xc = _mm256_min_ps(_mm256_max_ps(x, _mm256_set1_ps(-87.3f)), _mm256_set1_ps(88.3f));
+    __m256 n = _mm256_round_ps(_mm256_mul_ps(xc, _mm256_set1_ps(1.44269504088896341f)),
+                               _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+    __m256 r = _mm256_fnmadd_ps(n, _mm256_set1_ps(0.693359375f), xc);
+    r = _mm256_fnmadd_ps(n, _mm256_set1_ps(-2.12194440e-4f), r);
+    __m256 p = _mm256_set1_ps(1.9875691500e-4f);
+    p = _mm256_fmadd_ps(p, r, _mm256_set1_ps(1.3981999507e-3f));
+    p = _mm256_fmadd_ps(p, r, _mm256_set1_ps(8.3334519073e-3f));
+    p = _mm256_fmadd_ps(p, r, _mm256_set1_ps(4.1665795894e-2f));
+    p = _mm256_fmadd_ps(p, r, _mm256_set1_ps(1.6666665459e-1f));
+    p = _mm256_fmadd_ps(p, r, _mm256_set1_ps(5.0000001201e-1f));
+    p = _mm256_add_ps(_mm256_fmadd_ps(p, _mm256_mul_ps(r, r), r), _mm256_set1_ps(1.0f));
+    __m256i e = _mm256_slli_epi32(_mm256_add_epi32(_mm256_cvtps_epi32(n), _mm256_set1_epi32(127)), 23);
+    __m256 y = _mm256_mul_ps(p, _mm256_castsi256_ps(e));
+    return _mm256_andnot_ps(_mm256_cmp_ps(x, _mm256_set1_ps(-87.3f), _CMP_LT_OQ), y);
+}
+
+static inline __m256 verf8(__m256 x) {
+    __m256 sign = _mm256_set1_ps(-0.0f);
+    __m256 z = _mm256_andnot_ps(sign, x), z2 = _mm256_mul_ps(z, z);
+    __m256 s = _mm256_set1_ps(0.004730028100311756f);
+    s = _mm256_fmadd_ps(s, z2, _mm256_set1_ps(-0.02676357887685299f));
+    s = _mm256_fmadd_ps(s, z2, _mm256_set1_ps(0.11282932758331299f));
+    s = _mm256_fmadd_ps(s, z2, _mm256_set1_ps(-0.37612614035606384f));
+    s = _mm256_fmadd_ps(s, z2, _mm256_set1_ps(1.128379225730896f));
+    s = _mm256_mul_ps(s, z);
+    __m256 t = _mm256_div_ps(_mm256_set1_ps(1.0f), _mm256_fmadd_ps(z, _mm256_set1_ps(0.5f), _mm256_set1_ps(1.0f)));
+    static const float c[10] = {0.17087277f, -0.82215223f, 1.48851587f, -1.13520398f, 0.27886807f,
+                                -0.18628806f, 0.09678418f, 0.37409196f, 1.00002368f, -1.26551223f};
+    __m256 q = _mm256_set1_ps(c[0]);
+    for (int i = 1; i < 10; i++) q = _mm256_fmadd_ps(q, t, _mm256_set1_ps(c[i]));
+    __m256 big = _mm256_fnmadd_ps(t, vexp8(_mm256_sub_ps(q, z2)), _mm256_set1_ps(1.0f));
+    __m256 r = _mm256_blendv_ps(big, s, _mm256_cmp_ps(z, _mm256_set1_ps(0.5f), _CMP_LT_OQ));
+    return _mm256_or_ps(r, _mm256_and_ps(sign, x));
+}
+
+static inline __m256 vgelu8(__m256 x) {
+    __m256 e = verf8(_mm256_div_ps(x, _mm256_set1_ps(1.41421354f)));
+    return _mm256_mul_ps(x, _mm256_mul_ps(_mm256_set1_ps(0.5f), _mm256_add_ps(e, _mm256_set1_ps(1.0f))));
+}
+#endif
+
 /* x[i] = gelu(x[i]) */
 static void gelu_n(float *x, int n) {
     int i = 0;
 #if QSEL_NEON
     for (; i + 4 <= n; i += 4) vst1q_f32(x + i, vgeluq(vld1q_f32(x + i)));
+#elif QSEL_AVX2
+    for (; i + 8 <= n; i += 8) _mm256_storeu_ps(x + i, vgelu8(_mm256_loadu_ps(x + i)));
 #endif
     for (; i < n; i++) x[i] = gelu(x[i]);
 }
@@ -690,6 +934,9 @@ static void geglu(const float *u, float *g, int n) {
     int j = 0;
 #if QSEL_NEON
     for (; j + 4 <= n; j += 4) vst1q_f32(g + j, vmulq_f32(vgeluq(vld1q_f32(u + j)), vld1q_f32(u + n + j)));
+#elif QSEL_AVX2
+    for (; j + 8 <= n; j += 8)
+        _mm256_storeu_ps(g + j, _mm256_mul_ps(vgelu8(_mm256_loadu_ps(u + j)), _mm256_loadu_ps(u + n + j)));
 #endif
     for (; j < n; j++) g[j] = gelu(u[j]) * u[n + j];
 }
@@ -697,6 +944,16 @@ static void geglu(const float *u, float *g, int n) {
 static float maxf_n(const float *x, int n) {
     float top = -INFINITY;
     int i = 0;
+#if QSEL_AVX2
+    if (n >= 8) {
+        __m256 v = _mm256_loadu_ps(x);
+        for (i = 8; i + 8 <= n; i += 8) v = _mm256_max_ps(v, _mm256_loadu_ps(x + i));
+        float t8[8];
+        _mm256_storeu_ps(t8, v);
+        for (int l = 0; l < 8; l++)
+            if (t8[l] > top) top = t8[l];
+    }
+#endif
 #if QSEL_NEON
     if (n >= 4) {
         float32x4_t v = vld1q_f32(x);
@@ -727,6 +984,19 @@ static float sumexp_n(float *x, int n, float top, int store) {
         sum += e;
     }
 #else
+#if QSEL_AVX2
+    {
+        __m256 acc = _mm256_setzero_ps(), t = _mm256_set1_ps(top);
+        for (; i + 8 <= n; i += 8) {
+            __m256 e = vexp8(_mm256_sub_ps(_mm256_loadu_ps(x + i), t));
+            if (store) _mm256_storeu_ps(x + i, e);
+            acc = _mm256_add_ps(acc, e);
+        }
+        float t8[8];
+        _mm256_storeu_ps(t8, acc);
+        sum = ((t8[0] + t8[4]) + (t8[2] + t8[6])) + ((t8[1] + t8[5]) + (t8[3] + t8[7]));
+    }
+#endif
     for (; i < n; i++) {
         float e = expf(x[i] - top);
         if (store) x[i] = e;
@@ -755,7 +1025,9 @@ static void mm_task(void *ctx, int t, int thread) {
     mm_t *j = ctx;
     int n0 = t * ACC_NT, nr = j->n - n0 < ACC_NT ? j->n - n0 : ACC_NT;
     const float *panel = j->wf + (size_t)n0 * j->k;
-    if (j->w) {
+    if (j->w && j->w->f) {
+        panel = j->w->f + (size_t)n0 * j->k; /* fp32：sgemm 直接讀 mmap 的 nr 列 */
+    } else if (j->w) {
         float *p = j->panels + (size_t)thread * ACC_NT * j->kmax;
         for (int r = 0; r < nr; r += NT) dequant(j->w, n0 + r, nr - r < NT ? nr - r : NT, p + (size_t)r * j->k);
         panel = p;
@@ -768,7 +1040,9 @@ static void mm_task(void *ctx, int t, int thread) {
     mm_t *j = ctx;
     int n0 = t * NT, nr = j->n - n0 < NT ? j->n - n0 : NT;
     const float *panel;
-    if (j->w) {
+    if (j->w && j->w->f && nr == NT) {
+        panel = j->w->f + (size_t)n0 * j->k; /* fp32：直接讀 mmap 的 NT 列 */
+    } else if (j->w) {
         float *p = j->panels + (size_t)thread * NT * j->kmax;
         dequant(j->w, n0, nr, p);
         panel = p;
@@ -900,15 +1174,20 @@ static void out_task(void *ctx, int c, int thread) {
 #ifdef QSEL_ACCELERATE
     for (int n0 = v0; n0 < v1; n0 += ACC_NT) {
         int nr = v1 - n0 < ACC_NT ? v1 - n0 : ACC_NT;
-        for (int r = 0; r < nr; r += NT) dequant(&m->out, n0 + r, nr - r < NT ? nr - r : NT, panel + (size_t)r * m->D);
-        cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, P, nr, m->D, 1.0f, o->x, m->D, panel, m->D, 0.0f,
+        const float *pn = panel;
+        if (m->out.f) pn = m->out.f + (size_t)n0 * m->D;
+        else
+            for (int r = 0; r < nr; r += NT) dequant(&m->out, n0 + r, nr - r < NT ? nr - r : NT, panel + (size_t)r * m->D);
+        cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, P, nr, m->D, 1.0f, o->x, m->D, pn, m->D, 0.0f,
                     lg + (n0 - v0), VCHUNK);
     }
 #else
     for (int n0 = v0; n0 < v1; n0 += NT) {
         int nr = v1 - n0 < NT ? v1 - n0 : NT;
-        dequant(&m->out, n0, nr, panel);
-        panel_rows(o->xt, P, panel, nr, m->D, lg + (n0 - v0), VCHUNK, 0);
+        const float *pn = panel;
+        if (m->out.f && nr == NT) pn = m->out.f + (size_t)n0 * m->D;
+        else dequant(&m->out, n0, nr, panel);
+        panel_rows(o->xt, P, pn, nr, m->D, lg + (n0 - v0), VCHUNK, 0);
     }
 #endif
     const float *bias = m->out_bias + v0;
@@ -937,7 +1216,7 @@ static size_t al(size_t n) { return (n + 63) & ~(size_t)63; }
 static void plan(const qsel_model *m, int64_t L, int64_t P, int64_t RN, int64_t nnz, layout_t *w) {
     size_t D = (size_t)m->D, T = (size_t)m->threads, half = (size_t)m->hd / 2;
     size_t kmax = (size_t)(m->inter > m->D ? m->inter : m->D);
-    size_t chunks = ((size_t)m->vocab + VCHUNK - 1) / VCHUNK;
+    size_t chunks = m->kind == QSEL_SELECT ? ((size_t)m->vocab + VCHUNK - 1) / VCHUNK : 0;
     size_t mrows = (size_t)(L < MLP_ROWS ? L : MLP_ROWS);
     size_t off = 0;
 #define AT(f, bytes) do { w->f = off; off += al(bytes); } while (0)
@@ -1026,7 +1305,7 @@ static int prefix_keep(int max, int L, const int32_t *rowptr, const int32_t *col
 }
 
 int qsel_set_prefix_cache(qsel_model *m, int max_rows) {
-    if (max_rows < 0 || max_rows > MAX_L) return QSEL_EINPUT;
+    if (max_rows < 0 || max_rows > MAX_L || (max_rows > 0 && m->kind != QSEL_SELECT)) return QSEL_EINPUT;
     pthread_mutex_lock(&m->call);
     m->pc_max = max_rows;
     if (m->pc_rows > max_rows || max_rows == 0) prefix_free(m);
@@ -1052,16 +1331,22 @@ static int check(const qsel_model *m, const qsel_inputs *in) {
     if (!in->ids || !in->bases || !in->tones || !in->types || !in->positions || !in->mask || !in->proj_pos ||
         !in->target_node || !in->target_ids)
         return QSEL_EINPUT;
-    for (int64_t i = 0; i < L; i++)
-        if (in->ids[i] < 0 || in->ids[i] >= m->vocab || in->bases[i] < 0 || in->bases[i] >= m->n_bases ||
-            in->tones[i] < 0 || in->tones[i] >= m->n_tones || in->types[i] < 0 || in->types[i] >= m->n_types)
-            return QSEL_EINPUT;
+    if (m->kind == QSEL_PUNCT) {
+        for (int64_t i = 0; i < L; i++)
+            if (in->ids[i] < 0 || in->ids[i] >= m->vocab || in->types[i] != 0) return QSEL_EINPUT;
+    } else {
+        for (int64_t i = 0; i < L; i++)
+            if (in->ids[i] < 0 || in->ids[i] >= m->vocab || in->bases[i] < 0 || in->bases[i] >= m->n_bases ||
+                in->tones[i] < 0 || in->tones[i] >= m->n_tones || in->types[i] < 0 || in->types[i] >= m->n_types)
+                return QSEL_EINPUT;
+    }
     for (int64_t i = 0; i < P; i++)
         if (in->proj_pos[i] < 0 || in->proj_pos[i] >= L) return QSEL_EINPUT;
-    for (int64_t i = 0; i < R * N; i++)
-        if (in->target_node[i] < 0 || in->target_node[i] >= P || in->target_ids[i] < 0 ||
-            in->target_ids[i] >= m->n_out)
-            return QSEL_EINPUT;
+    if (m->kind == QSEL_SELECT)
+        for (int64_t i = 0; i < R * N; i++)
+            if (in->target_node[i] < 0 || in->target_node[i] >= P || in->target_ids[i] < 0 ||
+                in->target_ids[i] >= m->n_out)
+                return QSEL_EINPUT;
     return QSEL_OK;
 }
 
@@ -1085,7 +1370,8 @@ static void rope(float *x, int L, int D, int hd, const float *cs, const float *s
         }
 }
 
-int qsel_score(qsel_model *m, const qsel_inputs *in, float *scores) {
+/* 兩種模型共用的前向：骨幹之後，選字讀詞表輸出層的分數（scores），補標點跑分類頭（probs [P][n_cls]）。 */
+static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *probs) {
     int rc = check(m, in);
     if (rc != QSEL_OK) return rc;
     int L = (int)in->L, P = (int)in->P, RN = (int)(in->R * in->N), D = m->D, hd = m->hd, NI = m->inter;
@@ -1250,6 +1536,31 @@ int qsel_score(qsel_model *m, const qsel_inputs *in, float *scores) {
         layernorm(r, m->head_norm, v + (size_t)p * D, D, m->eps);
     }
 
+    if (m->kind == QSEL_PUNCT) {
+        /* 分類頭：h = gelu(v·W1ᵀ + b1)，logits = h·W2ᵀ + b2，再 softmax；都是 fp32，同 onnxruntime 的 Gemm 與 Softmax */
+        int C = m->n_cls;
+        matmul(m, &s, REPACK, v, D, P, &m->cls1, NULL, D, D, k, D, 0);
+        for (int p = 0; p < P; p++) {
+            float *r = k + (size_t)p * D;
+            for (int d = 0; d < D; d++) r[d] += m->cls1_b[d];
+            gelu_n(r, D);
+        }
+        float *lg = q; /* q 這時已經用完：P * C <= L * D */
+        matmul(m, &s, REPACK, k, D, P, &m->cls2, NULL, C, D, lg, C, 0);
+        for (int p = 0; p < P; p++) {
+            float *r = lg + (size_t)p * C, *o = probs + (size_t)p * C, top = -INFINITY, sum = 0;
+            for (int c = 0; c < C; c++) {
+                r[c] += m->cls2_b[c];
+                if (r[c] > top) top = r[c];
+            }
+            for (int c = 0; c < C; c++) sum += o[c] = expf(r[c] - top);
+            for (int c = 0; c < C; c++) o[c] /= sum;
+        }
+        free(ws);
+        pthread_mutex_unlock(&m->call);
+        return QSEL_OK;
+    }
+
     /* targets sorted by vocabulary row, then streamed with the vocabulary */
     int chunks = (m->vocab + VCHUNK - 1) / VCHUNK;
     int32_t *ts = (int32_t *)(ws + w.tsort), *tstart = (int32_t *)(ws + w.tstart);
@@ -1297,6 +1608,33 @@ int qsel_score(qsel_model *m, const qsel_inputs *in, float *scores) {
     pthread_mutex_unlock(&m->call);
     return QSEL_OK;
 }
+
+int qsel_score(qsel_model *m, const qsel_inputs *in, float *scores) {
+    if (m->kind != QSEL_SELECT) return QSEL_EINPUT;
+    return forward(m, in, scores, NULL);
+}
+
+int qsel_punct(qsel_model *m, const int64_t *ids, int64_t L, float *probs) {
+    if (m->kind != QSEL_PUNCT || !ids || !probs || L < 1 || L > QSEL_PUNCT_MAX_L) return QSEL_EINPUT;
+    /* 雙向 encoder：位置 0..L-1、每一列看全部的列、每一列都要輸出 */
+    size_t n = (size_t)L;
+    int64_t *v = calloc(n * 6, 8);
+    uint8_t *mask = malloc(n * n);
+    if (!v || !mask) {
+        free(v), free(mask);
+        return QSEL_ENOMEM;
+    }
+    memset(mask, 1, n * n);
+    qsel_inputs in = {.L = L, .P = L, .R = 1, .N = 1, .ids = ids, .bases = v, .tones = v, .types = v,
+                      .positions = v + n, .mask = mask, .proj_pos = v + n, .target_node = v, .target_ids = v};
+    for (size_t i = 0; i < n; i++) v[n + i] = (int64_t)i;
+    int rc = forward(m, &in, NULL, probs);
+    free(v), free(mask);
+    return rc;
+}
+
+int qsel_kind(const qsel_model *m) { return m->kind; }
+int qsel_classes(const qsel_model *m) { return m->kind == QSEL_PUNCT ? m->n_cls : 0; }
 
 int qsel_score_packed(qsel_model *m, const void *buf, size_t len, float *scores, size_t cap, size_t *n) {
     int64_t hdr[4];

@@ -80,7 +80,7 @@ func TestSettingsEntryFollowsWhetherThereIsAProgramToStart(t *testing.T) {
 	}
 }
 
-// #276：使用者直接執行 install.py install 時不經過 afterInstall；install.py 裝好後呼叫 after-install，
+// #276：使用者直接執行 bundle install（或舊版的 install.py install）時不經過 afterInstall；安裝工具裝好後呼叫 after-install，
 // 做一行安裝裝完後的同一組步驟（排程、選單項目）。
 func TestAfterInstallCommandRunsTheInstallSteps(t *testing.T) {
 	saved := directAfterInstall
