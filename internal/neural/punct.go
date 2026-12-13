@@ -1,40 +1,55 @@
 package neural
 
 import (
-	"bufio"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/0c-biggo/0c-ime/core/punct"
 )
 
-// PunctSchema 是提交時補標點 worker 的套件契約（models punct_runtime.py）。
+// PunctSchema 是提交時補標點模型套件的契約。
 const PunctSchema = "zuin-punct-runtime-v1"
 
-// PunctConfig：Timeout 是單次提交可等待的上限；逾時照原文提交並停掉 worker。
+// PunctConfig：Worker 是 0c-neural 執行檔；Timeout 是單次提交可等待的上限；逾時照原文提交並停掉 worker。
 type PunctConfig struct {
-	Python, Script, Package string
-	Threads                 int
-	Timeout                 time.Duration
+	Worker, Package string
+	Threads         int
+	Timeout         time.Duration
 }
 
-// PunctWorker 是有界的補標點評分器。worker 的啟動（載入 Python 與模型）一律在背景進行，
+// punctManifest 是補標點套件宣告的規則。
+type punctManifest struct {
+	Schema    string            `json:"schema"`
+	Labels    []string          `json:"labels"`
+	Threshold float64           `json:"threshold"`
+	Window    int               `json:"window"`
+	Stride    int               `json:"stride"`
+	Input     string            `json:"input"`
+	Files     map[string]string `json:"files"`
+
+	chars  map[rune]int64
+	header qselHeader
+}
+
+// PunctWorker 是有界的補標點評分器。worker 的啟動一律在背景進行，
 // 啟動完成前與失效後的提交照原文送出；失效後冷卻 3 秒再重啟，每小時至多 30 次。
 type PunctWorker struct {
 	mu        sync.Mutex
 	cfg       PunctConfig
-	model     string
-	proc      *punctProc // nil：尚未就緒或已失效
+	manifest  punctManifest
+	proc      *nativeProc // nil：尚未就緒或已失效
 	starting  bool
 	closed    bool
-	next      uint64
 	stats     Stats
 	restarts  []time.Time
 	stoppedAt time.Time
@@ -43,20 +58,13 @@ type PunctWorker struct {
 	Log       func(string, ...any)
 }
 
-type punctProc struct {
-	cmd    *exec.Cmd
-	input  io.WriteCloser
-	output *bufio.Scanner
-	done   chan struct{}
-}
-
 func OpenPunct(c PunctConfig) (*PunctWorker, error) {
 	return openPunct(c, func() *exec.Cmd {
-		return pythonCommand(c.Python, c.Script, "--package", c.Package, "--threads", fmt.Sprint(c.Threads))
+		return nativeCommand(c.Worker, filepath.Join(c.Package, ModelFile), c.Threads, 0)
 	})
 }
 
-// openPunct 同步核對套件，worker 在背景啟動；引擎不必等 Python 載入模型才開始服務。
+// openPunct 同步核對套件，worker 在背景啟動；引擎不必等 worker 載入模型才開始服務。
 func openPunct(c PunctConfig, command func() *exec.Cmd) (*PunctWorker, error) {
 	if c.Timeout <= 0 || c.Timeout > 500*time.Millisecond {
 		return nil, errors.New("punct timeout must be in (0,500ms]")
@@ -68,26 +76,32 @@ func openPunct(c PunctConfig, command func() *exec.Cmd) (*PunctWorker, error) {
 	if err != nil {
 		return nil, err
 	}
-	var m struct {
-		Schema string            `json:"schema"`
-		Files  map[string]string `json:"files"`
-	}
+	m := punctManifest{Input: "echo"} // 沒有 input 欄位的舊套件是回聲輸入
 	if err = json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	if m.Schema != PunctSchema {
+	// 原生推論只跑雙向 encoder（[BOS][任務] 原文，窗口最多 128 字）。
+	if m.Schema != PunctSchema || !slices.Equal(m.Labels, PunctLabels) || m.Input != "bidirectional" ||
+		!(m.Threshold > 0 && m.Threshold < 1) || m.Window < 8 || m.Window > 128 || m.Stride <= 0 || m.Stride > m.Window ||
+		len(m.Files["model.onnx"]) != 64 {
 		return nil, errors.New("punct manifest contract mismatch")
 	}
-	for _, name := range []string{"model.onnx", "vocab.json"} {
-		digest, e := fileSHA(filepath.Join(c.Package, name))
-		if e != nil {
-			return nil, e
-		}
-		if digest != m.Files[name] {
-			return nil, errors.New("punct package hash mismatch")
-		}
+	vocab, err := os.ReadFile(filepath.Join(c.Package, "vocab.json"))
+	if err != nil {
+		return nil, err
 	}
-	w := &PunctWorker{cfg: c, model: m.Files["model.onnx"], command: command}
+	if sum := sha256.Sum256(vocab); hex.EncodeToString(sum[:]) != m.Files["vocab.json"] {
+		return nil, errors.New("punct package hash mismatch")
+	}
+	v, err := parseVocab(vocab)
+	if err != nil {
+		return nil, err
+	}
+	m.chars = v.chars
+	if m.header, err = checkQsel(filepath.Join(c.Package, ModelFile), kindPunct, m.Files["model.onnx"]); err != nil {
+		return nil, err
+	}
+	w := &PunctWorker{cfg: c, manifest: m, command: command}
 	w.mu.Lock()
 	w.startLocked(false)
 	w.mu.Unlock()
@@ -101,7 +115,11 @@ func (w *PunctWorker) startLocked(restart bool) {
 	}
 	w.starting = true
 	go func() {
-		p, err := launchPunct(w.command, w.model)
+		p, err := launchNative(w.command(), "punct worker", w.manifest.header)
+		if err == nil && p.classes != len(PunctLabels) {
+			p.kill()
+			err = errors.New("punct worker: model classes do not match the labels")
+		}
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.starting = false
@@ -125,50 +143,6 @@ func (w *PunctWorker) startLocked(restart bool) {
 	}()
 }
 
-func launchPunct(command func() *exec.Cmd, model string) (*punctProc, error) {
-	cmd := command()
-	input, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		input.Close()
-		return nil, err
-	}
-	stderr := &startupStderr{} // 只在就緒前收集；traceback 可能含使用者文字，就緒後丟棄
-	cmd.Stderr = stderr
-	if err = cmd.Start(); err != nil {
-		input.Close()
-		output.Close()
-		return nil, launchError("punct worker", err)
-	}
-	p := &punctProc{cmd: cmd, input: input, output: bufio.NewScanner(output), done: make(chan struct{})}
-	p.output.Buffer(make([]byte, 4096), frameLimit)
-	go func() { _ = cmd.Wait(); close(p.done) }()
-	b, err := p.exchange(nil, 20*time.Second)
-	var ready struct {
-		Ready  bool   `json:"ready"`
-		Schema string `json:"schema"`
-		Model  string `json:"model_sha256"`
-	}
-	if err == nil {
-		err = json.Unmarshal(b, &ready)
-	}
-	if err != nil || !ready.Ready || ready.Schema != PunctSchema || ready.Model != model {
-		p.kill()
-		awaitExit(p.done)
-		return nil, startupError("punct worker", err, stderr.finish())
-	}
-	stderr.finish()
-	return p, nil
-}
-
-func (p *punctProc) kill() {
-	_ = p.input.Close()
-	_ = p.cmd.Process.Kill()
-}
-
 // stopLocked 需持有 w.mu：停掉目前的 worker，冷卻後才可重啟。
 func (w *PunctWorker) stopLocked() {
 	if w.proc != nil {
@@ -176,40 +150,6 @@ func (w *PunctWorker) stopLocked() {
 		w.proc = nil
 	}
 	w.stoppedAt = time.Now()
-}
-
-// exchange 與 Worker.exchange 相同：至多一個 I/O goroutine，逾時殺掉 worker，不排隊、不可晚套用。
-func (p *punctProc) exchange(request []byte, timeout time.Duration) ([]byte, error) {
-	type result struct {
-		b   []byte
-		err error
-	}
-	ch := make(chan result, 1)
-	input, output := p.input, p.output
-	go func() {
-		if request != nil {
-			if _, err := input.Write(request); err != nil {
-				ch <- result{err: err}
-				return
-			}
-		}
-		if !output.Scan() {
-			err := output.Err()
-			if err == nil {
-				err = io.EOF
-			}
-			ch <- result{err: err}
-			return
-		}
-		ch <- result{b: append([]byte(nil), output.Bytes()...)}
-	}()
-	select {
-	case r := <-ch:
-		return r.b, r.err
-	case <-time.After(timeout):
-		p.kill()
-		return nil, ErrTimeout
-	}
 }
 
 // reviveLocked 需持有 w.mu：冷卻與每小時上限內在背景重啟；本次請求一律照原文提交。
@@ -232,7 +172,7 @@ func (w *PunctWorker) reviveLocked() {
 	w.startLocked(true)
 }
 
-func (w *PunctWorker) Punctuate(text string) ([]punct.Edit, error) {
+func (w *PunctWorker) Punctuate(raw string) ([]punct.Edit, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.stats.Calls++
@@ -243,40 +183,84 @@ func (w *PunctWorker) Punctuate(text string) ([]punct.Edit, error) {
 	}
 	started := time.Now()
 	defer func() { w.stats.TotalUS += time.Since(started).Microseconds() }()
-	w.next++
-	req, err := json.Marshal(struct {
-		ID   uint64 `json:"id"`
-		Text string `json:"text"`
-	}{w.next, text})
-	if err != nil || len(req)+1 > frameLimit {
+	text := []rune(raw)
+	if len(text) == 0 || len(text) > punctMaxText {
 		w.stats.Errors++
-		return nil, errors.New("punct request too large")
+		return nil, errPunctText
 	}
-	b, err := w.proc.exchange(append(req, '\n'), w.cfg.Timeout)
-	if errors.Is(err, ErrTimeout) {
-		w.stats.Timeouts++
-		w.stopLocked()
+	allowed := eligibleBoundaries(text)
+	if !slices.Contains(allowed[:len(text)-1], true) {
+		w.stats.Scored++
+		return nil, nil
+	}
+	probs, err := w.probabilities(text, started.Add(w.cfg.Timeout))
+	if err != nil {
+		if errors.Is(err, ErrTimeout) {
+			w.stats.Timeouts++
+		} else {
+			w.stats.Errors++
+		}
+		if w.proc.dead {
+			w.stopLocked()
+		}
 		return nil, err
 	}
-	var reply struct {
-		ID    uint64       `json:"id"`
-		Edits []punct.Edit `json:"edits"`
-		Error string       `json:"error"`
-	}
-	if err == nil {
-		err = json.Unmarshal(b, &reply)
-	}
-	if err != nil || reply.ID != w.next {
-		w.stats.Errors++
-		w.stopLocked()
-		return nil, errors.New("punct worker protocol error")
-	}
-	if reply.Error != "" {
-		w.stats.Errors++
-		return nil, errors.New(reply.Error)
-	}
 	w.stats.Scored++
-	return reply.Edits, nil
+	return punctEdits(text, allowed, probs, w.manifest.Threshold), nil
+}
+
+// probabilities 需持有 w.mu：逐窗送給 worker，每個位置取離窗口邊緣最遠那一窗的機率；全部窗口共用 deadline。
+func (w *PunctWorker) probabilities(text []rune, deadline time.Time) ([][]float32, error) {
+	n, W := len(text), w.manifest.Window
+	C := len(PunctLabels)
+	out, best := make([][]float32, n), slices.Repeat([]int{-1}, n)
+	for _, s := range punctWindows(n, W, w.manifest.Stride) {
+		end := min(s+W, n)
+		ids := make([]byte, 4+8*(end-s+2))
+		binary.LittleEndian.PutUint32(ids, uint32(end-s+2))
+		binary.LittleEndian.PutUint64(ids[4:], tokenBOS)
+		binary.LittleEndian.PutUint64(ids[12:], tokenTask)
+		for i, r := range text[s:end] {
+			id, ok := w.manifest.chars[r]
+			if !ok {
+				id = tokenUNK
+			}
+			binary.LittleEndian.PutUint64(ids[20+8*i:], uint64(id))
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return nil, ErrTimeout // 前一窗已經回來，worker 沒有在算的請求
+		}
+		b, err := w.proc.call(opPunct, ids, left)
+		if err != nil {
+			return nil, err
+		}
+		L := end - s + 2
+		if len(b) != 8+4*L*C || int(binary.LittleEndian.Uint32(b)) != L || int(binary.LittleEndian.Uint32(b[4:])) != C {
+			w.proc.kill()
+			return nil, errors.New("punct worker protocol error")
+		}
+		m := end - s
+		for j := range m {
+			margin := 0
+			if n > W {
+				margin = min(j, m-1-j)
+			}
+			if margin > best[s+j] {
+				row := make([]float32, C)
+				for k := range row {
+					v := math.Float32frombits(binary.LittleEndian.Uint32(b[8+4*((j+2)*C+k):]))
+					if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+						w.proc.kill()
+						return nil, errors.New("punct worker returned a non-finite probability")
+					}
+					row[k] = v
+				}
+				best[s+j], out[s+j] = margin, row
+			}
+		}
+	}
+	return out, nil
 }
 
 func (w *PunctWorker) Stats() Stats { w.mu.Lock(); defer w.mu.Unlock(); return w.stats }

@@ -12,7 +12,7 @@ import sys
 import tempfile
 import zipfile
 
-from install_package import digest
+from linux_install_helpers import digest
 from package_release import ROOT
 
 # 內嵌 Python 的 ._pth 或 PYTHONPATH 指向另一份原始碼時，會打包出那份程式（2026-10-01 曾因沿用舊建置目錄的

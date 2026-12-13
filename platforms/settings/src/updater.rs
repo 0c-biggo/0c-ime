@@ -238,13 +238,24 @@ pub fn update_mode_args(mode: &str) -> Result<Vec<String>, String> {
     }
 }
 
-/// 設定視窗本身不離開本機頁面（local_origin），外部網址交給系統瀏覽器；只放行兩種：Hugging Face 的模型頁
-/// （0c-update models status 的 url），以及官網的說明文件（#362，0c-update settings 每一項的 help_url，
-/// `https://0c.biggo.com/guide/settings/#<設定鍵名>`）。字元限制在網址路徑用得到的範圍，不會被當成參數或指令；
-/// 說明文件可以帶一個錨點，只能是小寫英數與 `-`（設定的鍵名）。
+/// 更新頁的「新版內容」（#410）：0c-update notes -json。0c-update 在快取沒有要列的版本時連線取一次官網清單
+/// （自己有 8 秒的上限），所以逾時比只讀本機狀態的指令寬一點。沒有參數。
+pub fn update_notes_args() -> (Vec<String>, u64) {
+    (vec!["notes".to_string(), "-json".to_string()], 30)
+}
+
+/// 設定視窗本身不離開本機頁面（local_origin），外部網址交給系統瀏覽器；只放行三種：Hugging Face 的模型頁
+/// （0c-update models status 的 url）、官網的說明文件（#362，0c-update settings 每一項的 help_url，
+/// `https://0c.biggo.com/guide/settings/#<設定鍵名>`），以及官網的完整更新紀錄（#410，更新頁的連結，
+/// 就是 `https://0c.biggo.com/updates/` 這一個網址，不帶路徑、參數或錨點）。字元限制在網址路徑用得到的範圍，
+/// 不會被當成參數或指令；說明文件可以帶一個錨點，只能是小寫英數與 `-`（設定的鍵名）。
 pub fn browser_url(url: &str) -> Result<&str, String> {
     const HUGGING_FACE: &str = "https://huggingface.co/";
     const GUIDE: &str = "https://0c.biggo.com/guide/";
+    const UPDATES: &str = "https://0c.biggo.com/updates/";
+    if url == UPDATES {
+        return Ok(url);
+    }
     let path_ok = |path: &str| {
         !path.contains("..") && !path.starts_with('/') && !path.contains("//") && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'))
     };
@@ -257,7 +268,7 @@ pub fn browser_url(url: &str) -> Result<&str, String> {
                 None => path_ok(rest),
             }
         } else {
-            return Err("只能開啟 Hugging Face 或靈犀注音說明文件的網址".to_string());
+            return Err("只能開啟 Hugging Face、靈犀注音說明文件或更新紀錄的網址".to_string());
         };
     if ok {
         Ok(url)
@@ -873,6 +884,33 @@ mod tests {
         ] {
             assert!(browser_url(bad).is_err(), "{bad:?}");
         }
+    }
+
+    // #410：更新頁的「完整更新紀錄」只開官網更新紀錄那一頁；同網域的其他路徑、帶參數或錨點的都不開。
+    #[test]
+    fn browser_url_allows_only_the_updates_page_itself() {
+        let ok = "https://0c.biggo.com/updates/";
+        assert_eq!(browser_url(ok), Ok(ok));
+        for bad in [
+            "http://0c.biggo.com/updates/",
+            "https://0c.biggo.com/updates",
+            "https://0c.biggo.com/updates/0.2.19",
+            "https://0c.biggo.com/updates/#v0.2.19",
+            "https://0c.biggo.com/updates/?next=https://evil.example",
+            "https://0c.biggo.com/updates/../download/x.exe",
+            "https://0c.biggo.com.evil.example/updates/",
+            "https://0c.biggo.com/",
+            "https://0c.biggo.com/download/",
+            "https://evil.example/updates/",
+            "https://0c.biggo.com/updates/ --flag",
+        ] {
+            assert!(browser_url(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn update_notes_args_are_fixed() {
+        assert_eq!(update_notes_args(), (strings(&["notes", "-json"]), 30));
     }
 
     // #362：設定項目的「說明」連結開官網的設定說明頁，錨點是設定的鍵名；其他網域、其他路徑、奇怪的錨點都不開。

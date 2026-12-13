@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/models"
+	"github.com/0c-biggo/0c-ime/internal/neural"
 )
 
 // 配對目錄在、引擎正在用，但 paired.json 是舊的 models.lock 配的（例如換新 revision 的下載在權重放好、配對還沒放上去
@@ -48,7 +49,7 @@ func TestModelsRemindRepairsStalePairInUse(t *testing.T) {
 	}
 }
 
-// 0c-update 看到的情況不需要處理、引擎卻找不到模型（例如 worker 腳本不在）：以前 EngineShouldCheck 只看權重目錄
+// 0c-update 看到的情況不需要處理、引擎卻找不到模型（例如推論程式不在）：以前 EngineShouldCheck 只看權重目錄
 // 有沒有東西，引擎每次啟動、每小時都白叫一次 0c-update。現在 remind 記下處理過的狀態，狀態沒變就不再叫。
 func TestModelsRemindRecordsCheckedState(t *testing.T) {
 	f := newModelsFixture(t)
@@ -59,7 +60,7 @@ func TestModelsRemindRecordsCheckedState(t *testing.T) {
 	if models.EngineShouldCheck(f.env.base, dict, time.Now()) {
 		t.Fatal("下載完成時已記下狀態，交接後的新引擎不必再叫")
 	}
-	os.Remove(filepath.Join(filepath.Dir(f.env.data), "neural", "sequence_runtime.py"))
+	os.Remove(filepath.Join(filepath.Dir(f.env.data), "neural", neural.WorkerName()))
 	f.env.store().SaveRemind(models.Remind{Stopped: models.StopDownloaded}) // 例如舊的紀錄：沒有處理過的狀態
 	if !models.EngineShouldCheck(f.env.base, dict, time.Now()) {
 		t.Fatal("還沒處理過這個狀態：叫一次")

@@ -2,7 +2,7 @@
 //
 // Windows 改名目錄時，目錄裡只要有任何檔案被別的行程開著，MoveFileEx 就回 ERROR_ACCESS_DENIED；端點防護
 // （例如 Microsoft Defender for Endpoint 的 MsSense.exe）掃描剛寫入的檔案時會開檔約 0.1 ms，剛複製好上千個檔案
-// （含內附 Python）的暫存目錄很容易在改名的那一刻被擋下。檔案改名遇到對方沒給 FILE_SHARE_DELETE 時則是
+// （例如 0.2.18 以前內附的 Python）的暫存目錄很容易在改名的那一刻被擋下。檔案改名遇到對方沒給 FILE_SHARE_DELETE 時則是
 // ERROR_SHARING_VIOLATION，位元組範圍被鎖住是 ERROR_LOCK_VIOLATION。這些等一下就會好，所以有限次、遞增等待重試；
 // 其他錯誤（找不到、路徑錯、目的地是非空目錄……）立刻回傳。作法同 Go 的 cmd/internal/robustio
 // （ACCESS_DENIED、SHARING_VIOLATION 重試約 2 秒）與 node-graceful-fs 在 win32 的 rename（EACCES、EPERM、EBUSY）。

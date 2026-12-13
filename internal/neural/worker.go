@@ -1,20 +1,18 @@
-// Package neural 是本機 ONNX worker 的有界宿主。任何錯誤停用 worker，保留統計引擎。
+// Package neural 是本機神經推論 worker（原生的 0c-neural，見 native.go）的有界宿主。任何錯誤停用 worker，保留統計引擎。
 package neural
 
 import (
-	"bufio"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -22,16 +20,13 @@ import (
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
-const frameLimit = 65536
-
 var ErrUnavailable = errors.New("neural worker unavailable")
 var ErrTimeout = errors.New("neural deadline exceeded")
 
-// StartupError 是 worker 沒有回報就緒的原因，給狀態摘要與設定程式顯示（#80：精簡版 Windows 缺 C++ 執行階段時，
-// 使用者原本只看到「模型無法使用」）。Reason 是固定代碼，不含輸出內容。
+// StartupError 是 worker 沒有回報就緒的原因，給狀態摘要與設定程式顯示（#80）。Reason 是固定代碼，不含輸出內容。
 type StartupError struct {
 	Reason, what string
-	err          error // 啟動行程本身的錯誤（例如 Python 不存在）；只給紀錄，不含 worker 的輸出
+	err          error // 啟動行程本身的錯誤（例如 worker 執行檔不存在）；只給紀錄，不含 worker 的輸出
 }
 
 func (e *StartupError) Error() string {
@@ -44,16 +39,17 @@ func (e *StartupError) Error() string {
 func (e *StartupError) Unwrap() error { return e.err }
 
 const (
-	ReasonMissingRuntime = "missing_runtime" // Python 擴充模組載入失敗：缺少系統 DLL
-	ReasonTimeout        = "timeout"         // 沒有在時限內回報就緒
-	ReasonFailed         = "failed"          // 其他原因：結束、回應不符
-	// ReasonRuntimeMissing：找不到 Python，或 Python 匯入不到 numpy、onnxruntime（Linux 系統安裝沒裝
-	// python3-numpy、python3-onnxruntime，#181）。health 的狀態直接報 runtime_missing，不當成模型故障。
+	// ReasonMissingRuntime 是以前 Python worker 缺系統 DLL 的代碼；原生 worker 靜態連結執行階段，不再回報，
+	// 留著給讀舊狀態的設定程式。
+	ReasonMissingRuntime = "missing_runtime"
+	ReasonTimeout        = "timeout" // 沒有在時限內回報就緒
+	ReasonFailed         = "failed"  // 其他原因：結束、回應不符
+	// ReasonRuntimeMissing：找不到 worker 執行檔（安裝不完整）。health 的狀態直接報 runtime_missing，不當成模型故障。
 	ReasonRuntimeMissing = "runtime_missing"
 )
 
 // startupStderr 只收集 worker 回報就緒前的 stderr：此時還沒送出任何輸入文字，內容只會是載入錯誤；
-// 就緒後的輸出一律丟棄（traceback 可能含使用者文字）。只留前 8 KiB，用來判斷原因，不寫入紀錄。
+// 就緒後的輸出一律丟棄。只留前 8 KiB，不寫入紀錄。
 type startupStderr struct {
 	mu   sync.Mutex
 	buf  []byte
@@ -87,22 +83,29 @@ func awaitExit(done <-chan struct{}) {
 	}
 }
 
-// startupError 依 exchange 的錯誤與 worker 的 stderr 分類；done 關閉後 stderr 才完整。
+// startupError 依 exchange 的錯誤分類。stderr 是 worker 啟動失敗時寫的一行原因（qsel_strerror），只附在錯誤訊息裡。
 func startupError(what string, err error, stderr string) *StartupError {
-	switch {
-	case strings.Contains(stderr, "DLL load failed"):
-		return &StartupError{Reason: ReasonMissingRuntime, what: what}
-	case strings.Contains(stderr, "No module named 'numpy'") || strings.Contains(stderr, "No module named 'onnxruntime'"):
-		return &StartupError{Reason: ReasonRuntimeMissing, what: what}
-	case errors.Is(err, ErrTimeout):
+	if errors.Is(err, ErrTimeout) {
 		return &StartupError{Reason: ReasonTimeout, what: what}
 	}
-	return &StartupError{Reason: ReasonFailed, what: what}
+	e := &StartupError{Reason: ReasonFailed, what: what}
+	if stderr != "" {
+		e.err = errors.New(firstLine(stderr))
+	}
+	return e
 }
 
-// launchError 分類啟動 worker 行程本身（exec）的錯誤：Python 執行檔不存在（Linux 系統安裝沒裝 python3，
-// 或還沒裝好）是 runtime_missing；其他錯誤照原樣回傳，歸為 failed。只用在 cmd.Start：manifest、model.onnx、
-// vocab.json 讀不到同樣是 fs.ErrNotExist，那是模型檔的問題，不是缺推論環境（#181）。
+func firstLine(s string) string {
+	for i, r := range s {
+		if r == '\n' || r == '\r' || i >= 200 {
+			return s[:i]
+		}
+	}
+	return s
+}
+
+// launchError 分類啟動 worker 行程本身（exec）的錯誤：執行檔不存在是 runtime_missing；其他錯誤照原樣回傳，
+// 歸為 failed。只用在 cmd.Start：manifest、model.qsel、vocab.json 讀不到同樣是 fs.ErrNotExist，那是模型檔的問題。
 func launchError(what string, err error) error {
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 		return &StartupError{Reason: ReasonRuntimeMissing, what: what, err: err}
@@ -119,8 +122,7 @@ func startupReason(err error) string {
 	return ReasonFailed
 }
 
-// RuntimeMissingRetry 是缺少推論環境時重試啟動 worker 的間隔：使用者裝好 python3-onnxruntime 後
-// 不必重啟引擎，下一次重試就會載入；間隔夠長，缺套件時不會每幾秒啟動一次 Python。
+// RuntimeMissingRetry 是找不到 worker 執行檔時重試的間隔：補裝後不必重啟引擎，下一次重試就會載入。
 const RuntimeMissingRetry = 10 * time.Minute
 
 // retryCooldown 是啟動失敗後到下一次重試的冷卻。
@@ -131,10 +133,11 @@ func retryCooldown(reason string, normal time.Duration) time.Duration {
 	return normal
 }
 
+// Config：Worker 是 0c-neural 執行檔；Package 是選字模型套件（manifest.json、vocab.json、model.qsel）。
 type Config struct {
-	Python, Script, Package, DictionarySHA256 string
-	Threads                                   int
-	Timeout                                   time.Duration
+	Worker, Package, DictionarySHA256 string
+	Threads                           int
+	Timeout                           time.Duration
 }
 type Manifest struct {
 	AllowPartial     bool              `json:"allow_partial"`
@@ -155,6 +158,10 @@ type Manifest struct {
 
 	bases map[zhuyin.Syllable]bool // vocab.json 的音節基底，loadManifest 核對雜湊後讀出
 	chars map[rune]bool            // vocab.json 的字表，同上；含表外字的候選在本機拿掉，不讓整批被拒
+
+	vocab  vocab      // prepare 用的 id（vocab.json）
+	policy seqPolicy  // prepare 依套件宣告的設定
+	header qselHeader // 核對過的 model.qsel 檔頭
 }
 
 // desktopUnknownTones：桌面還沒評估過未知聲調，v2 套件照常載入（打了聲調的段落照樣神經選字；tone0-only 與 PF512
@@ -205,14 +212,10 @@ type Stats struct {
 }
 type Worker struct {
 	mu       sync.Mutex
-	cmd      *exec.Cmd
-	input    io.WriteCloser
-	output   *bufio.Scanner
-	dead     bool
+	proc     *nativeProc
 	done     chan struct{}
 	manifest Manifest
 	timeout  time.Duration
-	next     uint64
 	stats    Stats
 }
 
@@ -229,12 +232,11 @@ func fileSHA(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// 套件契約：encoder 不看前文；序列模型只收外殼確認過的自身提交文字（最多 64 字）。
-// v2 是同一個序列模型協定再加逐音節未知聲調（tone_policy），worker 同時收 v1 與 v2。
+// 套件契約：序列模型只收外殼確認過的自身提交文字（最多 64 字）。
+// v2 是同一個序列模型協定再加逐音節未知聲調（tone_policy），同時收 v1 與 v2。
 var contracts = map[string]string{
-	"zuin-encoder-runtime-v1": "empty",
-	rerank.SequenceSchemaV1:   "confirmed_left_64",
-	rerank.SequenceSchemaV2:   "confirmed_left_64",
+	rerank.SequenceSchemaV1: "confirmed_left_64",
+	rerank.SequenceSchemaV2: "confirmed_left_64",
 }
 
 func validContract(m Manifest) bool {
@@ -253,11 +255,10 @@ func Open(c Config) (*Worker, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := pythonCommand(c.Python, c.Script, "--package", c.Package, "--dictionary", c.DictionarySHA256, "--threads", fmt.Sprint(c.Threads))
-	return start(cmd, m, c.Timeout)
+	return start(nativeCommand(c.Worker, filepath.Join(c.Package, ModelFile), c.Threads, selectPrefixRows), m, c.Timeout)
 }
 
-// loadManifest 核對設定、套件契約、字典配對與模型雜湊；不啟動 worker。
+// loadManifest 核對設定、套件契約、字典配對、字表與模型（model.qsel）；不啟動 worker。
 func loadManifest(c Config) (Manifest, error) {
 	var m Manifest
 	if c.Timeout <= 0 || c.Timeout > 100*time.Millisecond {
@@ -278,143 +279,55 @@ func loadManifest(c Config) (Manifest, error) {
 		!(m.NeutralExpand >= 0) || math.IsInf(m.NeutralExpand, 0) || m.NeutralExpand > 0 && len(m.NeutralTolerant) == 0 {
 		return m, errors.New("neural manifest contract mismatch")
 	}
-	digest, err := fileSHA(filepath.Join(c.Package, "model.onnx"))
-	if err != nil {
-		return m, err
-	}
 	vocab, err := os.ReadFile(filepath.Join(c.Package, "vocab.json"))
 	if err != nil {
 		return m, err
 	}
-	if sum := sha256.Sum256(vocab); digest != m.Files["model.onnx"] || hex.EncodeToString(sum[:]) != m.Files["vocab.json"] {
+	if sum := sha256.Sum256(vocab); hex.EncodeToString(sum[:]) != m.Files["vocab.json"] || len(m.Files["model.onnx"]) != 64 {
 		return m, errors.New("neural package hash mismatch")
 	}
-	// 讀不出音節基底或字表時不在本機檢查（Bases／Chars 為 nil），字表本身對不對照舊由 worker 啟動時判斷。
-	if strings.HasPrefix(m.Schema, "zuin-sequence-runtime-") {
-		if bases, e := rerank.ParseBases(vocab); e == nil {
-			m.bases = bases
-		}
-		if chars, e := rerank.ParseChars(vocab); e == nil {
-			m.chars = chars
-		}
+	var v struct {
+		Dictionary string `json:"dictionary_sha256"`
+	}
+	if err = json.Unmarshal(vocab, &v); err != nil || v.Dictionary != c.DictionarySHA256 {
+		return m, errors.New("neural vocabulary dictionary mismatch")
+	}
+	if m.vocab, err = parseVocab(vocab); err != nil {
+		return m, err
+	}
+	if m.bases, err = rerank.ParseBases(vocab); err != nil {
+		return m, err
+	}
+	if m.chars, err = rerank.ParseChars(vocab); err != nil {
+		return m, err
+	}
+	m.policy = newSeqPolicy(m)
+	if m.header, err = checkQsel(filepath.Join(c.Package, ModelFile), kindSelect, m.Files["model.onnx"]); err != nil {
+		return m, err
 	}
 	return m, nil
 }
 
-// NoTelemetryEnv 關掉 onnxruntime 的遙測，給所有會 import onnxruntime 的 Python 子行程（docs/46）。
-// 內附的 onnxruntime 1.30.0 在 import 時（建立全域 Env）就啟動遙測，變數必須在那之前就在環境裡：
-//   - Linux／macOS：1DS 每隔幾秒連 mobile.events.data.microsoft.com:443，並在 ~/.cache/Microsoft/DeveloperTools/.onnxruntime
-//     （macOS 為 ~/Library/Application Support/Microsoft/DeveloperTools/.onnxruntime）寫 deviceid 與 onnxruntime.db。
-//     ORT_DISABLE_TELEMETRY=1 是它公開的關閉方式，初始化時讀取。
-//   - Windows：不連網，改寫 ETW（Microsoft.ML.ONNXRuntime，交給系統的診斷資料服務），不讀 ORT_DISABLE_TELEMETRY。
-//     ORT_RUNNING_UNIT_TESTS=1 讓兩種實作都不註冊、不寫任何事件（1.30.0 只有遙測讀它；升級 onnxruntime 要重新確認）。
-//
-// worker 腳本另外再設一次並呼叫 disable_telemetry_events()。
-var NoTelemetryEnv = []string{"ORT_DISABLE_TELEMETRY=1", "ORT_RUNNING_UNIT_TESTS=1"}
-
-// pythonCommand 以隔離模式啟動 worker：不讀使用者的 PYTHON* 環境變數與 user site；
-// 不寫 bytecode（內附 Python 已預先編譯，安裝後的檔案必須維持與收據相同）；
-// stdio 一律 UTF-8（Windows 管道預設是系統碼頁，中文會變亂碼）；Windows 不開主控台視窗；
-// onnxruntime 不連網（NoTelemetryEnv，覆蓋使用者環境裡的同名變數）。
-func pythonCommand(python, script string, args ...string) *exec.Cmd {
-	cmd := exec.Command(python, append([]string{"-I", "-B", "-X", "utf8", script}, args...)...)
-	cmd.Env = append(os.Environ(), NoTelemetryEnv...)
-	hideWindow(cmd)
-	return cmd
-}
 func start(cmd *exec.Cmd, m Manifest, timeout time.Duration) (*Worker, error) {
-	input, err := cmd.StdinPipe()
+	p, err := launchNative(cmd, "neural worker", m.header)
 	if err != nil {
 		return nil, err
 	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		input.Close()
-		return nil, err
-	}
-	// stdout 是協定；stderr 只在就緒前收集來判斷啟動失敗的原因（見 startupStderr）。
-	stderr := &startupStderr{}
-	cmd.Stderr = stderr
-	if err = cmd.Start(); err != nil {
-		input.Close()
-		output.Close()
-		return nil, launchError("neural worker", err)
-	}
-	w := &Worker{cmd: cmd, input: input, output: bufio.NewScanner(output), manifest: m, timeout: timeout, done: make(chan struct{})}
-	w.output.Buffer(make([]byte, 4096), frameLimit)
-	go func() { _ = cmd.Wait(); close(w.done) }()
-	b, err := w.exchange(nil, 10*time.Second)
-	var ready struct {
-		AllowPartial bool   `json:"allow_partial"`
-		Ready        bool   `json:"ready"`
-		Schema       string `json:"schema"`
-		Model        string `json:"model_sha256"`
-		Dictionary   string `json:"dictionary_sha256"`
-	}
-	if err == nil {
-		err = json.Unmarshal(b, &ready)
-	}
-	if err != nil || !ready.Ready || ready.Schema != m.Schema || ready.Model != m.Files["model.onnx"] || ready.Dictionary != m.DictionarySHA256 || ready.AllowPartial != m.AllowPartial {
-		w.stop()
-		awaitExit(w.done)
-		return nil, startupError("neural worker", err, stderr.finish())
-	}
-	stderr.finish()
-	return w, nil
+	return &Worker{proc: p, done: p.done, manifest: m, timeout: timeout}, nil
 }
 
-// exchange 至多有一個 I/O goroutine。逾時關閉管線並殺掉 worker，不排隊、不可晚套用。
-func (w *Worker) exchange(request []byte, timeout time.Duration) ([]byte, error) {
-	type result struct {
-		b   []byte
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		if request != nil {
-			if _, err := w.input.Write(request); err != nil {
-				done <- result{err: err}
-				return
-			}
-		}
-		if !w.output.Scan() {
-			err := w.output.Err()
-			if err == nil {
-				err = io.EOF
-			}
-			done <- result{err: err}
-			return
-		}
-		done <- result{b: append([]byte(nil), w.output.Bytes()...)}
-	}()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case r := <-done:
-		return r.b, r.err
-	case <-timer.C:
-		w.stop()
-		return nil, ErrTimeout
-	}
-}
-func (w *Worker) stop() {
-	if !w.dead {
-		w.dead = true
-		_ = w.input.Close()
-		_ = w.cmd.Process.Kill()
-	}
-}
+func (w *Worker) stop()  { w.proc.kill() }
 func (w *Worker) Close() { w.mu.Lock(); w.stop(); w.mu.Unlock(); <-w.done }
 
 func (w *Worker) Options() rerank.Options { return w.manifest.options(w) }
 
 func (w *Worker) Stats() Stats { w.mu.Lock(); defer w.mu.Unlock(); return w.stats }
-func (w *Worker) Dead() bool   { w.mu.Lock(); defer w.mu.Unlock(); return w.dead }
+func (w *Worker) Dead() bool   { w.mu.Lock(); defer w.mu.Unlock(); return w.proc.dead }
 func (w *Worker) Score(r rerank.Request) ([]float64, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.stats.Calls++
-	if w.dead {
+	if w.proc.dead {
 		w.stats.Unavailable++
 		return nil, ErrUnavailable
 	}
@@ -429,59 +342,37 @@ func (w *Worker) Score(r rerank.Request) ([]float64, error) {
 	}
 	started := time.Now()
 	defer func() { w.stats.TotalUS += time.Since(started).Microseconds() }()
-	w.next++
-	request := struct {
-		rerank.Request
-		ID         uint64 `json:"id"`
-		Model      string `json:"model_sha256"`
-		Dictionary string `json:"dictionary_sha256"`
-	}{r, w.next, w.manifest.Files["model.onnx"], w.manifest.DictionarySHA256}
-	b, err := json.Marshal(request)
+	in, err := prepareSeq(w.manifest.vocab, w.manifest.policy, r)
 	if err != nil {
+		return nil, errNativeInput // 模型不收的請求照統計引擎，worker 照常服務
+	}
+	b, err := w.proc.call(opScore, in.pack(), w.timeout)
+	if errors.Is(err, errNativeInput) {
 		return nil, err
 	}
-	if len(b)+1 > frameLimit {
-		return nil, errors.New("neural request frame too large")
-	}
-	b, err = w.exchange(append(b, '\n'), w.timeout)
 	if err != nil {
 		if errors.Is(err, ErrTimeout) {
 			w.stats.Timeouts++
 		} else {
 			w.stats.Errors++
 		}
-		w.stop()
 		return nil, err
 	}
-	var reply struct {
-		ID         uint64    `json:"id"`
-		Revision   int       `json:"revision"`
-		Model      string    `json:"model_sha256"`
-		Dictionary string    `json:"dictionary_sha256"`
-		Scores     []float64 `json:"scores"`
-		Fallback   string    `json:"fallback"`
-	}
-	err = json.Unmarshal(b, &reply)
-	if err != nil || reply.ID != w.next || reply.Revision != r.Revision || reply.Model != request.Model || reply.Dictionary != request.Dictionary {
-		w.stats.Errors++
-		w.stop()
-		return nil, errors.New("neural reply identity mismatch")
-	}
-	if reply.Fallback != "" {
-		return nil, errors.New("neural unsupported input")
-	}
-	if len(reply.Scores) != len(r.Candidates) {
+	if len(b) < 4 || int(binary.LittleEndian.Uint32(b)) != in.R || len(b) != 4+4*in.R {
 		w.stats.Errors++
 		w.stop()
 		return nil, errors.New("neural score count mismatch")
 	}
-	for _, score := range reply.Scores {
-		if math.IsNaN(score) || math.IsInf(score, 0) {
-			w.stats.Errors++
-			w.stop()
-			return nil, errors.New("invalid neural score")
-		}
+	raw := make([]float32, in.R)
+	for i := range raw {
+		raw[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4+4*i:]))
+	}
+	scores, err := in.fold(raw)
+	if err != nil {
+		w.stats.Errors++
+		w.stop()
+		return nil, errors.New("invalid neural score")
 	}
 	w.stats.Scored++
-	return reply.Scores, nil
+	return scores, nil
 }

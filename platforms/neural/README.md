@@ -1,38 +1,27 @@
-# 神經模型 runtime
+# 神經選字與補標點
 
-完整桌面套件於系統字典旁提供 `neural/`，由 `0c-server` 依設定啟動 worker。神經選字預設開啟；補標點為 Beta、預設關閉。
+0.2.19 起，`0c-server` 透過 [0c-neural](qsel/README.md) 執行兩個模型。神經選字預設開啟，補標點為 Beta、預設關閉。未安裝模型或推論逾時時，統計引擎仍能選字。
 
-`runtime/sequence_runtime.py` 與 `runtime/punct_runtime.py` 是 stdio worker，依賴 numpy 與 onnxruntime。固定模型版本、授權及系統字典配對要求見 [模型說明](../../models/README.md)。
+## 使用 Release 的模型
 
-`qsel/` 是手機選字模型（q4x-b16）不經 onnxruntime 的 C 推論，權重留在唯讀 mmap（#336，見 [qsel/README.md](qsel/README.md)）；桌面不用。
+解開同版原始碼和模型 tarball，或在 Git 工作目錄執行 `make assets`。模型 tarball 保留上游的 `model.onnx`，建置時由 Go 轉成推論使用的 `model.qsel`。原始權重與字典的配對方式見[模型說明](../../models/README.md)。
 
-## 使用發行版提供的 Python
-
-從完整 tarball 根目錄啟動已編譯的 server：
-
-```sh
-build/0c-server -data assets/data \
-  -neural-python /usr/bin/python3 \
-  -neural-package models/select -neural-worker platforms/neural/runtime/sequence_runtime.py \
-  -punct-package models/punct -punct-worker platforms/neural/runtime/punct_runtime.py
-```
-
-系統 Python 須已安裝 numpy 與 onnxruntime；server 依使用者設定啟動模型。補標點仍預設關閉。安裝時依發行版目錄配置調整上述路徑，並保留字典與模型的固定配對。
-
-## 官網可攜套件
+以下在 Linux x86-64 的原始碼根目錄執行，需要 Go、C11 編譯器、Make 與 Python 3。提供本機的 `--models models` 即可離線準備兩個模型，輸出目錄須尚未存在。
 
 ```sh
 python3 scripts/prepare_neural.py --platform linux-amd64 \
-  --dictionary assets/data --models models \
-  --out build/neural-linux-amd64
+  --dictionary assets/data --models models --out build/neural-linux-amd64
+N="$PWD/build/neural-linux-amd64"
+ZUIN_TEST_NEURAL_WORKER="$N/0c-neural" ZUIN_TEST_NEURAL_PACKAGE="$N/select" \
+  ZUIN_TEST_PUNCT_PACKAGE="$N/punct" go test -count=1 ./internal/neural
 ```
 
-Windows 使用 `windows-amd64`，Apple Silicon 使用 `macos-arm64`（onnxruntime 需 macOS 14 以上）。Intel Mac 使用 `macos-amd64`：onnxruntime 1.30.0 沒有 Intel Mac 版，改用最後一版有的 1.23.2 與它支援的 CPython 3.13.15；兩個模型的輸出與 1.30.0 逐請求比對過相同。工具下載並校驗固定版本的 Python 與 wheel，快取在 `build/cache/neural`。
+`prepare_neural.py` 核對權重、模型的配對資訊與推論程式的架構和原始碼雜湊。省略 `--models` 時先查快取，缺檔才從 Hugging Face 下載。換字典或模型時須重新產生整個目錄。
 
-`windows-amd64` 的 `neural/` 要在 Linux x86-64 上準備，再把輸出目錄複製到 Windows 建置機交給 `scripts/package_windows.py --neural`：工具用同一版 CPython 的 Linux 版（python-build-standalone 的 `x86_64-unknown-linux-gnu`）把 numpy、onnxruntime 編成 bytecode，這個直譯器在 Windows 上跑不起來。同一版 CPython 的 bytecode 不分平台，Windows 內附 Python 的標準函式庫本來就是 `python314.zip` 裡的 bytecode，所以不必在 Windows 上編。macOS 的兩個平台在 Linux 或 Mac 上準備都可以。
+要單獨轉檔，可使用 `go run ./cmd/0c-qsel -model models/select/model.onnx -out build/model.qsel`。轉檔器核對計算圖，並在檔頭記錄來源與資料段的 SHA-256。推論程式使用 fp32 權重，不需要 Python 或 ONNX Runtime。`requirements.txt` 供開發時比對推論結果使用。
 
-模型是 `models/models.lock.json` 記的 Hugging Face 公開版（#180，0.2.3 起；0.2.2 以前是權重相同的內部匯出，見 `models/equivalent.json`）。`--models` 指定的目錄須有 `<select|punct>/model.onnx`、`LICENSE`、`README.md`，完整 tarball 的 `models/` 即可；省略時用 `build/cache/models`，缺的從 Hugging Face 下載，一律逐檔核對 `models.lock`。`manifest.json`、`vocab.json` 由 `models/upstream` 配對到 `--dictionary`，結果等於這份字典的 `pairing.lock.json`。只換字典或只換模型、沿用現有的可攜 Python 時用 `scripts/hf_models.py neural`。
+## 平台打包
 
-以 `--neural` 將輸出目錄交給平台打包工具，並用同一份字典作為 `--data`。發行版離線建置應自行提供相依套件，不直接使用會下載 runtime 的可攜套件流程。
-
-worker 必須以 `-I -B -X utf8` 執行；安裝後檔案不得在執行時改變。換模型須同步更換配對字典並重新產生 runtime，不手動改寫 manifest。公開包打包時核對 `neural/` 就是公開版模型配對出貨字典的結果（`hf_models.check_shipped`）。
+- [Linux 系統安裝](../linux-system/README.md) 的 `make build` 會建置推論程式，`make install` 將它裝在引擎旁。從設定程式下載的模型會自動轉檔。
+- 完整套件以 `--neural` 將準備好的目錄交給平台打包工具，`--data` 使用同一份字典。Linux arm64 使用 `--platform linux-arm64`。macOS 在 Apple Silicon 上建置，使用 `macos-arm64` 或 `macos-amd64`。
+- Windows 在 x64 建置機執行 `platforms\neural\qsel\build_windows.cmd build\windows`，再以 `--platform windows-amd64 --worker build\windows\0c-neural.exe` 指定該執行檔。

@@ -15,7 +15,7 @@ import tarfile
 import tempfile
 
 from collect_notices import collect
-from install_package import digest, regular, verify
+from linux_install_helpers import digest, regular, verify
 from pairing_lock import write_pairing_lock
 import hf_models
 
@@ -258,8 +258,10 @@ def copy_neural(source, stage):
     select = json.loads(regular(source / "select/manifest.json").read_text(encoding="utf-8"))
     if select.get("dictionary_sha256") != digest(stage / "data/manifest.json"):
         raise ValueError("神經選字模型與本套件字典不配對")
-    for name in ("sequence_runtime.py", "punct_runtime.py", "punct/manifest.json"):
+    for name in ("select/model.qsel", "punct/manifest.json", "punct/model.qsel"):
         regular(source / name)
+    if (source / "python").exists() or any((source / n).exists() for n in ("sequence_runtime.py", "punct_runtime.py")):
+        raise ValueError("neural/ 是 0.2.18 以前的 Python 版；請以 scripts/prepare_neural.py 重新產生")
     shutil.copytree(source, stage / "neural")
 
 
@@ -348,6 +350,9 @@ def build(args):
         copy_english(data, stage / "data", args.go)
         if args.neural:
             copy_neural(args.neural, stage)
+            worker = regular(stage / "neural/0c-neural").read_bytes()[:20]
+            if worker[:4] != b"\x7fELF" or int.from_bytes(worker[18:20], "little") != ELF_MACHINE.get(platform.machine()):
+                raise ValueError(f"neural/0c-neural 不是 {platform.machine()} 的 Linux 執行檔；請以 prepare_neural.py --platform linux-{arch} 重建")
         seal_data(stage, args.go, public=public)
         if args.neural:  # #180：出貨字典的模型配對清單（官網套件內建模型，用不到下載；每個出貨字典都有一份）
             if public:  # 公開包內建 Hugging Face 公開版，配對結果就是這份 pairing.lock

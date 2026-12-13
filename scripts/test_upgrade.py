@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import upgrade
-import install_package as installer
+import linux_install_helpers as installer
 
 
 class UpgradeTests(unittest.TestCase):

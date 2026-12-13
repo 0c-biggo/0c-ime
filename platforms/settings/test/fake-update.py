@@ -498,7 +498,7 @@ def models_stale_select(state):
 def models_init(path, kind):
     total = sum(m['size'] for m in MODEL_LOCK)
     st = {'schema': 1, 'ok': True, 'dictionary_sha256': '5f1c0a9e' + '7d2b' * 14, 'source': 'none', 'can_download': True, 'disabled_reason': '',
-          'runtime': {'ok': True, 'python': '/usr/bin/python3', 'missing': []},
+          'runtime': {'ok': True, 'worker': 'system'},
           'need': 'download', 'download_size': total, 'total_size': total, 'downloads': downloads(), 'models': models_missing(),
           'operation': None, 'last_error': None}
     frozen = False
@@ -513,7 +513,7 @@ def models_init(path, kind):
         st.update(source='user', need='redownload', download_size=SELECT_NEW['size'], downloads=downloads([SELECT_NEW]),
                   models=models_stale_select('ready' if kind == 'redownload' else 'fallback'))
     elif kind == 'runtime':
-        st['runtime'] = {'ok': False, 'python': '/usr/bin/python3', 'missing': ['python3-numpy', 'python3-onnxruntime']}
+        st['runtime'] = {'ok': False, 'worker': ''}
     elif kind == 'distribution':
         st.update(can_download=False, disabled_reason='distribution')
     elif kind == 'dictionary':  # 發行版自己重建字典，不在 pairing.lock 上

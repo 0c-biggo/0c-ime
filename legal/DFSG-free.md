@@ -111,7 +111,7 @@ go-winio 只用於 Windows 的 named pipe，Linux 與 macOS 的執行檔不含�
 - **自動更新**：Linux 安裝後 `0c-update` 會建立 systemd user timer，從 `s3.biggo.com` 取得已簽章的更新並自行安裝。Debian 套件由 apt 管理更新，需要能在建置或安裝時關閉自動更新與更新提示。
 - **內嵌的第三方副本**：`nlohmann/json.hpp`（Debian：`nlohmann-json3-dev`）與 `internal/simplified/opencc` 的 OpenCC 字典（Debian：`opencc` 1.4.2）。Debian 偏好使用系統套件，至少要在 `debian/copyright` 逐一列出。
 - **設定程式**：`platforms/settings` 使用 Tauri 2；`tauri`、`wry`、`tao` 等 crate 目前不在 Debian，要先打包這些 crate，或第一版不含設定程式。
-- **工具鏈與執行相依**：`go.mod` 要求 Go 1.26（Debian sid 為 1.27）；`platforms/neural/requirements.txt` 固定 `onnxruntime==1.30.0`、`numpy==2.5.3`，Debian sid 為 ONNX Runtime 1.27.1、NumPy 2.4.6，要確認推論 worker 在這些版本可用。
+- **工具鏈與執行相依**：`go.mod` 要求 Go 1.26（Debian sid 為 1.27）；神經推論 worker（`platforms/neural/qsel`，0.2.19 起）是 C11 程式，只需要 C 編譯器與 pthreads，不依賴 Python 或 ONNX Runtime（`platforms/neural/requirements.txt` 只給開發時的對拍工具用）。
 - **測試金鑰**：`testdata/e2e/` 的私鑰只供測試（見該目錄 README），lintian 會提出警告，需要 override 並說明。
 
 ## 維持方式

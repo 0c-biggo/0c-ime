@@ -17,7 +17,7 @@ import sys
 import tempfile
 import zipfile
 
-from install_package import digest, regular
+from linux_install_helpers import digest, regular
 from collect_notices import collect
 from package_release import ROOT, DATA_FILES, check_licenses, copy_licenses, check_release_docs, copy_release_docs, check_data, copy_neural, copy_english, seal_data
 import hf_models
@@ -171,6 +171,7 @@ DESCRIPTIONS = {
     "0c_tsf.dll": "靈犀注音輸入法（TSF 文字服務）",
     "0c-ui.exe": "靈犀注音候選窗",
     "0c-server.exe": "靈犀注音引擎",
+    "0c-neural.exe": "靈犀注音神經推論程式",
     "0c-update.exe": "靈犀注音安裝與更新工具",
     "0c-settings.exe": "靈犀注音設定程式",
     "0c-mcp.exe": "靈犀注音 AI 工具轉接（MCP）",
@@ -262,8 +263,6 @@ def stamp_version(path, version):
 
 
 TIMESTAMP_URL = "http://timestamp.acs.microsoft.com"
-PE_SUFFIXES = (".exe", ".dll", ".pyd")
-NEURAL_CRT = ("msvcp140.dll", "msvcp140_1.dll")  # scripts/prepare_neural.py 放在 python.exe 旁
 
 
 def signer(path, args):
@@ -296,11 +295,6 @@ def authenticode_sign(paths, args):
     for path in paths:
         if signer(path, args) != PUBLISHER:
             raise ValueError(f"簽章後核對失敗（發行者不是 {PUBLISHER}）：{path}")
-
-
-def unsigned_pe(root, args):
-    """內附元件中沒有有效原廠簽章的 PE（例如 numpy 的 .pyd）；已有其他發行者簽章的保留原狀。"""
-    return [p for p in sorted(root.rglob("*")) if p.is_file() and p.suffix.lower() in PE_SUFFIXES and signer(p, args) is None]
 
 
 def check_settings(directory):
@@ -376,8 +370,15 @@ def build(args):
             raise ValueError("0c-updatew.exe 必須是 GUI 子系統，否則排程會閃出主控台視窗")
         if settings:
             copy(settings, "0c-settings.exe")
+        # copy_neural 會讀取套件內的 data/manifest.json 核對模型與字典配對。
+        for filename in DATA_FILES:
+            copy(data / filename, "data/" + filename)
+        if args.neural:
+            # 原生推論 worker（scripts/prepare_neural.py --platform windows-amd64 放進 neural/）跟我們的其他執行檔一樣
+            # 靜態連結 C 執行階段、寫版本資訊、簽章。
+            copy_neural(args.neural, stage)
         ours = [stage / b for b in ("0c_tsf.dll", "0c-ui.exe", "0c-server.exe", "0c-update.exe", "0c-mcp.exe", "0c-updatew.exe")
-                + (("0c-settings.exe",) if settings else ())]
+                + (("0c-settings.exe",) if settings else ()) + (("neural/0c-neural.exe",) if args.neural else ())]
         for binary in ours:
             check_pe(binary)
         check_pe(stage / DLL32, "x86")
@@ -389,21 +390,7 @@ def build(args):
         # 先寫版本資訊再簽章；之後才計算 release.json 與 SHA256SUMS 的雜湊。
         if args.sign:
             authenticode_sign(ours, args)
-        for filename in DATA_FILES:
-            copy(data / filename, "data/" + filename)
         copy_english(data, stage / "data", args.go)
-        if args.neural:
-            copy_neural(args.neural, stage)
-            check_pe(stage / "neural/python/python.exe")
-            # 沒有這兩個檔，沒裝 Visual C++ 可轉散發套件的電腦載入不了 onnxruntime（#80）；沿用舊版 neural/ 時在這裡擋下。
-            # 迴圈變數不可用 name：它是套件名稱，後面要當 ZIP 頂層目錄。
-            for crt in NEURAL_CRT:
-                check_pe(stage / "neural/python" / crt)
-            if args.sign:
-                for crt in NEURAL_CRT:
-                    if not (signer(stage / "neural/python" / crt, args) or "").startswith("Microsoft"):
-                        raise ValueError(f"內附的 {crt} 不是 Microsoft 簽章")
-                authenticode_sign(unsigned_pe(stage / "neural", args), args)
         seal_data(stage, args.go, public=not args.preview)
         if args.neural and not args.preview:  # #180：公開包內建 Hugging Face 公開版，配對出貨字典
             hf_models.check_shipped(stage / "neural", stage / "data")

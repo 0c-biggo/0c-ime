@@ -91,7 +91,7 @@ install: $(BUILD)/lib0c.so $(BUILD)/0c-server $(BUILD)/0c-trace
 	mv -f $(PREFIX)/lib/fcitx5/lib0c.so.new $(PREFIX)/lib/fcitx5/lib0c.so
 	install -Dm755 $(BUILD)/0c-trace $(PREFIX)/bin/0c-trace.new
 	mv -f $(PREFIX)/bin/0c-trace.new $(PREFIX)/bin/0c-trace
-	@# Library 寫成外殼的絕對路徑，Fcitx5 不必設定 FCITX_ADDON_DIRS（見 scripts/install_package.py 的 addon_conf）。
+	@# Library 寫成外殼的絕對路徑，Fcitx5 不必設定 FCITX_ADDON_DIRS（見 internal/linuxinstall 的 addonConf）。
 	install -d $(PREFIX)/share/fcitx5/addon
 	sed 's|^Library=lib0c$$|Library=$(abspath $(PREFIX))/lib/fcitx5/lib0c|' 0c-addon.conf > $(PREFIX)/share/fcitx5/addon/0c.conf
 	install -Dm644 0c-im.conf $(PREFIX)/share/fcitx5/inputmethod/zuin.conf

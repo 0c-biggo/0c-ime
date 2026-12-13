@@ -111,6 +111,19 @@ h2 { font-size: 16px; margin: 28px 0 10px; }
 .notice p:last-child { margin: 0; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 .actions + .card { margin-top: 18px; } /* 更新頁按鈕下方的「更新方式」下拉選單（#340） */
+/* 更新頁的「新版內容」（#410）：框的高度有上限、自己捲動，版本再多也不會把頁面其他部分推到很遠。 */
+.notes h2 { margin-top: 22px; }
+.notes-summary { margin: -4px 0 10px; font-size: 13px; }
+.notes-box { max-height: 19em; overflow-y: auto; padding: 2px 18px 12px; margin-bottom: 8px; }
+.notes-version h3 { font-size: 15px; margin: 14px 0 2px; }
+.notes-version + .notes-version { border-top: 1px solid var(--line); margin-top: 14px; }
+.notes-date { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 10px; }
+.notes-version h4 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; }
+.notes-version ul { margin: 0; padding-left: 1.3em; }
+.notes-version li { margin: 5px 0; line-height: 1.6; overflow-wrap: anywhere; }
+.notes-empty { margin: 8px 0 0; font-size: 14px; }
+.notes-foot { margin: 0 0 4px; font-size: 14px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.notes-foot button.link { padding: 2px 4px; margin-left: -4px; white-space: nowrap; }
 select.update-mode { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); min-width: 11em; }
 .download-progress { margin: 0 0 16px; }
 .download-progress progress { display: block; width: 100%; height: 16px; margin: 8px 0; accent-color: var(--accent); }

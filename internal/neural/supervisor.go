@@ -42,7 +42,7 @@ func openSupervised(c Config, open func(Config) (*Worker, error)) (*Supervisor, 
 }
 
 // OpenSupervisedAsync 同步核對套件與字典配對，第一個 worker 在背景啟動：
-// 引擎不必等 Python 載入模型才開始服務，就緒前的按鍵保留統計引擎結果。
+// 引擎不必等 worker 載入模型才開始服務，就緒前的按鍵保留統計引擎結果。
 func OpenSupervisedAsync(c Config) (*Supervisor, error) {
 	return openSupervisedAsync(c, loadManifest, Open)
 }

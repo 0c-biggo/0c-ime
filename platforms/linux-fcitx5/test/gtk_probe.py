@@ -373,12 +373,12 @@ try:
                     except (FileNotFoundError,ProcessLookupError,PermissionError): pass
             if not victims: raise RuntimeError('No isolated worker to fail: '+name.decode())
         # 設定列的「（模型已退回）」任一模型退回就要出現：先只殺補標點，確認神經仍就緒，再殺神經選字。
-        kill_worker(b'/punct_runtime.py')
+        kill_worker(b'/punct/model.qsel')
         wait_menu(settings_label+'（模型已退回）')
         if runtime_state('punctuation_state')!='fallback' or runtime_state('selection_state')!='ready':
             raise RuntimeError('Punctuation failure was not isolated: '+str(status()['runtime']))
         report['checks'].append('tray_punctuation_worker_failure_visible_on_settings_entry')
-        kill_worker(b'/sequence_runtime.py')
+        kill_worker(b'/select/model.qsel')
         until=time.monotonic()+35
         while runtime_state('selection_state')!='fallback':
             if time.monotonic()>until: raise RuntimeError('Neural failure not reported: '+str(status()['runtime']))

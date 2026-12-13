@@ -4,7 +4,8 @@
 Runs every accepted case of the models sequence-prepare-v2 fixtures plus random
 legal requests (built the way APP mobile/neural prepare.go builds them) through
 model.onnx under onnxruntime (the fixtures' session settings) and through libqsel,
-and checks |qsel - ort| <= max(1e-4, 1e-6 * |ort|) and the same candidate order.
+and checks |qsel - ort| <= max(1e-4, 1e-6 * |ort|). Report exact order and
+top-choice differences separately, including near ties within the tolerance.
 --prefix N 另外用開了前綴快取（qsel_set_prefix_cache）的第二個 handle 依序算每個案例，
 要求跟不開快取逐位元相同。
 
@@ -279,7 +280,10 @@ def main():
                 if R % b == 0 and (x['target_ids'][:R // b] == x['target_ids'][R // b:]).all():
                     k = R // b
             cases.append((f'{path.rsplit("/", 1)[-1]}:{i}', x, k))
+    if not cases:
+        ap.error('no selection cases')
     dump = open(args.dump, 'wb') if args.dump else None
+    order_changes = top_changes = 0
     worst, worst_ratio, bad = (0.0, ''), (0.0, ''), 0
     f64 = None
     if args.f64:
@@ -289,6 +293,8 @@ def main():
     far = {'ort': 0.0, 'qsel': 0.0}
     for name, x, k in cases:
         ref = sess.run(['scores'], {n: x[n] for n in NAMES})[0]
+        if not np.isfinite(ref).all():
+            raise ValueError(f'{name}: non-finite onnxruntime score')
         if dump:
             buf = pack(x)
             dump.write(np.array([len(buf)], '<u8').tobytes() + buf + np.array([ref.size], '<u8').tobytes() + ref.astype('<f4').tobytes())
@@ -304,6 +310,8 @@ def main():
         diff = np.abs(got.astype(np.float64) - ref)
         tol = np.maximum(1e-4, 1e-6 * np.abs(ref.astype(np.float64)))
         (oref, bref), (ogot, _) = order(ref, k), order(got, k)
+        order_changes += oref != ogot
+        top_changes += oref[0] != ogot[0]
         # The fixtures keep candidates at least 0.11 apart; recorded requests can hold
         # near ties, which may swap within the tolerance without being an error.
         same_order = all(abs(bref[a] - bref[b]) <= 2 * tol.max() for a, b in zip(oref, ogot))
@@ -315,18 +323,19 @@ def main():
         if ratio > worst_ratio[0]:
             worst_ratio = (ratio, name)
         L = x['ids'].shape[-1]
-        extra = ''
+        extra = ' TOP-CHANGED' if oref[0] != ogot[0] else ' ORDER-CHANGED' if oref != ogot else ''
         if f64 is not None:
             exact = qsel_reference.forward(f64, x)
             do, dq = float(np.abs(ref - exact).max()), float(np.abs(got - exact).max())
             far['ort'], far['qsel'] = max(far['ort'], do), max(far['qsel'], dq)
-            extra = f' |ort-f64|={do:.2e} |qsel-f64|={dq:.2e}'
+            extra += f' |ort-f64|={do:.2e} |qsel-f64|={dq:.2e}'
         print(f'{name:45s} L={L:4d} P={x["proj_pos"].shape[0]:4d} R={ref.size:3d} max|d|={md:.3e} '
               f'tol_used={ratio:.3f} range=[{ref.min():.3f},{ref.max():.3f}]{extra}{"" if same_bits else " PREFIX-CACHE-DIFFERS"} '
               f'{"ok" if ok else "FAIL"}')
         bad += not ok
     if q:
         q.close()
+        print(f'candidate order differs={order_changes} top choice differs={top_changes}')
     if qc:
         qc.close()
         print(f'prefix cache: {prefix_bad} cases differ from scoring without it, {reused} of {total_rows} rows reused')

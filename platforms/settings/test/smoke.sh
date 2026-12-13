@@ -883,6 +883,9 @@ if [ "${SMOKE_ONLY:-scroll}" = scroll ]; then . "$(dirname "$0")/scroll.sh"; fi
 # ---- 更新頁的「更新方式」下拉選單（#340）----
 if [ "${SMOKE_ONLY:-update}" = update ]; then . "$(dirname "$0")/update-mode.sh"; fi
 
+# ---- 更新頁的「新版內容」（#410）----
+if [ "${SMOKE_ONLY:-update}" = update ]; then . "$(dirname "$0")/update-notes.sh"; fi
+
 # ---- 清除學習紀錄（#301）----
 if [ "${SMOKE_ONLY:-personal}" = personal ]; then . "$(dirname "$0")/personal.sh"; fi
 

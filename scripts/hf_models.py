@@ -10,11 +10,12 @@
 - 配對：manifest.json、vocab.json 用 repo 裡的 models/upstream（同樣先核對 models.lock），依 pairing_lock.py 的
   metadata()（與 0c-ime scripts/pair_models.py 相同）只改 dictionary_sha256 與 manifest 記的 vocab 雜湊，權重不動。
   結果必須等於這份字典的 pairing.lock.json。
-- worker：sequence_runtime.py、punct_runtime.py 一律換成 repo 的 platforms/neural/runtime/ 版本（不沿用舊 neural/ 的），
-  worker 的修正（例如關掉 onnxruntime 遙測）才會跟著出貨。
-- 核對（check）：出貨的 neural/ 兩個模型的 manifest.json、vocab.json 等於出貨字典的 pairing.lock，model.onnx（與
-  LICENSE、README.md）等於 models.lock，兩個 worker 與 repo 的逐位相同。公開包打包時（package_release／package_windows／
-  package_macos）自動執行。
+- 原生推論（0.2.19 起）：model.onnx 核對後以 cmd/0c-qsel 轉成 model.qsel 出貨（檔頭記著來源 model.onnx 的 SHA-256，
+  資料段有自己的雜湊），不出貨 model.onnx。worker 是平台的執行檔 0c-neural（Windows 為 0c-neural.exe），由
+  prepare_neural.py 放進 neural/。
+- 核對（check）：出貨的 neural/ 兩個模型的 manifest.json、vocab.json 等於出貨字典的 pairing.lock，model.qsel 由 models.lock
+  的 model.onnx 轉出且沒有損毀，LICENSE、README.md 等於 models.lock，有 worker。公開包打包時（package_release／
+  package_windows／package_macos）自動執行。
 
 0.2.2 以前官網套件內建的 model.onnx（cef689f1…、2d98c7c6…）與公開版權重相同、只差匯出資訊，記在
 models/equivalent.json；model_identity() 兩種都認，給比較新舊套件的發版檢查用。發版出貨的一律是公開版原檔。
@@ -23,6 +24,7 @@ models/equivalent.json；model_identity() 兩種都認，給比較新舊套件�
   python3 -B scripts/hf_models.py fetch [--from DIR]                                  # 取得並核對原檔
   python3 -B scripts/hf_models.py pair --data <字典> --out <目錄> [--from DIR]          # 產生配對好的 select/、punct/
   python3 -B scripts/hf_models.py neural --neural <現有 neural/> --data <字典> --out <新 neural/> [--from DIR] [--expect-char 字]
+                                                                                    # 沿用現有 neural/ 的 worker
   python3 -B scripts/hf_models.py check --neural <neural/> --data <出貨字典>
 """
 
@@ -32,6 +34,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
+import subprocess
 import sys
 import tempfile
 import urllib.request
@@ -43,8 +47,50 @@ EQUIVALENT = ROOT / "models/equivalent.json"
 CACHE = ROOT / "build/cache/models"
 HF = "https://huggingface.co"
 METADATA = ("manifest.json", "vocab.json")  # 由 models/upstream 配對產生，不從權重來源拿
-WORKERS = ROOT / "platforms/neural/runtime"
-WORKER_NAMES = ("sequence_runtime.py", "punct_runtime.py")
+UPSTREAM_MODEL = "model.onnx"  # models.lock 記的上游檔
+NATIVE_MODEL = "model.qsel"    # 出貨的原生推論權重（由 model.onnx 轉出）
+WORKER_NAMES = ("0c-neural", "0c-neural.exe")  # 原生 worker（platforms/neural/qsel/worker.c）
+QSEL_MAGIC = b"0CQSEL1\0"
+
+
+def worker_name(platform):
+    return "0c-neural.exe" if platform.startswith("windows-") else "0c-neural"
+
+
+def convert(onnx, out, go="go"):
+    """以 cmd/0c-qsel 把 model.onnx 轉成 model.qsel（嚴格核對計算圖；不認得的模型拒絕）。"""
+    subprocess.run([go, "run", "./cmd/0c-qsel", "-model", str(onnx), "-out", str(out)], cwd=ROOT, check=True,
+                   stdout=subprocess.DEVNULL)
+
+
+def qsel_header(path):
+    """model.qsel 檔頭裡要核對的欄位（internal/neural/qsel.ReadHeader）。"""
+    with open(path, "rb") as f:
+        b = f.read(104)
+    if len(b) < 104 or b[:8] != QSEL_MAGIC or struct.unpack_from("<I", b, 8)[0] != 2:
+        raise ValueError(f"不是 qsel v2 檔：{path}")
+    kind, offset, size = struct.unpack_from("<IQQ", b, 20)
+    return {"kind": kind, "offset": offset, "size": size, "data_sha256": b[40:72].hex(), "source_sha256": b[72:104].hex()}
+
+
+def check_qsel(path, source_sha256, label):
+    """path 是由 source_sha256 那個 model.onnx 轉出的 model.qsel，大小與資料段雜湊都對。"""
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{label} 不存在或不是一般檔案：{path}")
+    h = qsel_header(path)
+    if h["source_sha256"] != source_sha256:
+        raise ValueError(f"{label} 不是由 models.lock 的 model.onnx 轉出：{path}")
+    if h["offset"] < 104 or path.stat().st_size != h["offset"] + h["size"]:
+        raise ValueError(f"{label} 大小不符：{path}")
+    d = hashlib.sha256()
+    with open(path, "rb") as f:
+        f.seek(h["offset"])
+        for block in iter(lambda: f.read(1 << 20), b""):
+            d.update(block)
+    if d.hexdigest() != h["data_sha256"]:
+        raise ValueError(f"{label} 已損毀：{path}")
+    return path
 
 
 def digest(path):
@@ -146,8 +192,9 @@ def upstream_metadata(lock, upstream=UPSTREAM):
     return out
 
 
-def write_packages(weights, dictionary, out, lock_path=LOCK):
-    """在 out/<role>/ 寫出配對到 dictionary（字典 manifest 的 SHA-256）的模型；回傳這份字典的 pairing.lock 位元組。"""
+def write_packages(weights, dictionary, out, lock_path=LOCK, go="go"):
+    """在 out/<role>/ 寫出配對到 dictionary（字典 manifest 的 SHA-256）的模型：model.onnx 轉成 model.qsel，其餘權重檔原樣；
+    回傳這份字典的 pairing.lock 位元組。"""
     lock = load_lock(lock_path)
     expected = pairing_lock(dictionary, lock_path)
     packages = json.loads(expected)["packages"]
@@ -156,7 +203,11 @@ def write_packages(weights, dictionary, out, lock_path=LOCK):
         target = Path(out) / role
         target.mkdir(parents=True)
         for name, path in weights[role].items():
-            shutil.copyfile(path, target / name)
+            if name == UPSTREAM_MODEL:
+                convert(path, target / NATIVE_MODEL, go)
+                check_qsel(target / NATIVE_MODEL, lock["models"][role]["files"][name]["sha256"], f"{role}/{NATIVE_MODEL}")
+            else:
+                shutil.copyfile(path, target / name)
         derived = metadata(meta[role]["manifest.json"], meta[role]["vocab.json"], dictionary)
         for name, content in derived.items():
             want = packages[role][name]
@@ -164,7 +215,8 @@ def write_packages(weights, dictionary, out, lock_path=LOCK):
                 raise ValueError(f"{role}/{name} 配對結果與 pairing.lock 不符")
             (target / name).write_bytes(content)
         for name in weights[role]:  # 複製後再核對一次（磁碟或複製出錯時不出貨）
-            check_file(target / name, lock["models"][role]["files"][name], f"{role}/{name}")
+            if name != UPSTREAM_MODEL:
+                check_file(target / name, lock["models"][role]["files"][name], f"{role}/{name}")
     return expected
 
 
@@ -186,16 +238,49 @@ def dictionary_of(data):
     return digest(Path(data) / "manifest.json")
 
 
-def replace_models(neural, data, out, weights, lock_path=LOCK, workers=WORKERS):
-    """複製現有的 neural/（沿用可攜 Python），把 select/、punct/ 換成配對到 data 的公開版模型，worker 換成 repo 的版本。"""
+# worker 內嵌建置時原始碼的 SHA-256（platforms/neural/qsel 的 Makefile 與 build_windows.cmd 依這個順序串起來算）
+WORKER_SOURCES = ("worker.c", "qsel.c", "qsel.h", "qsel_variant.h", "qsel_dispatch.c", "qsel_win.h")
+SOURCE_TAG = b"0CNEURAL-SOURCE:"
+
+
+def worker_source_sha(qsel_dir=None):
+    """這份 checkout 的 worker 原始碼的 SHA-256。"""
+    qsel_dir = Path(qsel_dir or ROOT / "platforms/neural/qsel")
+    h = hashlib.sha256()
+    for name in WORKER_SOURCES:
+        h.update((qsel_dir / name).read_bytes())
+    return h.hexdigest()
+
+
+def check_worker_source(path, want=None):
+    """worker 是這份 checkout 的原始碼建的（內嵌的原始碼 SHA-256 相符）；不是就拒絕，免得出貨舊的 worker。"""
+    want = want or worker_source_sha()
+    b = Path(path).read_bytes()
+    i = b.find(SOURCE_TAG)
+    got = b[i + len(SOURCE_TAG):i + len(SOURCE_TAG) + 64].decode("ascii", "replace") if i >= 0 else "（沒有記錄）"
+    if got != want:
+        raise ValueError(f"{path} 不是由這份原始碼建的（worker 原始碼 {got[:12]}，這份 checkout {want[:12]}）；"
+                         "請用 prepare_neural.py 重新產生，或以 build_windows.cmd 重建")
+    return path
+
+
+def shipped_worker(neural):
+    """neural/ 裡的 worker（0c-neural 或 0c-neural.exe）：恰好一個，而且是這份原始碼建的。"""
+    found = [Path(neural) / n for n in WORKER_NAMES if (Path(neural) / n).exists()]
+    if len(found) != 1 or found[0].is_symlink() or not found[0].is_file():
+        raise ValueError(f"neural/ 應恰有一個 worker（{'、'.join(WORKER_NAMES)}）：{neural}")
+    return check_worker_source(found[0])
+
+
+def replace_models(neural, data, out, weights, lock_path=LOCK, go="go"):
+    """複製現有的 neural/（沿用它的 worker，要是這份原始碼建的），把 select/、punct/ 換成配對到 data 的公開版模型。"""
     neural, out = Path(neural), Path(out)
     if out.exists():
         raise ValueError(f"輸出已存在：{out}")
-    if not (neural / "sequence_runtime.py").is_file():
-        raise ValueError(f"不是 neural/ 目錄：{neural}")
+    shipped_worker(neural)
     if any(p.is_symlink() for p in neural.rglob("*")):
         raise ValueError("神經套件不接受符號連結")
-    skip = set(ROLES) | {"pairing.lock.json"} | set(WORKER_NAMES)
+    skip = set(ROLES) | {"pairing.lock.json"}
     out.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".neural-", dir=out.parent))
     try:
@@ -206,9 +291,7 @@ def replace_models(neural, data, out, weights, lock_path=LOCK, workers=WORKERS):
                 shutil.copytree(entry, stage / entry.name)
             else:
                 shutil.copy2(entry, stage / entry.name)
-        for name in WORKER_NAMES:
-            shutil.copyfile(Path(workers) / name, stage / name)
-        write_packages(weights, dictionary_of(data), stage, lock_path)
+        write_packages(weights, dictionary_of(data), stage, lock_path, go)
         os.replace(stage, out)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
@@ -216,9 +299,9 @@ def replace_models(neural, data, out, weights, lock_path=LOCK, workers=WORKERS):
     return out
 
 
-def check_shipped(neural, data, lock_path=LOCK, workers=WORKERS):
+def check_shipped(neural, data, lock_path=LOCK):
     """出貨的 neural/ 是公開版模型、配對 data 的 manifest：manifest.json、vocab.json 等於 pairing.lock，
-    model.onnx、LICENSE、README.md 等於 models.lock；worker 等於 repo 的 platforms/neural/runtime。
+    model.qsel 由 models.lock 的 model.onnx 轉出且沒有損毀，LICENSE、README.md 等於 models.lock，worker 是這份原始碼建的。
     回傳這份字典的 pairing.lock 位元組。"""
     lock = load_lock(lock_path)
     neural = Path(neural)
@@ -228,18 +311,19 @@ def check_shipped(neural, data, lock_path=LOCK, workers=WORKERS):
         for name, want in packages[role].items():
             path = neural / role / name
             if not path.is_file() or path.stat().st_size != want["size"] or digest(path) != want["sha256"]:
-                raise ValueError(f"neural/{role}/{name} 不是公開版模型配對出貨字典的結果（見 docs/releasing.md 的神經模型）")
+                raise ValueError(f"neural/{role}/{name} 不是公開版模型配對出貨字典的結果（見 platforms/neural/README.md）")
         for name in weight_names(lock, role):
             path = neural / role / name
-            if name == "model.onnx" or path.exists():
-                try:
+            try:
+                if name == UPSTREAM_MODEL:
+                    if path.exists():
+                        raise ValueError(f"neural/{role}/{name} 不該出貨（引擎用 {NATIVE_MODEL}）")
+                    check_qsel(neural / role / NATIVE_MODEL, lock["models"][role]["files"][name]["sha256"], f"neural/{role}/{NATIVE_MODEL}")
+                elif path.exists():
                     check_file(path, lock["models"][role]["files"][name], f"neural/{role}/{name}")
-                except ValueError as error:
-                    raise ValueError(f"{error}；官網套件要內建 Hugging Face 公開版（models.lock）") from None
-    for name in WORKER_NAMES:
-        path = neural / name
-        if not path.is_file() or path.read_bytes() != (Path(workers) / name).read_bytes():
-            raise ValueError(f"neural/{name} 與 platforms/neural/runtime/{name} 不同；用 hf_models.py neural 重新產生 neural/")
+            except ValueError as error:
+                raise ValueError(f"{error}；官網套件要內建 Hugging Face 公開版（models.lock）") from None
+    shipped_worker(neural)
     return expected
 
 
@@ -253,10 +337,12 @@ def main():
     for name in ("pair", "neural", "check"):
         commands[name].add_argument("--data", type=Path, required=True, help="字典目錄（含 manifest.json）")
     for name in ("pair", "neural"):
+        commands[name].add_argument("--go", default="go", help="Go 工具鏈（轉檔用 cmd/0c-qsel）")
+    for name in ("pair", "neural"):
         commands[name].add_argument("--expect-char", action="append", default=[], help="新字典新增讀音的字，必須在模型 vocab 內")
         commands[name].add_argument("--expect-base", action="append", default=[], help="新字典新增讀音的音節（不含聲調），必須在模型 vocab 內")
     commands["pair"].add_argument("--out", type=Path, required=True, help="輸出目錄：寫出 select/、punct/ 與 pairing.lock.json（必須不存在）")
-    commands["neural"].add_argument("--neural", type=Path, required=True, help="現有的 neural/（沿用它的可攜 Python；worker 用 repo 的）")
+    commands["neural"].add_argument("--neural", type=Path, required=True, help="現有的 neural/（沿用它的 worker）")
     commands["neural"].add_argument("--out", type=Path, required=True, help="新的 neural/（必須不存在）")
     commands["check"].add_argument("--neural", type=Path, required=True, help="要核對的 neural/")
     args = parser.parse_args()
@@ -277,11 +363,11 @@ def main():
             if args.out.exists():
                 raise ValueError(f"輸出已存在：{args.out}")
             args.out.mkdir(parents=True)
-            lock_bytes = write_packages(weights, dictionary_of(args.data), args.out)
+            lock_bytes = write_packages(weights, dictionary_of(args.data), args.out, go=args.go)
             (args.out / "pairing.lock.json").write_bytes(lock_bytes)
             print(f"{args.out}：配對字典 {dictionary_of(args.data)}")
         else:
-            replace_models(args.neural, args.data, args.out, weights)
+            replace_models(args.neural, args.data, args.out, weights, go=args.go)
             print(json.dumps({"dictionary_sha256": dictionary_of(args.data),
                               "select_manifest_sha256": digest(args.out / "select/manifest.json"),
                               "punct_manifest_sha256": digest(args.out / "punct/manifest.json")}, indent=2))

@@ -318,15 +318,19 @@ type supervisors struct {
 }
 
 func (s *supervisors) attach(e *engine.Engine, data string, timeout time.Duration, threads int) error {
-	b := neural.FindBundled(data)
-	if !b.HasSelect {
-		return fmt.Errorf("%s 旁沒有可用的 neural/select", data)
+	exeDir := ""
+	if exe, err := os.Executable(); err == nil {
+		exeDir = filepath.Dir(exe)
+	}
+	b := neural.Find(neural.Options{DataDir: data, ExecutableDir: exeDir})
+	if !b.HasSelect || b.WorkerSource == "" {
+		return fmt.Errorf("%s 旁沒有可用的 neural/select 與 %s（也不在評測工具同目錄）", data, neural.WorkerName())
 	}
 	manifest, err := os.ReadFile(filepath.Join(data, "manifest.json"))
 	if err != nil {
 		return err
 	}
-	w, err := neural.OpenSupervised(neural.Config{Python: b.Python, Script: b.SelectWorker, Package: b.SelectPackage,
+	w, err := neural.OpenSupervised(neural.Config{Worker: b.Worker, Package: b.SelectPackage,
 		DictionarySHA256: fmt.Sprintf("%x", sha256.Sum256(manifest)), Threads: threads, Timeout: timeout})
 	if err != nil {
 		return err

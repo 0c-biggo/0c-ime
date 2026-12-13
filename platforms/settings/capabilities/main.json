@@ -22,6 +22,7 @@
     "allow-open-url",
     "allow-personal-command",
     "allow-set-update-mode",
+    "allow-update-notes",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

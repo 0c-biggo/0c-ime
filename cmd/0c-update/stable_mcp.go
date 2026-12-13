@@ -13,7 +13,7 @@ import (
 )
 
 // 0c-mcp 是只支援 stdio 的 AI 工具用的轉接（#126）。使用者把它的路徑貼進 AI 工具的設定檔後就不會再改，
-// 所以路徑不能隨版本變動：Linux 由 install.py 放在 ~/.local/bin/0c-mcp，macOS 在原地更新的輸入法 App 裡
+// 所以路徑不能隨版本變動：Linux 由安裝工具放在 ~/.local/bin/0c-mcp，macOS 在原地更新的輸入法 App 裡
 // （Contents/MacOS/0c-mcp），Windows 的版本目錄 versions\<版本> 每次更新都換，於是比照穩定更新器在
 // %LOCALAPPDATA%\Zuin\bin\0c-mcp.exe 放一份穩定副本（設定程式 platforms/settings 的 planned_mcp_path 填這裡）。
 

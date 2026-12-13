@@ -2,21 +2,17 @@ package neural
 
 import (
 	"errors"
-	"os"
-	"os/exec"
 	"testing"
 	"time"
 )
 
-func openModes(modes ...string) func(Config) (*Worker, error) {
+func openModes(t *testing.T, modes ...string) func(Config) (*Worker, error) {
+	m := testManifest(t, map[string]any{"weight": .1})
 	next := 0
 	return func(Config) (*Worker, error) {
 		mode := modes[min(next, len(modes)-1)]
 		next++
-		cmd := exec.Command(os.Args[0], "-test.run=^TestWorkerProcess$")
-		cmd.Env = append(os.Environ(), "ZUIN_TEST_NEURAL_CHILD="+mode)
-		return start(cmd, Manifest{Schema: "zuin-encoder-runtime-v1", ContextPolicy: "empty", DictionarySHA256: "dictionary",
-			Files: map[string]string{"model.onnx": "model"}, Weight: .1}, 20*time.Millisecond)
+		return start(nativeChild(mode, m.header, 0), m, 20*time.Millisecond)
 	}
 }
 
@@ -37,15 +33,20 @@ func waitRestart(t *testing.T, s *Supervisor, want int) {
 	}
 }
 
-func TestSupervisorRestartsAfterTimeoutWithoutBlocking(t *testing.T) {
-	s, err := openSupervised(Config{}, openModes("timeout", "success"))
+// 卡住的 worker（放棄的請求超過 hungAfter 沒回）被殺掉後重啟，重啟不擋住呼叫。
+func TestSupervisorRestartsHungWorkerWithoutBlocking(t *testing.T) {
+	defer func(d time.Duration) { hungAfter = d }(hungAfter)
+	hungAfter = 0
+	s, err := openSupervised(Config{}, openModes(t, "timeout", "success"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	s.Cooldown = 0
-	if _, err := s.Score(request()); !errors.Is(err, ErrTimeout) {
-		t.Fatalf("expected timeout: %v", err)
+	for i := range 2 { // 第一次逾時放棄；第二次發現放棄的請求沒回，殺掉
+		if _, err := s.Score(request()); !errors.Is(err, ErrTimeout) {
+			t.Fatalf("call %d: expected timeout: %v", i, err)
+		}
 	}
 	started := time.Now()
 	if _, err := s.Score(request()); !errors.Is(err, ErrUnavailable) || time.Since(started) > 50*time.Millisecond {
@@ -56,7 +57,7 @@ func TestSupervisorRestartsAfterTimeoutWithoutBlocking(t *testing.T) {
 		t.Fatalf("restarted worker: %v %v", scores, err)
 	}
 	st := s.Stats()
-	if st.Timeouts != 1 || st.Scored != 1 || s.Restarts() != 1 {
+	if st.Timeouts != 2 || st.Scored != 1 || s.Restarts() != 1 {
 		t.Fatalf("stats %+v restarted=%d", st, s.Restarts())
 	}
 	s.Close()
@@ -66,7 +67,7 @@ func TestSupervisorRestartsAfterTimeoutWithoutBlocking(t *testing.T) {
 }
 
 func TestSupervisorRespectsHourlyLimitAndClose(t *testing.T) {
-	s, err := openSupervised(Config{}, openModes("crash"))
+	s, err := openSupervised(Config{}, openModes(t, "crash"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,11 +98,9 @@ func TestSupervisorRespectsHourlyLimitAndClose(t *testing.T) {
 // 第一個 worker 在背景啟動：開啟立即返回，就緒前評分回 ErrUnavailable（保留統計引擎），就緒後正常評分。
 func TestSupervisorAsyncStartDoesNotBlock(t *testing.T) {
 	release := make(chan struct{})
-	open := openModes("success")
+	open := openModes(t, "success")
 	slow := func(c Config) (*Worker, error) { <-release; return open(c) }
-	load := func(Config) (Manifest, error) {
-		return Manifest{Schema: "zuin-encoder-runtime-v1", ContextPolicy: "empty", Weight: .1}, nil
-	}
+	load := func(Config) (Manifest, error) { return Manifest{Weight: .1}, nil }
 	s, err := openSupervisedAsync(Config{}, load, slow)
 	if err != nil {
 		t.Fatal(err)
@@ -140,11 +139,11 @@ func TestSupervisorAsyncStartDoesNotBlock(t *testing.T) {
 func TestSupervisorStateReportsStartupFailureAndRecovery(t *testing.T) {
 	load := func(Config) (Manifest, error) { return Manifest{}, nil }
 	attempts := 0
-	open := openModes("success")
+	open := openModes(t, "success")
 	s, err := openSupervisedAsync(Config{}, load, func(c Config) (*Worker, error) {
 		attempts++
 		if attempts == 1 {
-			return nil, &StartupError{Reason: ReasonMissingRuntime, what: "neural worker"}
+			return nil, &StartupError{Reason: ReasonTimeout, what: "neural worker"}
 		}
 		return open(c)
 	})
@@ -157,7 +156,7 @@ func TestSupervisorStateReportsStartupFailureAndRecovery(t *testing.T) {
 			t.Fatal("failed background startup did not report fallback")
 		}
 	}
-	if reason := s.Reason(); reason != ReasonMissingRuntime {
+	if reason := s.Reason(); reason != ReasonTimeout {
 		t.Fatalf("startup failure reason: %q", reason)
 	}
 	// 查詢不能觸發重啟；只有新的評分請求才使用既有重啟策略。
@@ -182,13 +181,13 @@ func TestSupervisorStateReportsStartupFailureAndRecovery(t *testing.T) {
 }
 
 func TestSupervisorStateDetectsExitBeforeNextScore(t *testing.T) {
-	s, err := openSupervised(Config{}, openModes("success"))
+	s, err := openSupervised(Config{}, openModes(t, "success"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	w := s.current
-	if err := w.cmd.Process.Kill(); err != nil {
+	if err := w.proc.cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
 	select {

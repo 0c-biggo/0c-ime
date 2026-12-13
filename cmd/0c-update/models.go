@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"syscall"
 	"time"
 
@@ -54,10 +53,10 @@ const (
 	codeModelsBundled     = "bundled"     // 內建模型不能刪
 )
 
+// modelsRuntime 是推論程式 0c-neural（隨套件出貨）：找不到時模型裝好也不能用，只能重新安裝。
 type modelsRuntime struct {
-	OK      bool     `json:"ok"`
-	Python  string   `json:"python"`
-	Missing []string `json:"missing"`
+	OK     bool   `json:"ok"`
+	Worker string `json:"worker"`
 }
 
 type modelView struct {
@@ -127,8 +126,8 @@ type modelsEnv struct {
 	// equivalent 是 models/equivalent.json：與 models.lock 的 model.onnx 等價的雜湊。
 	equivalent []byte
 	dial       autoupdate.Dialer
-	// runtimeCheck 核對系統 Python 能不能 import numpy、onnxruntime，回傳缺少的 apt 套件。
-	runtimeCheck func(python string) []string
+	// executableDir 是 0c-update 所在的目錄：系統安裝時 0c-neural 與它同在 libexec。
+	executableDir string
 	// distributionDisabled：發行版關掉了模型下載與提醒。
 	distributionDisabled func(data string) bool
 	// settingsMissing：找不到設定程式（例如發行版套件沒附 0c-settings），提醒的「下載模型」開不了模型頁。
@@ -139,7 +138,7 @@ type modelsEnv struct {
 func defaultModelsEnv() modelsEnv {
 	base := basePath()
 	return modelsEnv{base: base, data: dataPackDir(base), goos: runtime.GOOS, lock: upstream.Lock, equivalent: upstream.Equivalent, dial: dialEngine,
-		runtimeCheck: checkModelRuntime(base), distributionDisabled: modelDownloadDisabled, settingsMissing: settingsProgramMissing, now: time.Now}
+		executableDir: executableDir(), distributionDisabled: modelDownloadDisabled, settingsMissing: settingsProgramMissing, now: time.Now}
 }
 
 // newModelsEnv 測試替換用。
@@ -186,7 +185,7 @@ func (e modelsEnv) snapshot() (modelsSnapshot, error) {
 	}
 	s.lock, s.dictionary = l, e.dictionary()
 	s.equivalent, _ = models.ParseEquivalents(e.equivalent) // 讀不到就只認 models.lock 本身（測試核對編進去的那份）
-	s.bundled = neural.Find(neural.Options{DataDir: e.data, SystemPython: neural.SystemPython()})
+	s.bundled = neural.Find(neural.Options{DataDir: e.data, ExecutableDir: e.executableDir})
 	s.inspect = e.store().Inspect(l, s.dictionary)
 	if p, err := e.pairing(); err == nil {
 		s.pairing, s.pairingOK = p, p.Matches(l, s.dictionary)
@@ -208,7 +207,7 @@ func (e modelsEnv) status() (modelsStatus, error) {
 		return modelsStatus{}, err
 	}
 	st := modelsStatus{Schema: contractSchema, OK: true, Source: snap.source, Need: snap.inspect.Need(), DownloadSize: snap.inspect.DownloadSize(),
-		TotalSize: snap.lock.Size(), Dictionary: snap.dictionary, Runtime: modelsRuntime{Missing: []string{}}}
+		TotalSize: snap.lock.Size(), Dictionary: snap.dictionary}
 	switch {
 	case e.goos != "linux":
 		st.DisabledReason = modelsDisabledPlatform
@@ -224,7 +223,7 @@ func (e modelsEnv) status() (modelsStatus, error) {
 	if snap.source == neural.SourceBundled {
 		st.Need = "none"
 	}
-	st.Runtime = e.runtime(snap.bundled)
+	st.Runtime = modelsRuntime{OK: snap.bundled.WorkerSource != "", Worker: snap.bundled.WorkerSource}
 
 	engine := map[string]string{}
 	if m := modelStatus(e.dial); m["state"] == "running" {
@@ -257,7 +256,7 @@ func (e modelsEnv) status() (modelsStatus, error) {
 		if dir != "" {
 			v.Path, v.Source = dir, source
 			v.SHA256 = manifestModelSHA(dir)
-			if fi, err := os.Stat(filepath.Join(dir, "model.onnx")); err == nil {
+			if fi, err := os.Stat(filepath.Join(dir, neural.ModelFile)); err == nil {
 				v.Size = fi.Size()
 			}
 			match = snap.lock.Match(role, v.SHA256, snap.equivalent)
@@ -293,21 +292,16 @@ func manifestModelSHA(dir string) string {
 	return ""
 }
 
-// runtime：內附 Python 不必檢查；Linux 用系統的 python3，缺什麼列出 Debian 的套件名。
-func (e modelsEnv) runtime(b neural.Bundled) modelsRuntime {
-	r := modelsRuntime{Missing: []string{}}
-	switch {
-	case b.PythonSource == neural.SourceBundled:
-		r.OK, r.Python = true, b.Python
-	case e.goos != "linux":
-	case b.PythonSource == neural.SourceSystem:
-		r.Python = b.Python
-		r.Missing = e.runtimeCheck(b.Python)
-		r.OK = len(r.Missing) == 0
-	default: // 沒有 python3
-		r.Missing = []string{"python3", "python3-numpy", "python3-onnxruntime"}
+// executableDir 是執行檔所在的目錄（解開連結）；找不到時為空字串。
+func executableDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
 	}
-	return r
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
+	return filepath.Dir(exe)
 }
 
 // operation 是進行中的下載；只有寫進度的行程還握著鎖時才算。
@@ -738,12 +732,12 @@ func printModels(w io.Writer, st modelsStatus) {
 	case st.CanDownload && st.Need == "redownload":
 		fmt.Fprintf(w, "上游模型已更新，舊的模型已不能用；重新下載（約 %d MB）：0c-update models download\n", mb(st.DownloadSize))
 	case st.Need == "repair":
-		fmt.Fprintln(w, "字典已更新，下次引擎啟動時會在本機重新配對")
+		fmt.Fprintln(w, "字典或模型格式已更新，下次引擎啟動時會在本機重新配對（不必下載）")
 	case !st.CanDownload && st.DisabledReason != modelsDisabledBundled:
 		fmt.Fprintln(w, modelsDisabledMessage(st.DisabledReason))
 	}
-	if len(st.Runtime.Missing) > 0 {
-		fmt.Fprintf(w, "缺少推論元件，請安裝：sudo apt install %s\n", strings.Join(st.Runtime.Missing, " "))
+	if !st.Runtime.OK {
+		fmt.Fprintln(w, "缺少推論程式 0c-neural，模型裝好也無法使用；請重新安裝靈犀注音")
 	}
 	if st.LastError != nil {
 		fmt.Fprintf(w, "上一次失敗：%s\n", st.LastError.Message)

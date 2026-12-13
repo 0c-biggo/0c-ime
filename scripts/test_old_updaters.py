@@ -276,5 +276,93 @@ class OldUpdatersKeepNewSettings(unittest.TestCase):
                 self.assertEqual(self.spacing(updater, env), "on")
 
 
+# 會執行套件 install.py 的舊版（#412）：0.2.0 是最早的正式版、0.2.14 是交接（#292）之前的最後一版、
+# 0.2.18 是改寫前最後一版（手動 install／apply -archive、rollback、uninstall 仍在行程內執行 python3 install.py）。
+SHIM_VERSIONS = ["0.2.0", "0.2.14", "0.2.18"]
+
+
+@unittest.skipUnless(sys.platform == "linux" and platform.machine() in ("x86_64", "AMD64"), "舊版 Linux 更新器只能在 linux/amd64 執行")
+class OldUpdatersRunTheInstallShim(unittest.TestCase):
+    """#412：安裝工具改寫進 0c-update 後，套件的 install.py 只是轉給同一版 bin/0c-update bundle 的薄殼。舊版更新器照舊
+    執行 python3 <套件>/install.py install（安裝）與 python3 ~/.local/share/zuin/tools/install.py（回復、移除），
+    要經薄殼走到新版，環境變數（ZC_UPDATER）、參數與結束碼原樣轉交。新版的 bin/0c-update 換成記錄呼叫的假程式：
+    真的安裝流程在 internal/linuxinstall 的測試與驗收機上驗。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = Path(tempfile.mkdtemp(prefix="0c-old-shim-"))
+        chosen = [v for v in versions() if v in SHIM_VERSIONS] if os.environ.get("ZC_OLD_UPDATERS") else SHIM_VERSIONS
+        cls.old = {v: fetch_updater(v) for v in chosen}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.temp, ignore_errors=True)
+
+    def fake_updater(self, path, log):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n"
+                        f"echo \"$0 $* ZC_UPDATER=$ZC_UPDATER\" >> {log}\n"
+                        "echo '已驗證靈犀注音 0.2.19（public-beta）'\n")
+        path.chmod(0o755)
+
+    def environment(self):
+        home = Path(tempfile.mkdtemp(prefix="home-", dir=self.temp))
+        (home / "run").mkdir()
+        # 已裝過一版：不是首次安裝，舊版不會接著設定輸入法框架。
+        base = home / ".local/share/zuin"
+        base.mkdir(parents=True)
+        (base / "install-receipt.json").write_text(json.dumps({"version": "0.2.17", "files": {}, "active": True}))
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": str(home / "run"),
+               "XDG_CONFIG_HOME": str(home / ".config"), "XDG_DATA_HOME": str(home / ".local/share"),
+               "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + str(home / "no-bus"), "ZC_NO_SCHEDULE": "1"}
+        return home, env
+
+    def bundle(self, log):
+        """新版套件：薄殼 install.py、記錄呼叫的 bin/0c-update，其餘必要檔案是假內容。"""
+        root = Path(tempfile.mkdtemp(prefix="bundle-", dir=self.temp)) / "0c-0.2.19-linux-amd64"
+        root.mkdir()
+        shutil.copy(ROOT / "scripts/install_package.py", root / "install.py")
+        self.fake_updater(root / "bin/0c-update", log)
+        for name in ("bin/0c-server", "bin/0c-trace", "lib/lib0c.so", "config/0c-addon.conf", "config/0c-im.conf",
+                     *(f"data/{n}" for n in ("lexicon.bin", "lm.bin", "manifest.json", "NOTICE.txt", "report.txt"))):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text("new " + name)
+        files = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*")) if p.is_file()}
+        (root / "release.json").write_text(json.dumps({"schema": 1, "product": "0c", "version": "0.2.19", "channel": "public-beta",
+                                                       "os": "linux", "arch": "amd64", "machine": "x86_64", "files": files}))
+        return root
+
+    def run_old(self, updater, env, *args):
+        run = subprocess.run([str(updater), *args], env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, f"{updater} {args}：{run.stdout}\n{run.stderr}")
+        return run.stdout + run.stderr
+
+    def test_old_updaters_install_rollback_and_uninstall_through_the_shim(self):
+        self.assertTrue(self.old, "沒有可測的舊版")
+        for version, updater in sorted(self.old.items(), key=lambda kv: number(kv[0])):
+            with self.subTest(version=version):
+                home, env = self.environment()
+                log = home / "calls.log"
+                root = self.bundle(log)
+                # 0.2.12 起舊版會帶 ZC_UPDATER=1（安裝後的步驟由它接著做）；更早的版本不帶，由安裝工具自己做，與以前相同。
+                flag = "1" if number(version) >= [0, 2, 12] else ""
+                self.run_old(updater, env, "install", "-bundle", str(root))
+                calls = log.read_text().splitlines()
+                self.assertEqual(calls, [f"{root}/bin/0c-update bundle install --bundle {root} ZC_UPDATER={flag}"])
+
+                # 回復與移除：舊版執行已安裝的 tools/install.py（新版安裝時放的薄殼），轉給同一次安裝的 ~/.local/bin/0c-update。
+                tools = home / ".local/share/zuin/tools"
+                tools.mkdir(parents=True)
+                shutil.copy(ROOT / "scripts/install_package.py", tools / "install.py")
+                self.fake_updater(home / ".local/bin/0c-update", log)
+                backup = home / ".local/share/zuin/backups/0c-install-abcd1234"
+                backup.mkdir(parents=True)
+                self.run_old(updater, env, "rollback", "-backup", str(backup))
+                self.run_old(updater, env, "uninstall")
+                calls = log.read_text().splitlines()[1:]
+                self.assertEqual(calls[0], f"{home}/.local/bin/0c-update bundle rollback --bundle {tools} --backup {backup} ZC_UPDATER={flag}")
+                self.assertEqual(calls[1], f"{home}/.local/bin/0c-update bundle uninstall --bundle {tools} ZC_UPDATER={flag}")
+
+
 if __name__ == "__main__":
     unittest.main()

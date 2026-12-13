@@ -3,7 +3,7 @@
 // 兩邊的規則要一致。
 //
 // 同一台電腦可能有兩份：
-//   - 官網安裝（personal）：一行安裝或套件的 install.py 放在家目錄，~/.local/bin/0c-server、
+//   - 官網安裝（personal）：一行安裝或套件的安裝工具（0c-update bundle install）放在家目錄，~/.local/bin/0c-server、
 //     ~/.local/share/zuin/data，0c-update 有排程用的穩定副本 ~/.local/share/zuin/bin/0c-update。
 //   - 系統安裝（system）：發行版套件以 make install PREFIX=/usr 放在 /usr/libexec/0c 與 /usr/share/0c，
 //     由套件管理員更新（distribution.json）。

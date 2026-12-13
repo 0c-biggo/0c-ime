@@ -111,7 +111,7 @@ Windows、macOS、Linux 安裝包請到官網下載：👉 [0c.biggo.com/downloa
 
 ## 🛠️ 從原始碼建置
 
-需要 Go 1.26 以上；測試與發佈工具使用 Python 3.11 以上。以下指令在 repo 根目錄執行，不會安裝或重啟桌面輸入法：
+需要 Go 1.26 以上；測試與發佈工具使用 Python 3.11 以上。`make test-release` 另需 NumPy 和支援 ASan、UBSan 的 C11 編譯器。以下指令在 repo 根目錄執行，不會安裝或重啟桌面輸入法：
 
 ```sh
 git clone https://github.com/0c-biggo/0c-ime.git
@@ -121,7 +121,7 @@ go test ./...
 go run ./cmd/0c-cli -data assets/data
 ```
 
-`make assets` 從同版本的 [Release](https://github.com/0c-biggo/0c-ime/releases) 取得原始碼與模型 tarball（合計約 275 MB），驗證後把現成字典放到 `assets/data/`、已配對模型放到 `models/select/` 與 `models/punct/`，和出貨內容相同；0.2.2 起 Release 附的 Source code 壓縮檔也適用。要指定版本用 `make assets RELEASE=v0.2.2`，只取字典用 `make assets MODELS=0`（約 36 MB，以統計選字運作）。
+`make assets` 從同版本的 [Release](https://github.com/0c-biggo/0c-ime/releases) 取得原始碼與模型 tarball（合計約 275 MB），驗證後把現成字典放到 `assets/data/`、已配對模型放到 `models/select/` 與 `models/punct/`。0.2.19 起，執行神經推論前須先[轉換模型並建置 0c-neural](platforms/neural/README.md)。0.2.2 起 Release 附的 Source code 壓縮檔也適用。要指定版本用 `make assets RELEASE=v0.2.2`，只取字典用 `make assets MODELS=0`（約 36 MB，以統計選字運作）。
 
 `cmd/` 下工具的旗標、輸入輸出與範例見官網 [CLI 文件](https://0c.biggo.com/docs/cli/)，例如 [0c-cli](https://0c.biggo.com/docs/cli/0c-cli/)、[0c-update](https://0c.biggo.com/docs/cli/0c-update/)、[0c-mcp](https://0c.biggo.com/docs/cli/0c-mcp/)。
 
@@ -136,7 +136,7 @@ go run ./cmd/0c-cli -data assets/data
 | 🍎 macOS | InputMethodKit（Swift） | [platforms/macos](platforms/macos/README.md) |
 | 🪟 Windows | TSF（Rust） | [platforms/windows](platforms/windows/README.md) |
 | ⚙️ 設定程式 | Tauri | [platforms/settings](platforms/settings/README.md) |
-| 🧠 神經推論 | Python＋ONNX Runtime | [platforms/neural](platforms/neural/README.md) |
+| 🧠 神經推論 | C11（0c-neural）＋Go | [platforms/neural](platforms/neural/README.md) |
 
 ## 🗂️ 專案結構
 

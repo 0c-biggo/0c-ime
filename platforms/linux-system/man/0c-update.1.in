@@ -63,11 +63,9 @@ Manage the optional neural selection and punctuation models in the user's
 data directory.
 .B download
 fetches the pinned models from Hugging Face (about 260\ MB), verifies every
-file and pairs them with the installed dictionary.  The models need Python 3 with the
-.B numpy
-and
-.B onnxruntime
-modules.
+file, converts them for the bundled inference program
+.B 0c-neural
+and pairs them with the installed dictionary.
 Without models the statistical engine is used.
 .TP
 \fBapi\fR \fBstatus\fR|\fBenable\fR [\fB\-port\fR \fIport\fR]|\fBdisable\fR|\fBtoken \-regen\fR|\fBtest\fR

@@ -14,14 +14,17 @@ Needs numpy.
 import argparse
 import ctypes
 import os
+import struct
 import sys
 import tempfile
+import zlib
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qsel_convert as conv  # noqa: E402
 import qsel_reference as ref  # noqa: E402
+from punct_parity import compare_probs  # noqa: E402
 from qsel_parity import NAMES, Inputs, Qsel, build_inputs, pack, random_inputs  # noqa: E402
 
 CFG = dict(hidden=128, layers=2, heads=2, head_dim=64, inter=96, vocab=301, n_bases=20, n_tones=6, n_types=3,
@@ -178,6 +181,22 @@ def main():
         if not cond:
             failures.append(what)
             print('FAIL', what)
+    # float32 的 0.63 略小於 manifest 的 double 0.63。即使只差一個 ULP 也可能改變補標點決定。
+    p = np.array([[1, 0, 0], [1, 0, 0], [0.37, 0.63, 0]], dtype=np.float32)
+    up = p.copy()
+    up[2, 1] = np.nextafter(p[2, 1], np.float32(1))
+    check(compare_probs(p, up, 0.63)[1:] == (1, 0), 'punctuation threshold rounding')
+    swapped = p[:, [0, 2, 1]]
+    check(compare_probs(p, swapped, 0.5)[1:] == (0, 1), 'punctuation label changed')
+    check(compare_probs(p, swapped, 0.7)[1:] == (0, 0), 'both labels below threshold')
+    for invalid in (np.nan, np.inf):
+        bad = p.copy()
+        bad[2, 1] = invalid
+        try:
+            compare_probs(p, bad, 0.63)
+            check(False, 'non-finite punctuation probability accepted')
+        except ValueError:
+            pass
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, 'tiny.qsel')
         build(path)
@@ -232,7 +251,14 @@ def main():
 
         # damaged files
         raw = open(path, 'rb').read()
-        for name, bad in (('header byte', raw[:200] + bytes([raw[200] ^ 1]) + raw[201:]),
+        hdr_len = int.from_bytes(raw[12:16], 'little')
+        # Keep the checksum valid so the dimension check runs under UBSan.
+        bad_heads = bytearray(raw)
+        struct.pack_into('<I', bad_heads, 104 + 8, 0x7fffffff)
+        struct.pack_into('<I', bad_heads, 16, 0)
+        struct.pack_into('<I', bad_heads, 16, zlib.crc32(bad_heads[:hdr_len]))
+        for name, bad in (('oversized head count', bad_heads),
+                          ('header byte', raw[:200] + bytes([raw[200] ^ 1]) + raw[201:]),
                           ('truncated data', raw[:-100]),
                           ('magic', b'X' + raw[1:])):
             p = os.path.join(tmp, 'bad.qsel')
@@ -243,10 +269,7 @@ def main():
             except RuntimeError:
                 pass
         # header-only file with the data beside it
-        hdr_len = int.from_bytes(raw[12:16], 'little')
         cfg_tab = raw[:hdr_len]
-        import struct
-        import zlib
         h = bytearray(cfg_tab)
         struct.pack_into('<Q', h, 24, 0)
         struct.pack_into('<I', h, 16, 0)

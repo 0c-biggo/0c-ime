@@ -162,12 +162,12 @@ def run(report, entry, pump, key, type_text, expect):
             if time.monotonic()>deadline: raise RuntimeError('Models never became ready')
             pump(.3)
         # 任一模型退回，設定列都要加註：先只殺補標點，確認神經仍就緒，再殺神經選字。
-        kill_worker(b'/punct_runtime.py')
+        kill_worker(b'/punct/model.qsel')
         wait(settings_label+'（模型已退回）')
         if runtime_state('punctuation_state')!='fallback' or runtime_state('selection_state')!='ready':
             raise RuntimeError('Punctuation failure was not isolated')
         check('kimpanel_punctuation_worker_failure_visible_on_settings_entry')
-        kill_worker(b'/sequence_runtime.py')
+        kill_worker(b'/select/model.qsel')
         deadline = time.monotonic()+35
         while runtime_state('selection_state')!='fallback':
             if time.monotonic()>deadline: raise RuntimeError('Neural failure not reported')

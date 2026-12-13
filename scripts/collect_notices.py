@@ -84,35 +84,6 @@ def go_sections(go, goos, packages, goarch="amd64"):
     return out
 
 
-def python_sections(neural, platform):
-    python = Path(neural) / "python"
-    if platform == "windows-amd64":
-        cpython, site = python / "LICENSE.txt", python / "Lib/site-packages"
-        version = "3.14"
-    else:
-        # Intel Mac 內附 3.13（prepare_neural.py 的 RUNTIMES）。
-        libs = [p for p in (python / "lib").glob("python3.*") if (p / "site-packages").is_dir()]
-        if len(libs) != 1:
-            raise ValueError(f"內附 Python 的 lib/python3.* 應恰有一個：{python}")
-        lib = libs[0]
-        cpython, site, version = lib / "LICENSE.txt", lib / "site-packages", lib.name.removeprefix("python")
-    out = [section(f"CPython {version}", [read(cpython)])]
-    crt = [p.name for p in sorted(python.glob("msvcp140*.dll"))]
-    if crt:
-        # prepare_neural.py 隨 onnxruntime 附上的 C++ 執行階段（#80）。
-        out.append(section("Microsoft Visual C++ 執行階段（" + "、".join(crt) + "）", [
-            "Microsoft Visual Studio 2022 可轉散發程式碼，未經修改隨程式散布；"
-            "見 https://learn.microsoft.com/visualstudio/releases/2022/redistribution#visual-c-runtime-files"]))
-    for info in sorted(site.glob("*.dist-info")):
-        name = info.name.removesuffix(".dist-info").replace("-", " ", 1)
-        texts = [read(p) for p in sorted((info / "licenses").rglob("*")) if p.is_file()] if (info / "licenses").is_dir() else []
-        package = site / info.name.split("-")[0]
-        texts += [read(p) for p in sorted(package.glob("*")) if p.is_file() and
-                  (p.name.upper().startswith(LICENSE_NAMES) or p.name == "ThirdPartyNotices.txt")]
-        out.append(section(f"Python 套件 {name}", texts))
-    return out
-
-
 def rust_sections(cargo, workspace, target="x86_64-pc-windows-msvc"):
     meta = json.loads(subprocess.check_output([cargo, "metadata", "--format-version", "1", "--locked",
                                                "--filter-platform", target], text=True, encoding="utf-8", cwd=workspace))
@@ -140,8 +111,7 @@ def collect(platform, neural=None, go="go", cargo=None):
     else:
         parts = go_sections(go, "linux", ["./cmd/0c-server", "./cmd/0c-update", "./cmd/0c-trace"])
         parts.append(section("nlohmann/json 3.11.3（Fcitx5 外殼）", [NLOHMANN_MIT]))
-    if neural:
-        parts += python_sections(neural, platform)
+    # neural/ 的 worker（platforms/neural/qsel）是自有程式，沒有第三方元件；模型的授權在 neural/<模型>/LICENSE。
     return header + "\n".join(parts)
 
 

@@ -3,53 +3,45 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
-// updaterEnv 告訴 install.py 它是由 0c-update 執行的：安裝後的步驟（排程、選單項目）由 0c-update 接著做。
+// updaterEnv 告訴安裝工具（bundle install，以及 0.2.18 以前的 install.py）它是由 0c-update 執行的：安裝後的步驟
+// （排程、選單項目）由 0c-update 接著做（afterInstall，#276）。
 const updaterEnv = "ZC_UPDATER=1"
 
 func basePath() string    { home, _ := os.UserHomeDir(); return filepath.Join(home, ".local/share/zuin") }
 func receiptPath() string { return filepath.Join(basePath(), "install-receipt.json") }
-func python(script string, args ...string) error {
-	if runtime.GOOS != "linux" {
-		return fmt.Errorf("目前僅提供 Linux 與 Windows 升級")
-	}
-	command := exec.Command("python3", append([]string{script}, args...)...)
-	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
-	command.Env = append(os.Environ(), updaterEnv) // 安裝後的選單項目由 afterInstall 處理，install.py 不必另外呼叫（#276）
-	return command.Run()
-}
+
 func install(bundle string, release *update.Release) error {
 	if _, legacy := release.Files[update.LinuxLegacyServer]; legacy {
 		return fmt.Errorf("此套件使用舊的 zuin-* 檔名；要回到舊版請用 rollback 指定升級時的備份目錄")
 	}
 	drainEngineForInstaller()
+	env := []string{updaterEnv}
 	if inputSetupFollows {
-		os.Setenv("ZC_INPUT_SETUP", "1")
-		defer os.Unsetenv("ZC_INPUT_SETUP")
+		env = append(env, "ZC_INPUT_SETUP=1")
 	}
-	return python(filepath.Join(bundle, "install.py"), "install")
+	_, err := runBundle(context.Background(), bundleInstallerFor(bundle), []string{"install", "--bundle", bundle}, env, false)
+	return err
 }
 func rollback(backup string, restoreUser bool) error {
 	if backup == "" {
 		return fmt.Errorf("Linux rollback 需要 -backup 指定安裝時顯示的備份目錄")
 	}
-	args := []string{"rollback", "--backup", backup}
-	if restoreUser {
-		args = append(args, "--restore-user")
-	}
-	script := filepath.Join(basePath(), "tools/install.py")
 	drainEngineForInstaller()
-	if err := withPointerSetAside(basePath(), backup, func() error { return python(script, args...) }); err != nil {
+	exe := installedInstaller(basePath())
+	if err := withPointerSetAside(basePath(), backup, func() error {
+		_, err := runBundle(context.Background(), exe, rollbackArgs(backup, restoreUser), nil, false)
+		return err
+	}); err != nil {
 		return err
 	}
 	afterRollback(basePath(), removeSchedule)
@@ -86,9 +78,9 @@ func installedAt(base string) bool {
 
 // withPointerSetAside 在回復完整安裝前，把之後核心更新寫入的引擎指標暫時移開。
 //
-// 該次完整安裝把 engine.json 記為「已移除」，0.1.0-dev.20 以前的 install.py 見到它重新出現就拒絕回復；
-// 回復用的是完整安裝時留下的 tools/install.py，核心更新不會換掉它。回復成功時由 install.py 放回安裝前的指標
-// （沒有就維持刪除），失敗時放回原本的指標。
+// 該次完整安裝把 engine.json 記為「已移除」，0.1.0-dev.20 以前的 install.py 見到它重新出現就拒絕回復。#412 起回復由
+// 0c-update bundle 處理，它接受重新出現的指標；移開它仍無害，也讓交給已安裝的新版工具時行為一致。回復成功時由安裝工具
+// 放回安裝前的指標（沒有就維持刪除），失敗時放回原本的指標。
 func withPointerSetAside(base, backup string, run func() error) error {
 	pointer := filepath.Join(base, "engine.json")
 	var transaction map[string]struct {
@@ -96,7 +88,7 @@ func withPointerSetAside(base, backup string, run func() error) error {
 	}
 	raw, err := os.ReadFile(filepath.Join(backup, "transaction.json"))
 	if err != nil || json.Unmarshal(raw, &transaction) != nil {
-		return run() // 交給 install.py 報告備份問題
+		return run() // 交給安裝工具報告備份問題
 	}
 	entry, ok := transaction[".local/share/zuin/engine.json"]
 	st, err := os.Lstat(pointer)
@@ -119,7 +111,8 @@ func withPointerSetAside(base, backup string, run func() error) error {
 func uninstall() error {
 	drainEngineForInstaller()
 	removeEngineService() // #120：不留下登入時啟動引擎的定義
-	return python(filepath.Join(basePath(), "tools/install.py"), "uninstall")
+	_, err := runBundle(context.Background(), installedInstaller(basePath()), []string{"uninstall"}, nil, false)
+	return err
 }
 
 const restartHint = "完成組字後執行 pkill -x 0c-server，下一個按鍵會以新設定啟動引擎。"

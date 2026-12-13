@@ -1607,6 +1607,12 @@ func (s *Session) mixedKey(k string) bool {
 	if !s.mixedInput() || s.english {
 		return false
 	}
+	// #408：沒在組字的 = + * % $ # @ | 不併進待定按鍵，跟混打關著時一樣交還應用程式（IdleKeys 同步不列）。留在組字區的話，
+	// Google 試算表（Chrome）按 = 或運算子之後點別的儲存格帶不出 A1、方向鍵選不了範圍；微軟注音半形的 = 也是同一鍵內送出。
+	// Emoji 選單開著時 = 在這之前就開了選單；組字中、待定英數後面的照舊併進同一串（a=b、你=、我+886、C++）。
+	if s.mixedIdleSymbol(k) {
+		return false
+	}
 	if s.mixed.raw == "" {
 		s.restorePendingLiteral()
 	}
@@ -1687,6 +1693,13 @@ func (s *Session) mixedKey(k string) bool {
 	}
 	s.mixed.raw += k
 	return true
+}
+
+// mixedIdleSymbol：沒在組字時按下的可見 ASCII 符號，不是注音鍵、不是標點、也不是字母數字（標準排列的 = + * % $ # @ |）。
+// 這些鍵混打關著時本來就交還應用程式；混打開著也一樣（#408），只有 Shift＋字母照舊收進待定按鍵。
+func (s *Session) mixedIdleSymbol(k string) bool {
+	rs := []rune(k)
+	return len(rs) == 1 && !s.composing() && mixedIdleSymbolKey(s.layout, rs[0])
 }
 
 // vocabEnglish：raw 恰好是使用者加的英文詞（#146）。Preview02 為零值時不看自訂詞彙。

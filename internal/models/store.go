@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/neural/qsel"
 )
 
 // 錯誤代碼（status 的 last_error.code）。
@@ -113,14 +115,52 @@ func regular(path string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
-// Inspect 看個人目錄有什麼。
+// 原生推論（internal/neural）跑的是由 model.onnx 轉出的 model.qsel。下載的 model.onnx 核對過 models.lock 就轉檔，
+// 權重目錄只留 model.qsel（檔頭記著來源 model.onnx 的 SHA-256，資料段有自己的雜湊），不多佔 260 MB；
+// 配對目錄硬連結 model.qsel。models.lock 照舊記上游的 model.onnx，下面「model.onnx 在不在」都是指它或它轉出的 model.qsel。
+const (
+	upstreamModel = "model.onnx"
+	nativeModel   = "model.qsel"
+)
+
+// ConvertModel 把 model.onnx 轉成 model.qsel，回傳來源的 SHA-256；測試替換用。
+var ConvertModel = func(onnx, out string) (string, error) {
+	info, err := qsel.ConvertFile(onnx, out)
+	return info.SourceSHA256, err
+}
+
+// haveWeight：權重目錄裡 name 在而且大小相符（不算雜湊）；model.onnx 也可以是由它轉出的 model.qsel。
+func haveWeight(dir, name string, want File) bool {
+	if st, err := os.Stat(filepath.Join(dir, name)); err == nil && st.Mode().IsRegular() && st.Size() == want.Size {
+		return true
+	}
+	if name != upstreamModel {
+		return false
+	}
+	_, err := qsel.Check(filepath.Join(dir, nativeModel), -1, want.SHA256, false)
+	return err == nil
+}
+
+// checkWeight 核對權重目錄裡的 name（算雜湊），回傳實際的檔名：model.onnx 或由它轉出的 model.qsel。
+func checkWeight(dir, name string, want File) (string, error) {
+	err := checkFile(filepath.Join(dir, name), want)
+	if err == nil || name != upstreamModel {
+		return name, err
+	}
+	if _, qerr := qsel.Check(filepath.Join(dir, nativeModel), -1, want.SHA256, true); qerr == nil {
+		return nativeModel, nil
+	}
+	return name, err
+}
+
+// Inspect 看個人目錄有什麼。配對目錄要有 model.qsel 才算配好（0.2.19 以前配的只有 model.onnx，要在本機重新配對一次）。
 func (s Store) Inspect(l Lock, dictionary string) Inspection {
 	var in Inspection
 	if validHex(dictionary) {
 		dir := s.PairDir(dictionary)
 		in.Paired = true
 		for _, role := range Roles {
-			in.Paired = in.Paired && regular(filepath.Join(dir, role, "manifest.json"))
+			in.Paired = in.Paired && regular(filepath.Join(dir, role, "manifest.json")) && regular(filepath.Join(dir, role, nativeModel))
 		}
 		var info pairedInfo
 		if b, err := os.ReadFile(filepath.Join(dir, pairedRecord)); err == nil && json.Unmarshal(b, &info) == nil {
@@ -132,8 +172,7 @@ func (s Store) Inspect(l Lock, dictionary string) Inspection {
 		m := l.Models[role]
 		in.Download[role] = 0
 		for _, n := range m.FileNames() {
-			st, err := os.Stat(filepath.Join(s.WeightsDir(role, m.Revision), n))
-			if err != nil || !st.Mode().IsRegular() || st.Size() != m.Files[n].Size {
+			if !haveWeight(s.WeightsDir(role, m.Revision), n, m.Files[n]) {
 				in.Weights = false
 				in.Download[role] += m.Files[n].Size
 			}
@@ -203,13 +242,14 @@ func (s Store) Install(ctx context.Context, l Lock, p Pairing, dictionary string
 	defer os.RemoveAll(staging)
 
 	// 先核對已有的權重：沿用的檔案不算進下載進度，total 是這次實際要下載的位元組（與 status 的 download_size 一致）。
-	reuse := map[string]bool{}
+	// reuse 記沿用的實際檔名（model.onnx 可能已經轉成 model.qsel）。
+	reuse := map[string]string{}
 	total, done := int64(0), int64(0)
 	for _, role := range Roles {
 		m := l.Models[role]
 		for _, n := range m.FileNames() {
-			if checkFile(filepath.Join(s.WeightsDir(role, m.Revision), n), m.Files[n]) == nil {
-				reuse[role+"/"+n] = true
+			if actual, err := checkWeight(s.WeightsDir(role, m.Revision), n, m.Files[n]); err == nil {
+				reuse[role+"/"+n] = actual
 			} else {
 				total += m.Files[n].Size
 			}
@@ -224,8 +264,8 @@ func (s Store) Install(ctx context.Context, l Lock, p Pairing, dictionary string
 		}
 		for _, n := range m.FileNames() {
 			want, target := m.Files[n], filepath.Join(dst, n)
-			if reuse[role+"/"+n] {
-				if err := link(filepath.Join(s.WeightsDir(role, m.Revision), n), target); err != nil {
+			if actual := reuse[role+"/"+n]; actual != "" {
+				if err := link(filepath.Join(s.WeightsDir(role, m.Revision), actual), filepath.Join(dst, actual)); err != nil {
 					return err
 				}
 				continue
@@ -245,13 +285,34 @@ func (s Store) Install(ctx context.Context, l Lock, p Pairing, dictionary string
 	for _, role := range Roles { // 下載時已逐檔核對；放上去之前再確認一次大小（沿用的檔案在這段時間可能被動過）
 		m := l.Models[role]
 		for _, n := range m.FileNames() {
-			if st, err := os.Stat(filepath.Join(staging, "weights", role, n)); err != nil || st.Size() != m.Files[n].Size {
+			if !haveWeight(filepath.Join(staging, "weights", role), n, m.Files[n]) {
 				return &Error{Code: CodeChecksum, Message: fmt.Sprintf("%s模型的 %s 與清單不符", Label(role), n)}
 			}
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return AsError(err)
+	}
+	// 轉成原生推論的 model.qsel（轉檔時再算一次來源的雜湊），之後只留 model.qsel。
+	for _, role := range Roles {
+		dir, want := filepath.Join(staging, "weights", role), l.Models[role].Files[upstreamModel]
+		onnx := filepath.Join(dir, upstreamModel)
+		if !regular(onnx) {
+			continue
+		}
+		sha, err := ConvertModel(onnx, filepath.Join(dir, nativeModel))
+		if err != nil {
+			return &Error{Code: CodeChecksum, Message: fmt.Sprintf("%s模型無法轉換：%v", Label(role), err)}
+		}
+		if sha != want.SHA256 {
+			return &Error{Code: CodeChecksum, Message: fmt.Sprintf("%s模型的 %s 與清單不符", Label(role), upstreamModel)}
+		}
+		if err := os.Remove(onnx); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return AsError(err)
+		}
 	}
 
 	progress("pairing", total, total)
@@ -280,6 +341,9 @@ func (s Store) Install(ctx context.Context, l Lock, p Pairing, dictionary string
 			if content, ok := out[n]; ok {
 				err = os.WriteFile(filepath.Join(dst, n), content, 0o644)
 			} else {
+				if n == upstreamModel {
+					n = nativeModel
+				}
 				err = link(filepath.Join(src, n), filepath.Join(dst, n))
 			}
 			if err != nil {

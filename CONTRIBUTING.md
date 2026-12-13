@@ -21,9 +21,13 @@
 
 自有程式採 AGPL-3.0-only，見 [授權說明](legal/README.md)。新增第三方程式或資料前，記錄來源、版本與條款，不直接複製授權不明的內容。外部貢獻不自動移轉著作權，也不自動授予閉源重授權權利；若要用於不同授權的版本，須另取得相應權利。
 
+## 更新紀錄
+
+公開摘要中，特定平台的項目以「Windows：」「macOS：」「Linux（IBus）：」等前綴開頭。跨平台項目可用「Windows、macOS：」，所有系統共用的項目直接寫內容。設定程式依前綴篩選。`make test-release` 會用 `0c-release notes-lint` 檢查前綴與長度。
+
 ## Repo 配置
 
-格式由 `.editorconfig` 與 `.gitattributes` 維護：Go／Makefile 使用 Tab，文字檔使用 LF，PowerShell 腳本保留 UTF-8 BOM 以支援 Windows PowerShell 5.1；TSV 空末欄不能刪除。不要為格式一致批次重寫詞庫或測試資料。
+格式由 `.editorconfig` 與 `.gitattributes` 維護：Go／Makefile 使用 Tab，Windows .cmd 使用 CRLF，其他文字檔使用 LF，PowerShell 腳本保留 UTF-8 BOM 以支援 Windows PowerShell 5.1；TSV 空末欄不能刪除。不要為格式一致批次重寫詞庫或測試資料。
 
 本機產物與環境依 `.gitignore` 排除；`.env.example` 可存放無憑證的範例，私人詞庫與 trace 不進 Git。PR 與 issue 範本在 `.github/`。
 

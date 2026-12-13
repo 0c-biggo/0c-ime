@@ -19,7 +19,7 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-// 外殼的 addon 設定（install.py 寫入）與外殼本身。新版的 Library 是外殼的絕對路徑，Fcitx5 不必設定
+// 外殼的 addon 設定（安裝工具 internal/linuxinstall 寫入）與外殼本身。新版的 Library 是外殼的絕對路徑，Fcitx5 不必設定
 // FCITX_ADDON_DIRS（#92、#93）；0.1.0-dev.59 以前寫相對的 lib0c，要靠 environment.d 的 FCITX_ADDON_DIRS。
 const (
 	fcitxAddonConf  = ".local/share/fcitx5/addon/0c.conf"
@@ -29,7 +29,7 @@ const (
 	fcitxUserAddons = ".local/lib/fcitx5"
 )
 
-// systemAddonDir 認得各發行版的 Fcitx5 系統 addon 目錄（與 install.py 的 SYSTEM_ADDON_DIR 相同）。
+// systemAddonDir 認得各發行版的 Fcitx5 系統 addon 目錄（與 internal/linuxinstall 的 systemAddonDirPattern 相同）。
 var systemAddonDir = regexp.MustCompile(`^/(usr/)?(local/)?lib[^/:]*(/[^/:]+)?/fcitx5$`)
 
 var libraryLine = regexp.MustCompile(`(?m)^\s*Library\s*=\s*(\S+)`)
@@ -157,7 +157,7 @@ func (p *system) installUnusedShell(ctx context.Context, root string, r *update.
 		return false, fmt.Errorf("%w：%v", autoupdate.ErrShellBusy, err)
 	}
 	if installed, _ := installedVersion(); installed != r.Version {
-		// install.py 平常要求先停止 Fcitx5；這裡已確認外殼沒有在用，換檔不影響執行中的 Fcitx5。
+		// 安裝工具平常要求先停止 Fcitx5；這裡已確認外殼沒有在用，換檔不影響執行中的 Fcitx5。
 		if err := installLiveBundle(ctx, root, r, "ZC_SHELL_UNUSED=1"); err != nil {
 			return false, err
 		}
@@ -240,9 +240,9 @@ func verifyInputMethod(ctx context.Context, conn *dbus.Conn, group string) error
 	return fmt.Errorf("Fcitx5 沒有保留靈犀注音")
 }
 
-// zuinRestoreMarker 是 install.py 在 #93 卡住狀態安裝外殼時留下的一次性待辦（相對個人資料目錄）：
+// zuinRestoreMarker 是安裝工具（internal/linuxinstall）在 #93 卡住狀態安裝外殼時留下的一次性待辦（相對個人資料目錄）：
 // 沒載入外殼的 Fcitx5 會把 zuin 從輸入法清單拿掉，登出時存回 profile，換好外殼重新登入後清單裡就沒有靈犀注音。
-// 卡住的判斷在 install.py（移除 90-0c.conf 舊設定之前，見 stuck_without_shell）；這裡只負責補回一次。
+// 卡住的判斷在安裝工具（移除 90-0c.conf 舊設定之前，見 stuckWithoutShell）；這裡只負責補回一次。
 const zuinRestoreMarker = "update/fcitx-restore-zuin.json"
 
 type zuinRestore struct {
