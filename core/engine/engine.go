@@ -36,6 +36,7 @@ type Engine struct {
 	EscKeepComposition    bool              // 使用者關閉「按 Esc 清除整段組字」時由宿主設定。
 	SpaceInsertsSpace     bool              // 使用者關閉「空白鍵選字」時由宿主設定。
 	AdvanceAfterSelect    bool              // 使用者開啟「選字後游標移到下一個字」時由宿主設定（#133）。
+	RightAcceptsRewrite   bool              // 使用者開啟「→ 也接受改字建議」時由宿主設定。
 	Simplified            *zhconv.Converter // 使用者開啟「輸出簡體字」時由宿主設定（#118）；nil 送出繁體。
 	SelectionKeys         string            // 使用者選的選字鍵（#112）；空字串為 1234567890。
 	CtrlPunct             bool              // 「Ctrl＋標點打全形」開著時由宿主設定（#168）；零值時 Ctrl＋標點交給應用程式。
@@ -157,6 +158,7 @@ func (e *Engine) OpenSession() uint64 {
 	e.sessions[e.next].EscKeepComposition = e.EscKeepComposition
 	e.sessions[e.next].SpaceInsertsSpace = e.SpaceInsertsSpace
 	e.sessions[e.next].AdvanceAfterSelect = e.AdvanceAfterSelect
+	e.sessions[e.next].RightAcceptsRewrite = e.RightAcceptsRewrite
 	e.sessions[e.next].Simplified = e.Simplified
 	e.sessions[e.next].SelectionKeys = e.SelectionKeys
 	e.sessions[e.next].CtrlPunct = e.CtrlPunct

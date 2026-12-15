@@ -191,3 +191,78 @@ func TestRightArrowDoesNotAcceptWhileNineKeysPend(t *testing.T) {
 		}
 	}
 }
+
+// 「→ 也接受改字建議」開著時，句尾的 → 也接受同音替換預覽（同 Tab）；關著時照舊只有 Tab 能接受。
+func TestRightArrowAcceptsHomophoneRewriteWhenEnabled(t *testing.T) {
+	s := homophoneSession()
+	s.RightAcceptsRewrite = true
+	typeXiaolong(s)
+	preview := key(s, proto.KeyTab)
+	if preview.SuggestionEdit == nil || preview.Text() != "小龍" {
+		t.Fatalf("應有同音替換預覽：%+v", preview)
+	}
+	want := preview.SuggestionEdit.Text
+	if snap := key(s, proto.KeyRight); !snap.Handled || snap.Text() != want || snap.Suggestion != "" {
+		t.Fatalf("→ 沒有接受同音替換（要 %q）：%+v", want, snap)
+	}
+
+	// 沒有預覽時 → 不會自己叫出同音替換再接受。
+	s = homophoneSession()
+	s.RightAcceptsRewrite = true
+	typeXiaolong(s)
+	if snap := key(s, proto.KeyRight); snap.Text() != "小龍" || snap.Suggestion != "" {
+		t.Fatalf("→ 接受了畫面上沒有的建議：%+v", snap)
+	}
+
+	// 游標不在最後時 → 是移游標。
+	s = homophoneSession()
+	s.RightAcceptsRewrite = true
+	typeXiaolong(s)
+	key(s, proto.KeyLeft)
+	if snap := key(s, proto.KeyRight); snap.Text() != "小龍" {
+		t.Fatalf("→ 不在句尾卻改了字：%+v", snap)
+	}
+}
+
+// 神經次佳提示（在做 → 再做 這一類）：開著時句尾的 → 同 Tab 接受，關著時不動；新酷音、小麥注音的 Tab 另有用途，→ 也不接受。
+func TestRightArrowAcceptsNeuralHintWhenEnabled(t *testing.T) {
+	hinted := func(s *Session) (want, shown string) {
+		typeSyl(s, "ㄨㄛˇ")
+		snap := typeSyl(s, "ㄐㄧㄥˇ")
+		if snap.SuggestionEdit == nil {
+			t.Fatalf("應有次佳提示：%+v", snap)
+		}
+		return snap.SuggestionEdit.Text, snap.Text()
+	}
+	s := hintSession(100)
+	_, shown := hinted(s)
+	if snap := key(s, proto.KeyRight); snap.Text() != shown || len(s.locks) != 0 {
+		t.Fatalf("設定關著，→ 卻接受了提示：%+v", snap)
+	}
+
+	s = hintSession(100)
+	s.RightAcceptsRewrite = true
+	want, _ := hinted(s)
+	snap := key(s, proto.KeyRight)
+	if !snap.Handled || snap.Text() != want || snap.Suggestion != "" || len(s.locks) == 0 {
+		t.Fatalf("→ 沒有接受提示（要 %q）：%+v", want, snap)
+	}
+	if got := s.Handle(proto.Request{Type: proto.Commit}); got.Commit != want {
+		t.Fatalf("送出 %q，要 %q", got.Commit, want)
+	}
+
+	for _, id := range []string{"chewing", "mcbopomofo"} {
+		s = hintSession(100)
+		s.RightAcceptsRewrite = true
+		p, ok := inputstyle.Get(id)
+		if !ok {
+			t.Fatal(id)
+		}
+		s.InputStyle = p.Rules
+		typeSyl(s, "ㄨㄛˇ")
+		before := typeSyl(s, "ㄐㄧㄥˇ")
+		if snap := key(s, proto.KeyRight); snap.Text() != before.Text() || len(s.locks) != 0 {
+			t.Fatalf("%s：→ 改了字：%+v", id, snap)
+		}
+	}
+}

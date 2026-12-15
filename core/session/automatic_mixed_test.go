@@ -470,3 +470,15 @@ func TestMixedRightArrowAcceptsCompletionAtEnd(t *testing.T) {
 		t.Fatalf("→ 不在句尾卻接受了補全：%+v", snap)
 	}
 }
+
+// 「→ 也接受改字建議」開著時，句尾的 → 也接受混打英文的拼字修正（recieve → receive），同 Tab。
+func TestMixedRightArrowAcceptsSpellingFixWhenEnabled(t *testing.T) {
+	s := mixedSession()
+	s.RightAcceptsRewrite = true
+	if snap := mixedType(s, "ji3recieve"); snap.SuggestedText() != "我receive" {
+		t.Fatalf("應有拼字修正：%+v", snap)
+	}
+	if snap := key(s, proto.KeyRight); !snap.Handled || snap.Text() != "我receive" {
+		t.Fatalf("→ 沒有接受拼字修正：%+v", snap)
+	}
+}
