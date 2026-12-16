@@ -2,6 +2,13 @@
 
 每個版本的「公開摘要」與 [官網更新紀錄](https://0c.biggo.com/updates/) 相同；「原始碼套件」記錄 Release 完整 tarball 的內容變化。
 
+## 未發布
+
+### 原始碼套件
+
+- 修正 `scripts/build_release_data.py`：0.9.0 的建置來源漏了 `scripts/native_zhconv_table.py`，建置 C 引擎時會停在「No rule to make target」，無法重建字典。內附的現成字典不受影響。
+- `internal/updatew` 的測試改成在 32 位元平台也能編譯。
+
 ## 0.9.0（2026-12-16，source-only）
 
 這一版只發布原始碼，官網下載與桌面更新維持 0.2.20。
