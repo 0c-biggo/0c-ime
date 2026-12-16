@@ -699,6 +699,50 @@ static void kernel(const float *w, int ldw, const float *xt, int k, int wide, fl
     _mm256_storeu_ps(c, a0), _mm256_storeu_ps(c + 8, a1), _mm256_storeu_ps(c + 16, a2), _mm256_storeu_ps(c + 24, a3);
     _mm256_storeu_ps(c + 32, a4), _mm256_storeu_ps(c + 40, a5), _mm256_storeu_ps(c + 48, a6), _mm256_storeu_ps(c + 56, a7);
 }
+
+/* 雙塊核心：8 列權重 x 兩塊（各 8 列）活化值。權重分兩趟、每趟 4 列：4 列x2 塊＝8 個累加器＋2 個活化值＋1 個廣播
+ * ＝11 個 ymm（8 列x2 塊要 16 個累加器，放不下）。每個 k：4 次廣播＋2 次活化值載入配 8 次 FMA＝0.75 次載入／FMA
+ * （單塊核心 9/8＝1.125）。每個累加器仍是同一個輸出、k 依序、同樣的 FMA，結果逐位元相同。 */
+static void kernel2(const float *w, int ldw, const float *xa, const float *xb, int k, float *ca, float *cb) {
+    for (int r = 0; r < 8; r += 4) {
+        const float *w0 = w + (size_t)r * ldw, *w1 = w0 + ldw, *w2 = w0 + 2 * (size_t)ldw, *w3 = w0 + 3 * (size_t)ldw;
+        __m256 a0 = _mm256_setzero_ps(), a1 = a0, a2 = a0, a3 = a0, b0 = a0, b1 = a0, b2 = a0, b3 = a0;
+        for (int p = 0; p < k; p++) {
+            __m256 xv = _mm256_loadu_ps(xa + (size_t)p * 8), yv = _mm256_loadu_ps(xb + (size_t)p * 8), t;
+            t = _mm256_broadcast_ss(w0 + p), a0 = _mm256_fmadd_ps(t, xv, a0), b0 = _mm256_fmadd_ps(t, yv, b0);
+            t = _mm256_broadcast_ss(w1 + p), a1 = _mm256_fmadd_ps(t, xv, a1), b1 = _mm256_fmadd_ps(t, yv, b1);
+            t = _mm256_broadcast_ss(w2 + p), a2 = _mm256_fmadd_ps(t, xv, a2), b2 = _mm256_fmadd_ps(t, yv, b2);
+            t = _mm256_broadcast_ss(w3 + p), a3 = _mm256_fmadd_ps(t, xv, a3), b3 = _mm256_fmadd_ps(t, yv, b3);
+        }
+        float *oa = ca + r * 8, *ob = cb + r * 8;
+        _mm256_storeu_ps(oa, a0), _mm256_storeu_ps(oa + 8, a1), _mm256_storeu_ps(oa + 16, a2), _mm256_storeu_ps(oa + 24, a3);
+        _mm256_storeu_ps(ob, b0), _mm256_storeu_ps(ob + 8, b1), _mm256_storeu_ps(ob + 16, b2), _mm256_storeu_ps(ob + 24, b3);
+    }
+}
+
+/* 窄尾塊核心：最後一塊只有 <=4 列活化值時，用 xmm（4 個 lane）算；8 列權重、8 個 xmm 累加器。
+ * 活化值只讀前 4 個 lane；輸出 c[b*8+i] 的 i>=4 補 0（跟舊核心補 0 列的結果一致，且後面不使用）。 */
+static void kernel_n4(const float *w, int ldw, const float *xt, int k, float *c) {
+    __m128 a0 = _mm_setzero_ps(), a1 = a0, a2 = a0, a3 = a0, a4 = a0, a5 = a0, a6 = a0, a7 = a0;
+    const float *w1 = w + ldw, *w2 = w + 2 * (size_t)ldw, *w3 = w + 3 * (size_t)ldw, *w4 = w + 4 * (size_t)ldw,
+                *w5 = w + 5 * (size_t)ldw, *w6 = w + 6 * (size_t)ldw, *w7 = w + 7 * (size_t)ldw;
+    for (int p = 0; p < k; p++) {
+        __m128 xv = _mm_loadu_ps(xt + (size_t)p * 8);
+        a0 = _mm_fmadd_ps(_mm_broadcast_ss(w + p), xv, a0);
+        a1 = _mm_fmadd_ps(_mm_broadcast_ss(w1 + p), xv, a1);
+        a2 = _mm_fmadd_ps(_mm_broadcast_ss(w2 + p), xv, a2);
+        a3 = _mm_fmadd_ps(_mm_broadcast_ss(w3 + p), xv, a3);
+        a4 = _mm_fmadd_ps(_mm_broadcast_ss(w4 + p), xv, a4);
+        a5 = _mm_fmadd_ps(_mm_broadcast_ss(w5 + p), xv, a5);
+        a6 = _mm_fmadd_ps(_mm_broadcast_ss(w6 + p), xv, a6);
+        a7 = _mm_fmadd_ps(_mm_broadcast_ss(w7 + p), xv, a7);
+    }
+    __m128 z = _mm_setzero_ps();
+    _mm_storeu_ps(c, a0), _mm_storeu_ps(c + 4, z), _mm_storeu_ps(c + 8, a1), _mm_storeu_ps(c + 12, z);
+    _mm_storeu_ps(c + 16, a2), _mm_storeu_ps(c + 20, z), _mm_storeu_ps(c + 24, a3), _mm_storeu_ps(c + 28, z);
+    _mm_storeu_ps(c + 32, a4), _mm_storeu_ps(c + 36, z), _mm_storeu_ps(c + 40, a5), _mm_storeu_ps(c + 44, z);
+    _mm_storeu_ps(c + 48, a6), _mm_storeu_ps(c + 52, z), _mm_storeu_ps(c + 56, a7), _mm_storeu_ps(c + 60, z);
+}
 #elif defined(_MSC_VER)
 static void kernel(const float *w, int ldw, const float *xt, int k, int wide, float *c) {
     /* MSVC has no vector extensions: plain loops, the same order of operations */
@@ -739,23 +783,51 @@ static void kernel(const float *w, int ldw, const float *xt, int k, int wide, fl
 #define KRUN 128
 
 /* y[m][n0+b] (+)= x[m] . panel[b] for all rows, b < nr, from packed xt */
+static void store_rows(const float *c, int mw, int t, int nr, float *y, int ldy, int add) {
+    for (int i = 0; i < mw; i++) {
+        float *r = y + (size_t)(t + i) * ldy;
+        if (add)
+            for (int b = 0; b < nr; b++) r[b] += c[b * 8 + i];
+        else
+            for (int b = 0; b < nr; b++) r[b] = c[b * 8 + i];
+    }
+}
+
 static void panel_rows(const float *xt, int rows, const float *panel, int nr, int k, float *y, int ldy, int add) {
     float c[64], part[64];
     for (int t = 0; t < rows; t += 8) {
         int mw = rows - t < 8 ? rows - t : 8;
         const float *xs = xt + (size_t)t * k;
+#if QSEL_AVX2
+        if (rows - t >= 16) { /* 剩 >=2 塊：兩塊共用一次權重廣播 */
+            float c2[64], part2[64];
+            const float *xs2 = xs + (size_t)8 * k;
+            kernel2(panel, k, xs, xs2, k < KRUN ? k : KRUN, c, c2);
+            for (int p = KRUN; p < k; p += KRUN) {
+                kernel2(panel + p, k, xs + (size_t)p * 8, xs2 + (size_t)p * 8, k - p < KRUN ? k - p : KRUN, part, part2);
+                for (int i = 0; i < 64; i++) c[i] += part[i], c2[i] += part2[i];
+            }
+            store_rows(c, 8, t, nr, y, ldy, add);
+            store_rows(c2, 8, t + 8, nr, y, ldy, add);
+            t += 8; /* 這一圈吃了兩塊 */
+            continue;
+        }
+        if (mw <= 4) { /* 尾塊 <=4 列：窄核心 */
+            kernel_n4(panel, k, xs, k < KRUN ? k : KRUN, c);
+            for (int p = KRUN; p < k; p += KRUN) {
+                kernel_n4(panel + p, k, xs + (size_t)p * 8, k - p < KRUN ? k - p : KRUN, part);
+                for (int i = 0; i < 64; i++) c[i] += part[i];
+            }
+            store_rows(c, mw, t, nr, y, ldy, add);
+            continue;
+        }
+#endif
         kernel(panel, k, xs, k < KRUN ? k : KRUN, mw > 4, c);
         for (int p = KRUN; p < k; p += KRUN) {
             kernel(panel + p, k, xs + (size_t)p * 8, k - p < KRUN ? k - p : KRUN, mw > 4, part);
             for (int i = 0; i < 64; i++) c[i] += part[i];
         }
-        for (int i = 0; i < mw; i++) {
-            float *r = y + (size_t)(t + i) * ldy;
-            if (add)
-                for (int b = 0; b < nr; b++) r[b] += c[b * 8 + i];
-            else
-                for (int b = 0; b < nr; b++) r[b] = c[b * 8 + i];
-        }
+        store_rows(c, mw, t, nr, y, ldy, add);
     }
 }
 #endif /* !QSEL_ACCELERATE */
