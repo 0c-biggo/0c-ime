@@ -1,0 +1,35 @@
+{
+ "format": 1,
+ "version": 1,
+ "words": [
+  {
+   "word": "陳怡君",
+   "readings": [
+    "ㄔㄣˊ ㄧˊ ㄐㄩㄣ"
+   ],
+   "source": "manual",
+   "batch": 1
+  }
+ ],
+ "phrases": null,
+ "batches": [
+  {
+   "id": 1,
+   "time": 0,
+   "source": "manual",
+   "op": "add",
+   "changes": [
+    {
+     "after": {
+      "word": "陳怡君",
+      "readings": [
+       "ㄔㄣˊ ㄧˊ ㄐㄩㄣ"
+      ],
+      "source": "manual",
+      "batch": 1
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -6,9 +6,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 	"github.com/0c-biggo/0c-ime/internal/eval"
 	"os"
 )
@@ -37,11 +36,11 @@ func validText(text string) bool {
 	return true
 }
 func run(input, output, data string) error {
-	eng, err := datadir.Open(data)
+	lex, sys, err := datapack.OpenCompact(data)
 	if err != nil {
 		return err
 	}
-	reader := eval.NewReader(eng.Model.Lex.(*lexicon.Compact), eng.Model.LM)
+	reader := eval.NewReader(lex, sys)
 	in, err := os.Open(input)
 	if err != nil {
 		return err

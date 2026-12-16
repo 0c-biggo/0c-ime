@@ -11,25 +11,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/lm"
-	"github.com/0c-biggo/0c-ime/core/zhuyin"
+	"github.com/0c-biggo/0c-ime/internal/vocabtest"
 )
 
 func testServer(t *testing.T) (*Server, *httptest.Server, string) {
 	t.Helper()
-	lex, sys := lexicon.NewMem(), lm.NewMem()
-	for _, w := range []struct{ w, r string }{{"曾", "ㄘㄥˊ"}, {"曾", "ㄗㄥ"}, {"曾經", "ㄘㄥˊ ㄐㄧㄥ"}, {"曾孫", "ㄗㄥ ㄙㄨㄣ"}, {"小", "ㄒㄧㄠˇ"}, {"明", "ㄇㄧㄥˊ"}} {
-		lex.Add(lexicon.Entry{Surface: w.w, Reading: zhuyin.ParseReading(w.r), PRW: 1})
-		sys.SetUni(w.w, 1e-4)
-	}
 	dir := t.TempDir()
 	tok, err := EnsureToken(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Doer: engine.New(lex, sys), Dir: dir, Version: "test"}
+	s := &Server{Doer: vocabtest.New(t), Dir: dir, Version: "test"}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	return s, ts, tok.Value
@@ -103,7 +95,11 @@ func TestHostOriginAndContentTypeGuards(t *testing.T) {
 	req, _ := http.NewRequest("POST", ts.URL+"/v1/words", strings.NewReader(`{"words":[]}`))
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "text/plain")
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
 	if resp.StatusCode != 415 {
 		t.Fatalf("瀏覽器簡單請求的內容類型：%d", resp.StatusCode)
 	}

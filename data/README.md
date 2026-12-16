@@ -35,7 +35,7 @@ data/pipeline/fetch.sh            # 重新下載；把印出的雜湊更新到 l
 go run ./cmd/0c-import            # 外部來源寫到 build/import，與詞庫比對；差異摘要在 build/import/diff.txt
 go run ./cmd/0c-import -apply all # 審過差異後寫回詞庫（也可只列部分來源 ID）；以 git diff 審查
 go run ./cmd/0c-compile           # 任何錯誤都不出版
-go run ./cmd/0c-eval -summary     # 與前一版比較，不得有未解釋的退步
+make native-cli && build/native/0c-eval -summary     # 與前一版比較，不得有未解釋的退步
 go run ./cmd/0c-reading-eval      # 照教育部辭典的審訂音打得出與首選的比例（讀 data/raw 的簡編本）
 ```
 

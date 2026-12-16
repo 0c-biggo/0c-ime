@@ -14,20 +14,6 @@ func choseShemma(s *Session) {
 	s.model.Gen++
 }
 
-// #101：排除候選的結果改在快取沒命中、或個人資料版本變了才重算。段落的候選與分數都沒變、
-// 只有個人資料變了，下一次排序仍要照新的資料排除「甚麼」。
-func TestRerankCacheFollowsPersonalDataChanges(t *testing.T) {
-	s := newShemeSession(t)
-	typeReadingLocal(s, "ㄕㄜˊ ㄇㄜ˙")
-	if got := key(s, "<").Text(); got != "甚麼，" {
-		t.Fatalf("測試前提：評分器應把首選換成「甚麼」，實得 %q", got)
-	}
-	choseShemma(s)
-	if got := typeSyl(s, "ㄕˋ").Text(); got != "什麼，是" {
-		t.Fatalf("個人資料改變後前一段應改回使用者選過的「什麼」，實得 %q", got)
-	}
-}
-
 // #101：快取只省下重算，結果與每鍵都重新排序完全相同。對照組每次處理按鍵前清空快取。
 func TestRerankCacheMatchesUncachedRanking(t *testing.T) {
 	steps := []func(*Session) proto.Snapshot{

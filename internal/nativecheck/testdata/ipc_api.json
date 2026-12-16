@@ -1,0 +1,2528 @@
+[
+  {
+    "reply": {
+      "count": 0,
+      "limit": 10000,
+      "version": 0
+    }
+  },
+  {
+    "reply": {
+      "annotations": [
+        {
+          "chars": [
+            {
+              "char": "我",
+              "options": [
+                "ㄨㄛˇ"
+              ],
+              "reading": "ㄨㄛˇ"
+            }
+          ],
+          "exists": true,
+          "reading": "ㄨㄛˇ",
+          "word": "我"
+        },
+        {
+          "chars": [
+            {
+              "char": "風",
+              "options": [
+                "ㄈㄥ"
+              ],
+              "reading": "ㄈㄥ"
+            },
+            {
+              "char": "景",
+              "options": [
+                "ㄐㄧㄥˇ"
+              ],
+              "reading": "ㄐㄧㄥˇ"
+            }
+          ],
+          "exists": true,
+          "reading": "ㄈㄥ ㄐㄧㄥˇ",
+          "word": "風景"
+        },
+        {
+          "chars": null,
+          "english": true,
+          "reading": "",
+          "word": "kubectl"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "batch": {
+        "changes": [
+          {
+            "after": {
+              "added": "timestamp",
+              "batch": 1,
+              "readings": [
+                "ㄈㄥ ㄐㄧㄥˇ"
+              ],
+              "source": "assistant",
+              "word": "風警"
+            }
+          },
+          {
+            "after": {
+              "added": "timestamp",
+              "batch": 1,
+              "readings": [],
+              "source": "assistant",
+              "word": "kubectl"
+            }
+          }
+        ],
+        "id": 1,
+        "op": "add",
+        "source": "assistant",
+        "time": "timestamp"
+      },
+      "count": 2,
+      "limit": 10000,
+      "version": 1
+    },
+    "store": {
+      "batches": [
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [
+                  "ㄈㄥ ㄐㄧㄥˇ"
+                ],
+                "source": "assistant",
+                "word": "風警"
+              }
+            },
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 1,
+          "op": "add",
+          "source": "assistant",
+          "time": "timestamp"
+        }
+      ],
+      "format": 1,
+      "phrases": null,
+      "version": 1,
+      "words": [
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [
+            "ㄈㄥ ㄐㄧㄥˇ"
+          ],
+          "source": "assistant",
+          "word": "風警"
+        },
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [],
+          "source": "assistant",
+          "word": "kubectl"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "count": 2,
+      "limit": 10000,
+      "total": 2,
+      "words": [
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [
+            "ㄈㄥ ㄐㄧㄥˇ"
+          ],
+          "source": "assistant",
+          "word": "風警"
+        },
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [],
+          "source": "assistant",
+          "word": "kubectl"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "count": 2,
+      "limit": 10000,
+      "total": 1,
+      "words": [
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [],
+          "source": "assistant",
+          "word": "kubectl"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "count": 2,
+      "limit": 10000,
+      "version": 1
+    }
+  },
+  {
+    "reply": {
+      "error": {
+        "code": "invalid_reading",
+        "item": 1,
+        "message": "「錯」有 1 個字，讀音「ㄅ ㄆ」卻有 2 個音節",
+        "text": "錯"
+      }
+    }
+  },
+  {
+    "reply": {
+      "batch": {
+        "changes": [
+          {
+            "before": {
+              "added": "timestamp",
+              "batch": 1,
+              "readings": [],
+              "source": "assistant",
+              "word": "kubectl"
+            }
+          }
+        ],
+        "id": 2,
+        "op": "remove",
+        "source": "assistant",
+        "time": "timestamp"
+      },
+      "count": 1,
+      "limit": 10000,
+      "version": 2
+    },
+    "store": {
+      "batches": [
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [
+                  "ㄈㄥ ㄐㄧㄥˇ"
+                ],
+                "source": "assistant",
+                "word": "風警"
+              }
+            },
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 1,
+          "op": "add",
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "changes": [
+            {
+              "before": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 2,
+          "op": "remove",
+          "source": "assistant",
+          "time": "timestamp"
+        }
+      ],
+      "format": 1,
+      "phrases": null,
+      "version": 2,
+      "words": [
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [
+            "ㄈㄥ ㄐㄧㄥˇ"
+          ],
+          "source": "assistant",
+          "word": "風警"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "batch": {
+        "changes": [
+          {
+            "after": {
+              "added": "timestamp",
+              "batch": 3,
+              "readings": [],
+              "source": "assistant",
+              "word": "kubectl"
+            }
+          }
+        ],
+        "id": 3,
+        "op": "undo",
+        "source": "assistant",
+        "time": "timestamp",
+        "undo_of": 2
+      },
+      "count": 2,
+      "limit": 10000,
+      "version": 3
+    },
+    "store": {
+      "batches": [
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [
+                  "ㄈㄥ ㄐㄧㄥˇ"
+                ],
+                "source": "assistant",
+                "word": "風警"
+              }
+            },
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 1,
+          "op": "add",
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "changes": [
+            {
+              "before": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 2,
+          "op": "remove",
+          "source": "assistant",
+          "time": "timestamp",
+          "undone": true
+        },
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 3,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 3,
+          "op": "undo",
+          "source": "assistant",
+          "time": "timestamp",
+          "undo_of": 2
+        }
+      ],
+      "format": 1,
+      "phrases": null,
+      "version": 3,
+      "words": [
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [
+            "ㄈㄥ ㄐㄧㄥˇ"
+          ],
+          "source": "assistant",
+          "word": "風警"
+        },
+        {
+          "added": "timestamp",
+          "batch": 3,
+          "readings": [],
+          "source": "assistant",
+          "word": "kubectl"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "batch": {
+        "changes": [
+          {
+            "phrase_after": {
+              "added": "timestamp",
+              "batch": 4,
+              "id": 1,
+              "text": "歡迎\n再來"
+            }
+          },
+          {
+            "phrase_after": {
+              "added": "timestamp",
+              "batch": 4,
+              "id": 2,
+              "text": "💡"
+            }
+          }
+        ],
+        "id": 4,
+        "op": "phrase-add",
+        "source": "assistant",
+        "time": "timestamp"
+      },
+      "snippets": [
+        {
+          "added": "timestamp",
+          "batch": 4,
+          "id": 1,
+          "text": "歡迎\n再來"
+        },
+        {
+          "added": "timestamp",
+          "batch": 4,
+          "id": 2,
+          "text": "💡"
+        }
+      ]
+    },
+    "store": {
+      "batches": [
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [
+                  "ㄈㄥ ㄐㄧㄥˇ"
+                ],
+                "source": "assistant",
+                "word": "風警"
+              }
+            },
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 1,
+          "op": "add",
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "changes": [
+            {
+              "before": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 2,
+          "op": "remove",
+          "source": "assistant",
+          "time": "timestamp",
+          "undone": true
+        },
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 3,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 3,
+          "op": "undo",
+          "source": "assistant",
+          "time": "timestamp",
+          "undo_of": 2
+        },
+        {
+          "changes": [
+            {
+              "phrase_after": {
+                "added": "timestamp",
+                "batch": 4,
+                "id": 1,
+                "text": "歡迎\n再來"
+              }
+            },
+            {
+              "phrase_after": {
+                "added": "timestamp",
+                "batch": 4,
+                "id": 2,
+                "text": "💡"
+              }
+            }
+          ],
+          "id": 4,
+          "op": "phrase-add",
+          "source": "assistant",
+          "time": "timestamp"
+        }
+      ],
+      "format": 1,
+      "phrases": [
+        {
+          "added": "timestamp",
+          "batch": 4,
+          "id": 1,
+          "text": "歡迎\n再來"
+        },
+        {
+          "added": "timestamp",
+          "batch": 4,
+          "id": 2,
+          "text": "💡"
+        }
+      ],
+      "version": 4,
+      "words": [
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [
+            "ㄈㄥ ㄐㄧㄥˇ"
+          ],
+          "source": "assistant",
+          "word": "風警"
+        },
+        {
+          "added": "timestamp",
+          "batch": 3,
+          "readings": [],
+          "source": "assistant",
+          "word": "kubectl"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "snippets": [
+        {
+          "added": "timestamp",
+          "batch": 4,
+          "id": 1,
+          "text": "歡迎\n再來"
+        },
+        {
+          "added": "timestamp",
+          "batch": 4,
+          "id": 2,
+          "text": "💡"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "batch": {
+        "changes": [
+          {
+            "phrase_before": {
+              "added": "timestamp",
+              "batch": 4,
+              "id": 1,
+              "text": "歡迎\n再來"
+            }
+          }
+        ],
+        "id": 5,
+        "op": "phrase-remove",
+        "source": "assistant",
+        "time": "timestamp"
+      },
+      "snippets": [
+        {
+          "added": "timestamp",
+          "batch": 4,
+          "id": 2,
+          "text": "💡"
+        }
+      ]
+    },
+    "store": {
+      "batches": [
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [
+                  "ㄈㄥ ㄐㄧㄥˇ"
+                ],
+                "source": "assistant",
+                "word": "風警"
+              }
+            },
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 1,
+          "op": "add",
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "changes": [
+            {
+              "before": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 2,
+          "op": "remove",
+          "source": "assistant",
+          "time": "timestamp",
+          "undone": true
+        },
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 3,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 3,
+          "op": "undo",
+          "source": "assistant",
+          "time": "timestamp",
+          "undo_of": 2
+        },
+        {
+          "changes": [
+            {
+              "phrase_after": {
+                "added": "timestamp",
+                "batch": 4,
+                "id": 1,
+                "text": "歡迎\n再來"
+              }
+            },
+            {
+              "phrase_after": {
+                "added": "timestamp",
+                "batch": 4,
+                "id": 2,
+                "text": "💡"
+              }
+            }
+          ],
+          "id": 4,
+          "op": "phrase-add",
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "changes": [
+            {
+              "phrase_before": {
+                "added": "timestamp",
+                "batch": 4,
+                "id": 1,
+                "text": "歡迎\n再來"
+              }
+            }
+          ],
+          "id": 5,
+          "op": "phrase-remove",
+          "source": "assistant",
+          "time": "timestamp"
+        }
+      ],
+      "format": 1,
+      "phrases": [
+        {
+          "added": "timestamp",
+          "batch": 4,
+          "id": 2,
+          "text": "💡"
+        }
+      ],
+      "version": 5,
+      "words": [
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [
+            "ㄈㄥ ㄐㄧㄥˇ"
+          ],
+          "source": "assistant",
+          "word": "風警"
+        },
+        {
+          "added": "timestamp",
+          "batch": 3,
+          "readings": [],
+          "source": "assistant",
+          "word": "kubectl"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "batches": [
+        {
+          "count": 1,
+          "id": 5,
+          "op": "phrase-remove",
+          "preview": [
+            "歡迎\n再來"
+          ],
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "count": 2,
+          "id": 4,
+          "op": "phrase-add",
+          "preview": [
+            "歡迎\n再來",
+            "💡"
+          ],
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "count": 1,
+          "id": 3,
+          "op": "undo",
+          "preview": [
+            "kubectl"
+          ],
+          "source": "assistant",
+          "time": "timestamp",
+          "undo_of": 2
+        },
+        {
+          "count": 1,
+          "id": 2,
+          "op": "remove",
+          "preview": [
+            "kubectl"
+          ],
+          "source": "assistant",
+          "time": "timestamp",
+          "undone": true
+        },
+        {
+          "count": 2,
+          "id": 1,
+          "op": "add",
+          "preview": [
+            "風警",
+            "kubectl"
+          ],
+          "source": "assistant",
+          "time": "timestamp"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "result": {
+        "capabilities": {
+          "tools": {
+            "listChanged": false
+          }
+        },
+        "instructions": "管理使用者在靈犀注音（注音輸入法）親手加入的自訂詞與「我的片語」。加詞前先用 suggest_readings 查注音；破音字（chars 裡 ambiguous 為 true）或查不到的字（unknown），依語境挑不出來就問使用者，確認後再用 add_words 一次加入，最後告訴使用者加了哪些。每次修改是一個批次，可用 undo_batch 撤回。看不到自動學到的詞與輸入紀錄。",
+        "protocolVersion": "2025-03-26",
+        "serverInfo": {
+          "name": "0c-vocab",
+          "title": "靈犀注音個人詞庫",
+          "version": "dev"
+        }
+      }
+    }
+  },
+  {
+    "reply": {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "result": {
+        "tools": [
+          {
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": true,
+              "title": "查自訂詞"
+            },
+            "description": "列出使用者親手加入的自訂詞（不含自動學到的詞與輸入紀錄），可依詞面或讀音篩選。",
+            "inputSchema": {
+              "properties": {
+                "limit": {
+                  "description": "最多回傳幾筆，預設與上限 1000",
+                  "type": "integer"
+                },
+                "offset": {
+                  "description": "略過前幾筆（分頁）",
+                  "type": "integer"
+                },
+                "q": {
+                  "description": "篩選：詞面包含這段文字，或讀音以這段注音開頭；空白表示全部",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "search_words",
+            "outputSchema": {
+              "properties": {
+                "count": {
+                  "description": "自訂詞總數",
+                  "type": "integer"
+                },
+                "limit": {
+                  "description": "自訂詞上限",
+                  "type": "integer"
+                },
+                "total": {
+                  "description": "符合篩選的總數",
+                  "type": "integer"
+                },
+                "words": {
+                  "description": "自訂詞；readings 是空陣列的是英文詞（中英混打時照英文送出）",
+                  "items": {
+                    "properties": {
+                      "added": {
+                        "type": "integer"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "readings": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "word": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "word",
+                      "readings"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "words",
+                "total",
+                "count",
+                "limit"
+              ],
+              "type": "object"
+            },
+            "title": "查自訂詞"
+          },
+          {
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": true,
+              "title": "建議讀音"
+            },
+            "description": "依內建詞庫幫一批詞標注音。破音字（例如姓氏「曾」讀ㄗㄥ）會標出來，請依語境挑選，挑不出來就問使用者；不會修改任何資料。",
+            "inputSchema": {
+              "properties": {
+                "words": {
+                  "description": "要標注音的詞，最多 500 個",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "words"
+              ],
+              "type": "object"
+            },
+            "name": "suggest_readings",
+            "outputSchema": {
+              "properties": {
+                "annotations": {
+                  "description": "每個詞的建議讀音；chars 裡 ambiguous 為 true 的字是破音字，請依語境挑選或問使用者；unknown 為 true 表示有字查不到讀音；english 為 true 表示是英文詞，加入時不給讀音",
+                  "items": {
+                    "properties": {
+                      "chars": {
+                        "items": {
+                          "properties": {
+                            "ambiguous": {
+                              "type": "boolean"
+                            },
+                            "char": {
+                              "type": "string"
+                            },
+                            "options": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "reading": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "char"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "english": {
+                        "type": "boolean"
+                      },
+                      "exists": {
+                        "type": "boolean"
+                      },
+                      "reading": {
+                        "type": "string"
+                      },
+                      "unknown": {
+                        "type": "boolean"
+                      },
+                      "word": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "word",
+                      "reading",
+                      "chars"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "annotations"
+              ],
+              "type": "object"
+            },
+            "title": "建議讀音"
+          },
+          {
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false,
+              "title": "加入自訂詞"
+            },
+            "description": "加入一批自訂詞，加入後立刻打得出來。整批有任何一筆不合格就全部不加，錯誤會說明是哪一筆、為什麼。已經在系統詞庫的詞會當成使用者偏好。也可以加英文詞（終端機指令、工具名，例如 ls、rm、kubectl）：不給讀音，中英混打時打出完全相同的字母（大小寫照字面）就照英文送出，不變成注音；開了英文模式自動補字，打前幾個字母（不分大小寫）也會建議。",
+            "inputSchema": {
+              "properties": {
+                "words": {
+                  "description": "要加入的詞，一次最多 500 個；已經有的詞會合併讀音",
+                  "items": {
+                    "properties": {
+                      "readings": {
+                        "description": "漢字詞的讀音，每個讀音的注音音節以空白分隔，例如「ㄔㄣˊ ㄧˊ ㄐㄩㄣ」；破音字有幾種讀法就給幾個，最多 4 個。英文詞不給讀音",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "word": {
+                        "description": "詞：1～32 個漢字；或英文詞（1～32 個英文字母、數字與 - _ .，至少一個字母，大小寫照字面），例如終端機指令 ls、kubectl，中英混打時照英文送出、不變成注音，英文模式自動補字也會建議",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "word"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "words"
+              ],
+              "type": "object"
+            },
+            "name": "add_words",
+            "outputSchema": {
+              "properties": {
+                "batch": {
+                  "description": "這次修改的批次，可用 undo_batch 撤回；沒有任何變更時省略",
+                  "properties": {
+                    "changes": {
+                      "items": {
+                        "properties": {
+                          "after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "op": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "integer"
+                    },
+                    "undo_of": {
+                      "type": "integer"
+                    },
+                    "undone": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "time",
+                    "source",
+                    "op",
+                    "changes"
+                  ],
+                  "type": "object"
+                },
+                "count": {
+                  "description": "修改後的自訂詞總數",
+                  "type": "integer"
+                },
+                "limit": {
+                  "description": "自訂詞上限",
+                  "type": "integer"
+                },
+                "version": {
+                  "description": "詞彙版本，每次修改加一",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "count",
+                "limit",
+                "version"
+              ],
+              "type": "object"
+            },
+            "title": "加入自訂詞"
+          },
+          {
+            "annotations": {
+              "destructiveHint": true,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false,
+              "title": "刪除自訂詞"
+            },
+            "description": "刪除一批自訂詞。不存在的詞會讓整批拒絕。",
+            "inputSchema": {
+              "properties": {
+                "words": {
+                  "description": "要刪除的詞，一次最多 500 個",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "words"
+              ],
+              "type": "object"
+            },
+            "name": "remove_words",
+            "outputSchema": {
+              "properties": {
+                "batch": {
+                  "description": "這次修改的批次，可用 undo_batch 撤回；沒有任何變更時省略",
+                  "properties": {
+                    "changes": {
+                      "items": {
+                        "properties": {
+                          "after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "op": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "integer"
+                    },
+                    "undo_of": {
+                      "type": "integer"
+                    },
+                    "undone": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "time",
+                    "source",
+                    "op",
+                    "changes"
+                  ],
+                  "type": "object"
+                },
+                "count": {
+                  "description": "修改後的自訂詞總數",
+                  "type": "integer"
+                },
+                "limit": {
+                  "description": "自訂詞上限",
+                  "type": "integer"
+                },
+                "version": {
+                  "description": "詞彙版本，每次修改加一",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "count",
+                "limit",
+                "version"
+              ],
+              "type": "object"
+            },
+            "title": "刪除自訂詞"
+          },
+          {
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": true,
+              "title": "列出我的片語"
+            },
+            "description": "列出「我的片語」：常用字串、地址、簽名等，使用者在注音模式按 = 從選單選取。",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            },
+            "name": "list_snippets",
+            "outputSchema": {
+              "properties": {
+                "batch": {
+                  "properties": {
+                    "changes": {
+                      "items": {
+                        "properties": {
+                          "after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "op": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "integer"
+                    },
+                    "undo_of": {
+                      "type": "integer"
+                    },
+                    "undone": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "time",
+                    "source",
+                    "op",
+                    "changes"
+                  ],
+                  "type": "object"
+                },
+                "snippets": {
+                  "description": "「我的片語」，依使用者排的順序；在注音模式按 = 開選單選取",
+                  "items": {
+                    "properties": {
+                      "added": {
+                        "type": "integer"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "id": {
+                        "type": "integer"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "snippets"
+              ],
+              "type": "object"
+            },
+            "title": "列出我的片語"
+          },
+          {
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false,
+              "title": "加入片語"
+            },
+            "description": "在「我的片語」最後面加入幾則。片語沒有讀音、不參與選字。",
+            "inputSchema": {
+              "properties": {
+                "snippets": {
+                  "description": "要加入的片語（常用字串、地址、簽名等），每則最多 1000 字，總數最多 200 則",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "snippets"
+              ],
+              "type": "object"
+            },
+            "name": "add_snippets",
+            "outputSchema": {
+              "properties": {
+                "batch": {
+                  "properties": {
+                    "changes": {
+                      "items": {
+                        "properties": {
+                          "after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "op": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "integer"
+                    },
+                    "undo_of": {
+                      "type": "integer"
+                    },
+                    "undone": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "time",
+                    "source",
+                    "op",
+                    "changes"
+                  ],
+                  "type": "object"
+                },
+                "snippets": {
+                  "description": "「我的片語」，依使用者排的順序；在注音模式按 = 開選單選取",
+                  "items": {
+                    "properties": {
+                      "added": {
+                        "type": "integer"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "id": {
+                        "type": "integer"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "snippets"
+              ],
+              "type": "object"
+            },
+            "title": "加入片語"
+          },
+          {
+            "annotations": {
+              "destructiveHint": true,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false,
+              "title": "刪除片語"
+            },
+            "description": "依編號刪除幾則片語。",
+            "inputSchema": {
+              "properties": {
+                "ids": {
+                  "description": "要刪除的片語編號",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "ids"
+              ],
+              "type": "object"
+            },
+            "name": "remove_snippets",
+            "outputSchema": {
+              "properties": {
+                "batch": {
+                  "properties": {
+                    "changes": {
+                      "items": {
+                        "properties": {
+                          "after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "op": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "integer"
+                    },
+                    "undo_of": {
+                      "type": "integer"
+                    },
+                    "undone": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "time",
+                    "source",
+                    "op",
+                    "changes"
+                  ],
+                  "type": "object"
+                },
+                "snippets": {
+                  "description": "「我的片語」，依使用者排的順序；在注音模式按 = 開選單選取",
+                  "items": {
+                    "properties": {
+                      "added": {
+                        "type": "integer"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "id": {
+                        "type": "integer"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "snippets"
+              ],
+              "type": "object"
+            },
+            "title": "刪除片語"
+          },
+          {
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": true,
+              "title": "最近的修改"
+            },
+            "description": "列出最近的修改（新的在前），包含使用者自己、組字中加入與 AI 助手做的修改。",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            },
+            "name": "list_batches",
+            "outputSchema": {
+              "properties": {
+                "batches": {
+                  "description": "最近的修改，新的在前；最多保留 50 批",
+                  "items": {
+                    "properties": {
+                      "count": {
+                        "type": "integer"
+                      },
+                      "id": {
+                        "type": "integer"
+                      },
+                      "op": {
+                        "type": "string"
+                      },
+                      "preview": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "time": {
+                        "type": "integer"
+                      },
+                      "undo_of": {
+                        "type": "integer"
+                      },
+                      "undone": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "time",
+                      "source",
+                      "op",
+                      "count",
+                      "preview"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "batches"
+              ],
+              "type": "object"
+            },
+            "title": "最近的修改"
+          },
+          {
+            "annotations": {
+              "destructiveHint": true,
+              "idempotentHint": false,
+              "openWorldHint": false,
+              "readOnlyHint": false,
+              "title": "撤回一批修改"
+            },
+            "description": "整批撤回一次修改。那些詞後來又被改過時會拒絕，不會蓋掉之後的修改。",
+            "inputSchema": {
+              "properties": {
+                "batch": {
+                  "description": "要撤回的批次編號",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "batch"
+              ],
+              "type": "object"
+            },
+            "name": "undo_batch",
+            "outputSchema": {
+              "properties": {
+                "batch": {
+                  "description": "這次修改的批次，可用 undo_batch 撤回；沒有任何變更時省略",
+                  "properties": {
+                    "changes": {
+                      "items": {
+                        "properties": {
+                          "after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "readings": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "word": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "word",
+                              "readings"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_after": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "phrase_before": {
+                            "properties": {
+                              "added": {
+                                "type": "integer"
+                              },
+                              "batch": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "op": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "integer"
+                    },
+                    "undo_of": {
+                      "type": "integer"
+                    },
+                    "undone": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "time",
+                    "source",
+                    "op",
+                    "changes"
+                  ],
+                  "type": "object"
+                },
+                "count": {
+                  "description": "修改後的自訂詞總數",
+                  "type": "integer"
+                },
+                "limit": {
+                  "description": "自訂詞上限",
+                  "type": "integer"
+                },
+                "version": {
+                  "description": "詞彙版本，每次修改加一",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "count",
+                "limit",
+                "version"
+              ],
+              "type": "object"
+            },
+            "title": "撤回一批修改"
+          },
+          {
+            "annotations": {
+              "destructiveHint": false,
+              "idempotentHint": true,
+              "openWorldHint": false,
+              "readOnlyHint": true,
+              "title": "詞彙狀態"
+            },
+            "description": "自訂詞總數、上限與版本。",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            },
+            "name": "status",
+            "outputSchema": {
+              "properties": {
+                "count": {
+                  "description": "自訂詞總數",
+                  "type": "integer"
+                },
+                "limit": {
+                  "description": "自訂詞上限",
+                  "type": "integer"
+                },
+                "version": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "count",
+                "limit",
+                "version"
+              ],
+              "type": "object"
+            },
+            "title": "詞彙狀態"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "reply": {
+      "id": 3,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": {
+              "batch": {
+                "id": 6,
+                "time": "timestamp",
+                "source": "assistant",
+                "op": "add",
+                "changes": [
+                  {
+                    "after": {
+                      "word": "npm",
+                      "readings": [],
+                      "source": "assistant",
+                      "added": "timestamp",
+                      "batch": 6
+                    }
+                  }
+                ]
+              },
+              "count": 3,
+              "limit": 10000,
+              "version": 6
+            },
+            "type": "text"
+          }
+        ],
+        "structuredContent": {
+          "batch": {
+            "changes": [
+              {
+                "after": {
+                  "added": "timestamp",
+                  "batch": 6,
+                  "readings": [],
+                  "source": "assistant",
+                  "word": "npm"
+                }
+              }
+            ],
+            "id": 6,
+            "op": "add",
+            "source": "assistant",
+            "time": "timestamp"
+          },
+          "count": 3,
+          "limit": 10000,
+          "version": 6
+        }
+      }
+    },
+    "store": {
+      "batches": [
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [
+                  "ㄈㄥ ㄐㄧㄥˇ"
+                ],
+                "source": "assistant",
+                "word": "風警"
+              }
+            },
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 1,
+          "op": "add",
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "changes": [
+            {
+              "before": {
+                "added": "timestamp",
+                "batch": 1,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 2,
+          "op": "remove",
+          "source": "assistant",
+          "time": "timestamp",
+          "undone": true
+        },
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 3,
+                "readings": [],
+                "source": "assistant",
+                "word": "kubectl"
+              }
+            }
+          ],
+          "id": 3,
+          "op": "undo",
+          "source": "assistant",
+          "time": "timestamp",
+          "undo_of": 2
+        },
+        {
+          "changes": [
+            {
+              "phrase_after": {
+                "added": "timestamp",
+                "batch": 4,
+                "id": 1,
+                "text": "歡迎\n再來"
+              }
+            },
+            {
+              "phrase_after": {
+                "added": "timestamp",
+                "batch": 4,
+                "id": 2,
+                "text": "💡"
+              }
+            }
+          ],
+          "id": 4,
+          "op": "phrase-add",
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "changes": [
+            {
+              "phrase_before": {
+                "added": "timestamp",
+                "batch": 4,
+                "id": 1,
+                "text": "歡迎\n再來"
+              }
+            }
+          ],
+          "id": 5,
+          "op": "phrase-remove",
+          "source": "assistant",
+          "time": "timestamp"
+        },
+        {
+          "changes": [
+            {
+              "after": {
+                "added": "timestamp",
+                "batch": 6,
+                "readings": [],
+                "source": "assistant",
+                "word": "npm"
+              }
+            }
+          ],
+          "id": 6,
+          "op": "add",
+          "source": "assistant",
+          "time": "timestamp"
+        }
+      ],
+      "format": 1,
+      "phrases": [
+        {
+          "added": "timestamp",
+          "batch": 4,
+          "id": 2,
+          "text": "💡"
+        }
+      ],
+      "version": 6,
+      "words": [
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [
+            "ㄈㄥ ㄐㄧㄥˇ"
+          ],
+          "source": "assistant",
+          "word": "風警"
+        },
+        {
+          "added": "timestamp",
+          "batch": 3,
+          "readings": [],
+          "source": "assistant",
+          "word": "kubectl"
+        },
+        {
+          "added": "timestamp",
+          "batch": 6,
+          "readings": [],
+          "source": "assistant",
+          "word": "npm"
+        }
+      ]
+    }
+  },
+  {
+    "reply": {
+      "id": 4,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": {
+              "error": {
+                "code": "not_found",
+                "item": 0,
+                "text": "不存在",
+                "message": "「不存在」不在自訂詞彙裡"
+              }
+            },
+            "type": "text"
+          }
+        ],
+        "isError": true
+      }
+    }
+  },
+  {
+    "reply": {
+      "count": 3,
+      "limit": 10000,
+      "total": 3,
+      "words": [
+        {
+          "added": "timestamp",
+          "batch": 1,
+          "readings": [
+            "ㄈㄥ ㄐㄧㄥˇ"
+          ],
+          "source": "assistant",
+          "word": "風警"
+        },
+        {
+          "added": "timestamp",
+          "batch": 3,
+          "readings": [],
+          "source": "assistant",
+          "word": "kubectl"
+        },
+        {
+          "added": "timestamp",
+          "batch": 6,
+          "readings": [],
+          "source": "assistant",
+          "word": "npm"
+        }
+      ]
+    }
+  }
+]

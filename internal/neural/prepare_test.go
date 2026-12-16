@@ -12,29 +12,8 @@ import (
 	"github.com/0c-biggo/0c-ime/core/decode"
 	"github.com/0c-biggo/0c-ime/core/rerank"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
+	"github.com/0c-biggo/0c-ime/internal/neuraltest"
 )
-
-// 黃金案例在 models repo（data/fixtures/sequence-prepare-v2，以前的 Python worker 產生），不複製進來；
-// ZUIN_NEURAL_FIXTURES 指定別的位置。
-func prepareFixtures(t *testing.T) []byte {
-	p := os.Getenv("ZUIN_NEURAL_FIXTURES")
-	if p == "" {
-		p = filepath.Join("..", "..", "..", "models", "data", "fixtures", "sequence-prepare-v2", "fixtures.json")
-	}
-	raw, err := os.ReadFile(p)
-	if err != nil {
-		t.Skipf("models fixtures not available: %v", err)
-	}
-	return raw
-}
-
-type fixtureTensor struct {
-	Dtype     string          `json:"dtype"`
-	Shape     []int           `json:"shape"`
-	Data      json.RawMessage `json:"data"`
-	Encoding  string          `json:"encoding"`
-	TrueCount int             `json:"true_count"`
-}
 
 func TestPrepareMatchesWorkerFixtures(t *testing.T) {
 	var f struct {
@@ -52,13 +31,13 @@ func TestPrepareMatchesWorkerFixtures(t *testing.T) {
 			Package  string                     `json:"package"`
 			Request  map[string]json.RawMessage `json:"request"`
 			Expected struct {
-				Error    string                   `json:"error"`
-				Branches int                      `json:"branches"`
-				Inputs   map[string]fixtureTensor `json:"inputs"`
+				Error    string                              `json:"error"`
+				Branches int                                 `json:"branches"`
+				Inputs   map[string]neuraltest.FixtureTensor `json:"inputs"`
 			} `json:"expected"`
 		} `json:"cases"`
 	}
-	if err := json.Unmarshal(prepareFixtures(t), &f); err != nil {
+	if err := json.Unmarshal(neuraltest.PrepareFixtures(t), &f); err != nil {
 		t.Fatal(err)
 	}
 	if f.Format != "zuin-sequence-prepare-fixtures-v1" || len(f.Cases) == 0 {

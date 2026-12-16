@@ -355,12 +355,18 @@ def build(args):
         subprocess.run([args.cargo, "build", "--locked", "--release", "--target", TARGET32, "-p", "zuin-tsf"],
                        cwd=PLATFORM, check=True)
         copy(PLATFORM / "target" / TARGET32 / "release" / "0c_tsf.dll", DLL32)
+        native = Path(temp) / "native"
+        native_env = dict(os.environ, ZC_NATIVE_VERSION=server_version(args, "0c-server"),
+                          ZC_NATIVE_E2E="1" if args.e2etest else "0")
+        subprocess.run([str(ROOT / "scripts/build_native_windows.cmd"), str(native)],
+                       cwd=ROOT, env=native_env, check=True)
+        copy(native / "0c-server.exe", "0c-server.exe")
         env = dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
         # 0c-mcp：只支援 stdio 的 AI 工具用的轉接（#126）；0c-update 安裝時把它複製到不隨版本變動的
         # %LOCALAPPDATA%\Zuin\bin\0c-mcp.exe（穩定副本），設定程式把那個路徑填進範例。
-        for binary in ("0c-server", "0c-update", "0c-mcp"):
-            tags = ["-tags", "e2etest"] if args.e2etest and binary in ("0c-update", "0c-server") else []
-            subprocess.run([args.go, "build", "-trimpath", *tags, "-ldflags", f"-X main.buildVersion={server_version(args, binary)}",
+        for binary in ("0c-update", "0c-mcp"):
+            tags = ["-tags", "e2etest"] if args.e2etest and binary == "0c-update" else []
+            subprocess.run([args.go, "build", "-trimpath", *tags, "-ldflags", f"-X main.buildVersion={args.version}",
                             "-o", str(stage / (binary + ".exe")), f"./cmd/{binary}"],
                            cwd=ROOT, env=env, check=True)
         # 0c-updatew：排程與通知按鈕執行的啟動器（#289），GUI 子系統、沒有主控台，取代 conhost --headless。

@@ -29,7 +29,6 @@ type phoneticHintCache struct {
 type phoneticUndo struct {
 	locks map[int]decode.Lock
 	path  []decode.Seg
-	auto  []AutoChange
 }
 
 // Preview only completed words at the composition tail. The physical reading,
@@ -164,7 +163,7 @@ func (s *Session) acceptPhonetic() bool {
 	if h == nil || s.english || s.private || s.paused || s.cursor != len(s.syls) || !s.comp.Empty() || s.cand != nil || !s.phoneticLocksAllow(h.start, h.entry) {
 		return false
 	}
-	u := &phoneticUndo{maps.Clone(s.locks), slices.Clone(s.path), slices.Clone(s.autoLog)}
+	u := &phoneticUndo{maps.Clone(s.locks), slices.Clone(s.path)}
 	for at := range s.locks {
 		if at >= h.start {
 			delete(s.locks, at)
@@ -173,7 +172,7 @@ func (s *Session) acceptPhonetic() bool {
 	matched := zhuyin.Key(h.entry.Reading)
 	s.locks[h.start] = decode.Lock{Word: h.entry.Surface, Len: len(h.entry.Reading), Completion: true, Matched: matched}
 	s.previewRewrite = false
-	s.refreshSelection(u.path, u.auto, decode.Seg{Word: h.entry.Surface, Start: h.start, End: len(s.syls), Matched: matched})
+	s.refreshSelection(u.path, decode.Seg{Word: h.entry.Surface, Start: h.start, End: len(s.syls), Matched: matched})
 	s.phoneticUndo = u
 	return true
 }
@@ -190,7 +189,7 @@ func (s *Session) undoPhonetic() bool {
 	s.locks = u.locks
 	s.pathSig = ""
 	s.refresh()
-	s.path, s.autoLog = u.path, u.auto
+	s.path = u.path
 	s.shownPath, s.shownSyls = slices.Clone(s.path), slices.Clone(s.syls)
 	s.hint = nil
 	s.displayed = map[int]string{}

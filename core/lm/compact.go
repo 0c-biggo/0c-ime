@@ -224,11 +224,12 @@ func DecodeCompact(b []byte) (*Compact, error) {
 		return nil, err
 	}
 	n := len(c.uni)
-	if len(c.off) != n+1 || len(c.leftStart) != n+1 || len(c.right) != 3*len(c.q) || int(c.leftStart[n]) != len(c.q) {
+	if len(c.off) != n+1 || len(c.leftStart) != n+1 || len(c.right) != 3*len(c.q) || uint64(c.leftStart[n]) != uint64(len(c.q)) {
 		return nil, errors.New("資料檔各欄長度不一致")
 	}
 	for i := 0; i < n; i++ {
-		if c.off[i] > c.off[i+1] || int(c.off[i+1]) > len(c.strs) {
+		// 用 uint64 比較：32 位元平台上 int(uint32) 會把大位移變成負數而通過檢查
+		if c.off[i] > c.off[i+1] || uint64(c.off[i+1]) > uint64(len(c.strs)) {
 			return nil, fmt.Errorf("詞 %d 的位移超出範圍", i)
 		}
 		if i > 0 && c.word(i-1) >= c.word(i) {

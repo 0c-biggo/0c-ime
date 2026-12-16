@@ -56,6 +56,13 @@ try:
     subprocess.run(['fcitx5-remote','-s','zuin'],check=True);subprocess.run(['fcitx5-remote','-o'],check=True);pump(.8)
     report['focus']={'entry':entry.has_focus(),'window':win.is_active()}
     if not entry.has_focus() or not win.is_active(): raise RuntimeError('Private GTK test field did not gain focus')
+    window = win.get_window()
+    _, left, top = window.get_origin()
+    frame = Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), left, top,
+                                       window.get_width(), window.get_height())
+    if not window.is_viewable() or frame is None or len(set(frame.get_pixels())) < 3:
+        raise RuntimeError('GTK test window did not render on the private display')
+    frame.savev(str(Path(sys.argv[1]).with_name('gtk-start.png')), 'png', [], [])
     if '--icons' in sys.argv[2:]:
         def expect_icon(expected, name):
             until = time.monotonic() + 5
@@ -118,7 +125,9 @@ try:
         entry.set_text('')
     type_text('su3cl3');expect('','preedit_not_committed')
     key('Return');expect('你好','gtk_commit_nihao')
-    entry.set_text('');type_text('su3');key('Escape');expect('','gtk_cancel')
+    entry.set_text('');type_text('su3');expect('','gtk_preedit_before_blur')
+    focus(password);expect('你','gtk_blur_commit')
+    focus(entry);entry.set_text('');type_text('su3');key('Escape');expect('','gtk_cancel')
     type_text('a86qi6');key('Tab');key('Return');expect('麻婆豆腐','gtk_tab_completion')
     entry.set_text('');type_text('s');key('BackSpace');expect('','gtk_backspace_pending')
     key('Shift_R');type_text('abc')

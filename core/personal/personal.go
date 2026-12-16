@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/emoji"
 	"github.com/0c-biggo/0c-ime/core/english"
@@ -28,11 +27,6 @@ type Params struct {
 	WPassive    float64 // 被動接受首選的權重
 	WCompletion float64 // 接受系統補全：介於主動選字與被動提交之間
 	Mu          float64 // 系統 bigram 與 unigram 的內插
-	// TypePrior 依「這個前文後面接過幾種不同的詞」加強系統先驗（Witten–Bell）：每種後接詞最多算
-	// 一次被動提交的權重，乘上此倍率後與 KappaBi 取大。句首、「在」「沒有」這類常用前文接過的詞
-	// 很分散，沒見過的後接詞不該被總次數壓到只剩系統機率的千分之一；只接過一兩種詞的稀疏前文
-	// 不受影響。0 停用（等同只用 KappaBi）。
-	TypePrior float64
 
 	PhraseMaxLen     int // 片語晉升的長度上限（字）
 	PhrasePromoteAt  int // 暫定片語出現幾次後晉升
@@ -44,7 +38,7 @@ type Params struct {
 
 func DefaultParams() Params {
 	return Params{
-		KappaBi: 1, TypePrior: 1, KappaUni: 10000, WManual: 1, WPassive: 0.25, WCompletion: 0.5, Mu: 0.7,
+		KappaBi: 1, KappaUni: 10000, WManual: 1, WPassive: 0.25, WCompletion: 0.5, Mu: 0.7,
 		PhraseMaxLen: 4, PhrasePromoteAt: 2, RejectsToDisable: 2, HabitLift: 3.5,
 	}
 }
@@ -214,7 +208,7 @@ type Model struct {
 	prunedDay int64
 	// undo 是 Undoable 執行期間記錄改動的複本；其餘時候是 nil（見 recording）。
 	undo *Undo
-	// charFreq 是含詞內的字頻表（charfreq.go，#374），用到才建、同一份詞庫與語言模型的 Model 共用；不存檔。
+	// charFreq 是含詞內的字頻表（charfreq.go，#374），用到才建，不存檔。
 	charFreq *charTable
 	// tierMemo 是詞 → 讀音分級（readings.go 的 tiers），只跟詞庫 tierLex 有關。
 	tierMemo map[string]wordTiers
@@ -751,42 +745,21 @@ func (m *Model) seePhrase(ph, readingKey, left string, weight float64) {
 }
 
 // Forget 是「不再學」：撤銷與 w 有關的一切學習並留下 tombstone，被動使用不得學回，
-// 只有再次明確手選、親手加詞或「恢復學習」（Relearn）才解除。
-func (m *Model) Forget(w string) { m.ForgetAll([]string{w}) }
-
-// ForgetAll 等於對 ws 逐一 Forget，但每類學習資料只掃一遍（「靈犀學到的」頁勾選多個詞，#182）。
-func (m *Model) ForgetAll(ws []string) {
-	m.UnlearnAll(ws)
-	r := m.recording()
-	for _, w := range ws {
-		m.tombstoneEnglish(w)
-		note(r.tombstones, m.Store.Tombstones, w)
-		m.Store.Tombstones[w] = true
-	}
+// 只有再次明確手選、親手加詞或「恢復學習」才解除。
+func (m *Model) Forget(w string) {
+	m.Unlearn(w)
+	m.tombstoneEnglish(w)
+	note(m.recording().tombstones, m.Store.Tombstones, w)
+	m.Store.Tombstones[w] = true
 }
 
 // Unlearn 是「移除」（#182）：撤銷與 w 有關的一切學習，但不留 tombstone；之後照常打字、選字會再學回來。
-func (m *Model) Unlearn(w string) { m.UnlearnAll([]string{w}) }
-
-// UnlearnAll 等於對 ws 逐一 Unlearn：清掉的是「含有任何一個詞」的項目，與逐一清的聯集相同，
-// 但每類資料只掃一遍。個人資料到上限時（詞對 20 萬筆）掃一遍約 10 ms；逐詞各掃一遍的話，勾 100 個詞
-// 要 0.6 秒、1,000 個詞要 6 秒，期間引擎鎖住、打字會卡（#182）。
-func (m *Model) UnlearnAll(ws []string) {
-	if len(ws) == 0 {
-		return
-	}
+func (m *Model) Unlearn(w string) {
 	m.Gen++
-	has := containsAny(ws)
-	word := make(map[string]bool, len(ws))
-	for _, w := range ws {
-		word[w] = true
-	}
-	isWord := func(x string) bool { return word[x] }
+	has := func(x string) bool { return strings.Contains(x, w) }
 	r := m.recording()
-	for _, w := range ws {
-		m.forgetEnglish(w)
-		m.forgetPronouns(w)
-	}
+	m.forgetEnglish(w)
+	m.forgetPronouns(w)
 	m.forgetCorrections(has)
 	s := m.Store
 	// 「左詞\t詞」的鍵：先看整個鍵（左詞或詞含有某個詞，整個鍵一定也含有），絕大多數不相干的鍵不必切開。
@@ -826,13 +799,11 @@ func (m *Model) UnlearnAll(ws []string) {
 			delete(s.UniReadings, w)
 		}
 	}
-	for _, w := range ws {
-		dropUni(w)
-	}
+	dropUni(w)
 	for syl, xs := range s.Picked {
-		if slices.ContainsFunc(xs, isWord) {
+		if slices.Contains(xs, w) {
 			note(r.picked, s.Picked, syl)
-			s.Picked[syl] = filter(xs, func(x string) bool { return !word[x] })
+			s.Picked[syl] = filter(xs, func(x string) bool { return x != w })
 		}
 	}
 	for k := range s.Readings {
@@ -874,54 +845,6 @@ func (m *Model) UnlearnAll(ws []string) {
 		}
 	}
 }
-
-// containsAny 回報字串是否含有 ws 任何一個（strings.Contains 的聯集）。詞少時逐一比對；
-// 詞多時改成查表：每個字元位置先看是不是某個詞的第一個字（位元表），是的話才查從這裡開始、
-// 長度與某個詞相同的子字串，成本跟詞數幾乎無關。
-func containsAny(ws []string) func(string) bool {
-	if len(ws) <= containsAnyLoop || slices.ContainsFunc(ws, func(w string) bool { return !utf8.ValidString(w) }) {
-		// 不是合法 UTF-8 的詞可能從字元中間開始比對到，查表只看字元開頭，所以照逐一比對。
-		return func(s string) bool {
-			for _, w := range ws {
-				if strings.Contains(s, w) {
-					return true
-				}
-			}
-			return false
-		}
-	}
-	set := make(map[string]bool, len(ws))
-	var lens []int
-	var first [0x10000 / 64]uint64 // 基本多文種平面的首字；其他字元一律查表
-	for _, w := range ws {
-		if w == "" {
-			return func(string) bool { return true } // strings.Contains(s, "") 恆為真
-		}
-		set[w] = true
-		if !slices.Contains(lens, len(w)) {
-			lens = append(lens, len(w))
-		}
-		if c, _ := utf8.DecodeRuneInString(w); c < 0x10000 {
-			first[c/64] |= 1 << (c % 64)
-		}
-	}
-	return func(s string) bool {
-		for i, c := range s {
-			if c < 0x10000 && first[c/64]&(1<<(c%64)) == 0 {
-				continue
-			}
-			for _, n := range lens {
-				if i+n <= len(s) && set[s[i:i+n]] {
-					return true
-				}
-			}
-		}
-		return false
-	}
-}
-
-// containsAnyLoop：詞數不超過這個值時逐一 strings.Contains 比較快（BenchmarkContainsAny）。
-const containsAnyLoop = 4
 
 func filter[T any](xs []T, keep func(T) bool) []T {
 	out := xs[:0:0]

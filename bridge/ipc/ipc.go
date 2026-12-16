@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
@@ -35,22 +34,22 @@ const (
 
 // Envelope 是薄殼送出的訊息。
 type Envelope struct {
-	Op      string               `json:"op"`
-	Session uint64               `json:"session,omitempty"`
-	Req     *proto.Request       `json:"req,omitempty"`
-	Version int                  `json:"version,omitempty"` // 協定版本；open 時檢查
-	Vocab   *engine.VocabRequest `json:"vocab,omitempty"`
+	Op      string              `json:"op"`
+	Session uint64              `json:"session,omitempty"`
+	Req     *proto.Request      `json:"req,omitempty"`
+	Version int                 `json:"version,omitempty"` // 協定版本；open 時檢查
+	Vocab   *proto.VocabRequest `json:"vocab,omitempty"`
 }
 
 // Reply 是 server 的回應。
 type Reply struct {
-	OK       bool                  `json:"ok"`
-	Error    string                `json:"error,omitempty"`
-	Session  uint64                `json:"session,omitempty"`
-	Snapshot *proto.Snapshot       `json:"snapshot,omitempty"`
-	EngineUS int64                 `json:"engine_us,omitempty"` // 含核心互斥鎖等待；不含外殼 IPC／呈現
-	Info     map[string]string     `json:"info,omitempty"`      // 開 session 時提供非個人化的版本識別
-	Vocab    *engine.VocabResponse `json:"vocab,omitempty"`
+	OK       bool                 `json:"ok"`
+	Error    string               `json:"error,omitempty"`
+	Session  uint64               `json:"session,omitempty"`
+	Snapshot *proto.Snapshot      `json:"snapshot,omitempty"`
+	EngineUS int64                `json:"engine_us,omitempty"` // 含核心互斥鎖等待；不含外殼 IPC／呈現
+	Info     map[string]string    `json:"info,omitempty"`      // 開 session 時提供非個人化的版本識別
+	Vocab    *proto.VocabResponse `json:"vocab,omitempty"`
 }
 
 // WriteFrame 寫出一個訊框。

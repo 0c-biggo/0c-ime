@@ -4,9 +4,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"unicode/utf8"
-	"weak"
 
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/lm"
@@ -28,9 +26,7 @@ import (
 // （phrase.occ），扣掉詞是我們匯入時做的。
 //
 // 資料包裡沒有這張表，由詞庫與 unigram 算出來：整份詞庫照詞面走一遍（lexicon.BySurface），所有音節的表一次建好，
-// 之後只查表。建表要幾十毫秒，不該落在按鍵上：宿主在載入後、會用到的時候（開了「不打聲調也能選字」、漢語拼音）
-// 先在背景呼叫 PrepareCharFrequency。還沒建好就用到時原地建（或等背景那一次建完），所以結果跟有沒有預先建、
-// 誰先到無關，測試與重播都是確定的。同一份詞庫與語言模型的 Model 共用一張表（charTables）。
+// Go 參考模型第一次查詢時建立，後續按音節查表。
 
 // charStat 是一個字讀一個音節（不分聲調）的統計。
 type charStat struct {
@@ -39,7 +35,7 @@ type charStat struct {
 	top  float64 // 這個字的單字詞條在這個音節各聲調裡最大的讀音權重
 }
 
-// charTable 是一份詞庫＋語言模型的字頻表。建好之後 byBase 不再改動；rows 在 charFreqMu 底下讀寫。
+// charTable 是一份詞庫＋語言模型的字頻表。建好之後 byBase 不再改動。
 // 每個音節是一段連續的陣列（一個字 24 個位元組），不用字串當鍵的 map，省記憶體。
 type charTable struct {
 	lex, lm  any
@@ -49,14 +45,6 @@ type charTable struct {
 	// rows 是 CharUnigrams 對一組音節算好的結果（鍵是音節接起來）。自訂詞的下限每個 Model 不同，不在裡面（見 Of）。
 	rows map[string]map[string]float64
 }
-
-// charFreqMu 保護 charTables 與每張表的 rows。建表時握著，同時要用字頻的按鍵等它。
-var charFreqMu sync.Mutex
-
-// charTables 是整個程序共用的字頻表：同一份詞庫與語言模型的 Model（手機的 bridge 有兩個引擎）共用一張，只建一次。
-// 這裡只留弱參照，真正拿著表的是用過它的 Model（Model.charFreq）：換了資料包、舊的 Model 都放掉之後，舊的表
-// 連同它參照的詞庫一起被回收，不會一直留在這裡。
-var charTables []weak.Pointer[charTable]
 
 // maxCharRows 是 rows 最多記幾組音節；超過就清掉重記（一組是一個音節，或簡拼、九宮格的一串音節）。
 const maxCharRows = 512
@@ -70,45 +58,16 @@ func (m *Model) uniBaseline() float64 {
 	return 0
 }
 
-// PrepareCharFrequency 建好字頻表（已經建好就什麼都不做，別的 Model 用同一份詞庫與語言模型建過也算）。可以跟按鍵處理同時在另一個 goroutine 呼叫：它只讀
-// 詞庫與語言模型，建好才整份換上；這時按鍵剛好要用字頻的話等它建完。詞庫不能照詞面走訪時不建，字頻一律查不到。
-func (m *Model) PrepareCharFrequency() {
-	charFreqMu.Lock()
-	defer charFreqMu.Unlock()
-	m.charTableLocked()
-}
-
-// charTableLocked 回傳這個 Model 的字頻表：自己拿著的、別的 Model 建過的，都沒有才建。呼叫時握著 charFreqMu。
-func (m *Model) charTableLocked() *charTable {
+func (m *Model) charTable() *charTable {
 	scan, ok := m.Lex.(lexicon.BySurface)
 	if !ok || !reflect.ValueOf(m.Lex).Comparable() || !reflect.ValueOf(m.LM).Comparable() {
 		return nil // 身分無法比較時沒辦法知道表是不是還有效
 	}
 	baseline := m.uniBaseline()
-	fits := func(t *charTable) bool {
-		return t != nil && t.lex == any(m.Lex) && t.lm == any(m.LM) && t.baseline == baseline
+	if t := m.charFreq; t == nil || t.lex != any(m.Lex) || t.lm != any(m.LM) || t.baseline != baseline {
+		m.charFreq = &charTable{lex: m.Lex, lm: m.LM, baseline: baseline, byBase: buildCharTable(scan, m.LM, baseline)}
 	}
-	if fits(m.charFreq) {
-		return m.charFreq
-	}
-	live := charTables[:0]
-	var found *charTable
-	for _, w := range charTables {
-		if t := w.Value(); t != nil {
-			live = append(live, w)
-			if fits(t) {
-				found = t
-			}
-		}
-	}
-	clear(charTables[len(live):])
-	charTables = live
-	if found == nil {
-		found = &charTable{lex: m.Lex, lm: m.LM, baseline: baseline, byBase: buildCharTable(scan, m.LM, baseline)}
-		charTables = append(charTables, weak.Make(found))
-	}
-	m.charFreq = found
-	return found
+	return m.charFreq
 }
 
 // buildCharTable 照詞面走一遍詞庫，算出每個音節（不分聲調）每個單字的統計。
@@ -209,9 +168,7 @@ func (m *Model) CharUnigrams(bases []zhuyin.Syllable) CharUnigrams {
 	if len(bases) == 0 {
 		return out
 	}
-	charFreqMu.Lock()
-	defer charFreqMu.Unlock()
-	f := m.charTableLocked()
+	f := m.charTable()
 	if f == nil {
 		return out
 	}

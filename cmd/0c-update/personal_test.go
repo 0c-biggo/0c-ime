@@ -7,17 +7,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/0c-biggo/0c-ime/bridge/ipc"
-	"github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/lm"
-	"github.com/0c-biggo/0c-ime/core/personal"
-	"github.com/0c-biggo/0c-ime/internal/autoupdate"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
 	"github.com/0c-biggo/0c-ime/internal/userlock"
 )
 
@@ -113,67 +105,52 @@ func TestPersonalResetWaitsForStartingEngine(t *testing.T) {
 	}
 }
 
-// resetEngine 在 unix socket 上跑一個真的 ipc.Server，ResetPersonal 照 0c-server 的做法清空引擎並存檔到 base/user.json。
-func resetEngine(t *testing.T, base string, support bool) (autoupdate.Dialer, *engine.Engine) {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "0c-reset-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "e.sock")
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Skip("unix socket：", err)
-	}
-	e := engine.New(lexicon.NewMem(), lm.NewMem())
-	if err := datadir.LoadUser(e, filepath.Join(base, "user.json")); err != nil {
-		t.Fatal(err)
-	}
-	var mu sync.Mutex
-	srv := &ipc.Server{Engine: e}
-	if support {
-		srv.ResetPersonal = func() error {
-			mu.Lock()
-			defer mu.Unlock()
-			e.ResetPersonal()
-			return datadir.SaveUser(e, filepath.Join(base, "user.json"))
-		}
-	}
-	srv.OnDrained = func() { l.Close() }
-	go srv.Serve(l)
-	t.Cleanup(func() { l.Close() })
-	return func(timeout time.Duration) (net.Conn, error) { return net.DialTimeout("unix", sock, timeout) }, e
-}
-
-// 引擎在跑：交給它清空並立刻存檔（直接刪檔會在下一次存檔或結束時被寫回，#297）；備份照樣刪。
+// 這裡核對更新程式在 health 之後送出的指令與備份清理時機。
+// TestPersonalResetNative 和 TestIPCService 另驗證 C 引擎即時清除、存檔與後續組字。
 func TestPersonalResetThroughRunningEngine(t *testing.T) {
 	base := personalBase(t)
-	dial, e := resetEngine(t, base, true)
-	if e.Model.Store.Uni["秘密"] == 0 {
-		t.Fatal("前提：引擎載入了學習資料")
+	e := &fakeEngine{composing: "0", info: map[string]string{"personal_reset": "true"}}
+	reset := make(chan struct{}, 1)
+	e.reset = func() error {
+		if _, err := os.Stat(filepath.Join(base, "backups/windows-1234/user.json")); err != nil {
+			return err
+		}
+		select {
+		case reset <- struct{}{}:
+		default:
+			return errors.New("重複清除")
+		}
+		return nil
 	}
-	res, err := resetPersonal(context.Background(), dial, base)
-	if err != nil || res.Engine != "running" || res.BackupsRemoved != 4 {
+	res, err := resetPersonal(context.Background(), e.dial, base)
+	if err != nil || res.Engine != "running" || res.BackupsRemoved != 4 || len(reset) != 1 {
 		t.Fatalf("%+v %v", res, err)
 	}
-	if len(e.Model.Store.Uni) != 0 {
-		t.Fatal("記憶體裡的學習資料沒有清掉")
+	// 模擬服務只記錄指令，更新程式不能直接更動執行中服務的檔案。
+	for _, name := range []string{"user.json", "user.json.tmp"} {
+		b, err := os.ReadFile(filepath.Join(base, name))
+		if err != nil || !bytes.Contains(b, []byte("秘密")) {
+			t.Fatalf("%s %s %v", name, b, err)
+		}
 	}
-	b, err := os.ReadFile(filepath.Join(base, "user.json"))
-	var empty bytes.Buffer
-	personal.NewStore().Save(&empty)
-	if err != nil || string(b) != empty.String() {
-		t.Fatalf("user.json 要是空白的個人資料：%s %v", b, err)
+}
+
+func TestPersonalResetKeepsBackupsOnFailure(t *testing.T) {
+	base := personalBase(t)
+	e := &fakeEngine{composing: "0", info: map[string]string{"personal_reset": "true"}, reset: func() error { return errors.New("清除失敗") }}
+	if _, err := resetPersonal(context.Background(), e.dial, base); err == nil || err.Error() != "清除失敗" {
+		t.Fatal(err)
 	}
-	checkPersonalCleared(t, base)
+	if _, err := os.Stat(filepath.Join(base, "backups/windows-1234/user.json")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // 認不得 reset_personal 的舊引擎：先請它交接退出（它會存檔），之後在鎖內刪檔。
 func TestPersonalResetStopsOldEngineFirst(t *testing.T) {
 	base := personalBase(t)
-	dial, _ := resetEngine(t, base, false)
-	res, err := resetPersonal(context.Background(), dial, base)
+	e := &fakeEngine{composing: "0"}
+	res, err := resetPersonal(context.Background(), e.dial, base)
 	if err != nil || res.Engine != "stopped" || res.BackupsRemoved != 4 {
 		t.Fatalf("%+v %v", res, err)
 	}

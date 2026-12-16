@@ -3,6 +3,13 @@ Unicode true
 !include "LogicLib.nsh"
 !include "x64.nsh"
 !include "bundle.nsh"
+!if "${CHANNEL_LABEL}" == ""
+  !define DESCRIPTION_SUFFIX ""
+  !define VERSION_SUFFIX ""
+!else
+  !define DESCRIPTION_SUFFIX " — ${CHANNEL_LABEL}"
+  !define VERSION_SUFFIX "（${CHANNEL_LABEL}）"
+!endif
 
 !define ARP_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\0c-Zhuyin"
 Name "靈犀注音（0c）"
@@ -14,7 +21,7 @@ CRCCheck on
 ManifestDPIAware true
 VIProductVersion "${FILE_VERSION}"
 VIAddVersionKey /LANG=1028 "ProductName" "靈犀注音（0c）"
-VIAddVersionKey /LANG=1028 "FileDescription" "靈犀注音安裝程式 — ${CHANNEL_LABEL}"
+VIAddVersionKey /LANG=1028 "FileDescription" "靈犀注音安裝程式${DESCRIPTION_SUFFIX}"
 VIAddVersionKey /LANG=1028 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1028 "CompanyName" "${PUBLISHER}"
 VIAddVersionKey /LANG=1028 "LegalCopyright" "© ${PUBLISHER}"
@@ -27,7 +34,7 @@ ShowUninstDetails hide
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "安裝靈犀注音（0c）"
-!define MUI_WELCOMEPAGE_TEXT "專心把話打完，少為選字停下來。$\r$\n$\r$\n此精靈會安裝或升級靈犀注音 ${VERSION}（${CHANNEL_LABEL}）。個人詞庫會保留。$\r$\n$\r$\n請先完成正在輸入的文字，並以目前桌面使用者的同一個帳號允許系統管理員權限。"
+!define MUI_WELCOMEPAGE_TEXT "專心把話打完，少為選字停下來。$\r$\n$\r$\n此精靈會安裝或升級靈犀注音 ${VERSION}${VERSION_SUFFIX}。個人詞庫會保留。$\r$\n$\r$\n請先完成正在輸入的文字，並以目前桌面使用者的同一個帳號允許系統管理員權限。"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_LICENSEPAGE_TEXT_TOP "請閱讀靈犀注音使用條款。安裝後可在安裝目錄的 TERMS.md 再次查看。"
 !insertmacro MUI_PAGE_LICENSE "terms.txt"

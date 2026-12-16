@@ -327,9 +327,15 @@ def build(args):
             target = stage / dst
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(regular(src), target)
-        # Always rebuild the addon, including changes to flags or the toolchain.
-        subprocess.run(["make", "-B", f"SHELL_VERSION={args.version}", "build/lib0c.so"], cwd=PLATFORM, check=True)
-        for binary in ("0c-server", "0c-trace", "0c-update", "0c-ibus", "0c-mcp"):
+        # 在套件專用目錄建置，避免拿到開發版、其他版本或測試用的引擎與外殼。
+        addon = Path(temp) / "fcitx"
+        native = Path(temp) / "native"
+        subprocess.run(["make", f"BUILD={addon}", f"SHELL_VERSION={args.version}", str(addon / "lib0c.so")],
+                       cwd=PLATFORM, check=True)
+        subprocess.run(["make", f"NATIVE_OUT={native}", f"NATIVE_VERSION={server_version(args, '0c-server')}",
+                        "native-server"], cwd=ROOT, check=True)
+        copy(native / "0c-server", "bin/0c-server")
+        for binary in ("0c-trace", "0c-update", "0c-ibus", "0c-mcp"):
             target = stage / "bin" / binary
             target.parent.mkdir(exist_ok=True)
             tags = ["-tags", "e2etest"] if args.e2etest and binary == "0c-update" else []
@@ -338,7 +344,7 @@ def build(args):
             env = dict(os.environ, CGO_ENABLED="0") if binary in ("0c-update", "0c-ibus", "0c-mcp") else None
             subprocess.run([args.go, "build", "-trimpath", *tags, "-ldflags", f"-X main.buildVersion={server_version(args, binary)}", "-o", str(target),
                             f"./cmd/{binary}"], cwd=ROOT, env=env, check=True)
-        copy(PLATFORM / "build/lib0c.so", "lib/lib0c.so")
+        copy(addon / "lib0c.so", "lib/lib0c.so")
         settings_notices = add_settings(stage, args.settings) if args.settings else ""
         for filename in ("0c-addon.conf", "0c-im.conf"):
             copy(PLATFORM / filename, "config/" + filename)
@@ -366,7 +372,10 @@ def build(args):
             encoding="utf-8")
         if not public:
             (stage / "PREVIEW.txt").write_text("內部驗證包，非公開發行版。\n")
-        subprocess.run([args.go, "run", "./cmd/0c-cli", "-data", str(stage / "data")],
+        subprocess.run([str(stage / "bin/0c-server"), "-h"], check=True)
+        subprocess.run([str(stage / "bin/0c-server"), "-check-data", "-data", str(stage / "data")], check=True)
+        subprocess.run([args.go, "run", "./cmd/0c-cli", "-server", str(stage / "bin/0c-server"),
+                        "-data", str(stage / "data")],
                        cwd=ROOT, input="", text=True, stdout=subprocess.DEVNULL, check=True)
         release = {"schema": 1, "product": "0c", "name": "靈犀注音", "version": args.version,
                    "channel": "internal-preview" if args.preview else "public-beta",

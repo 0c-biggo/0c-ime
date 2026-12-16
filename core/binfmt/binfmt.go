@@ -116,13 +116,22 @@ func (r *Reader) U32() uint32 {
 	return 0
 }
 
+// count 讀出元素數，並確認 n 個 size 位元組的元素放得進剩下的資料。比較用無號寬整數，
+// 不先轉 int 再相乘：32 位元平台上 int 只有 32 位元，過大的元素數會變負數或乘積溢位成小數字。
 func (r *Reader) count(size int) int {
-	n := int(r.U32())
-	if r.Err == nil && n*size > len(r.b) {
+	n := r.U32()
+	if r.Err != nil {
+		return 0
+	}
+	if size <= 0 {
+		r.Err = fmt.Errorf("資料欄元素寬度 %d 不合法", size)
+		return 0
+	}
+	if uint64(n) > uint64(len(r.b)/size) {
 		r.Err = errors.New("資料檔截斷")
 		return 0
 	}
-	return n
+	return int(n) // n ≤ len(r.b)/size，int 一定放得下，n*size 也不會溢位
 }
 
 func (r *Reader) U16s() []uint16 {

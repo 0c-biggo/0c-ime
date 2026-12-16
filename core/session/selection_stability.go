@@ -12,7 +12,7 @@ import (
 // 手選重新計算鎖定與當次更正證據，但不能把未選取的字換回統計首選。
 // 同讀音、同相鄰音節的重複更正仍沿用 localEvidence；其餘保留已顯示文字。
 // 保留的是本次畫面，不新增手選鎖定；後續實際編輯照常重新解碼。
-func (s *Session) refreshSelection(shown []decode.Seg, auto []AutoChange, selected decode.Seg) {
+func (s *Session) refreshSelection(shown []decode.Seg, selected decode.Seg) {
 	shownSyls := s.syls // 與 shown 同時的讀音（許氏的歧義讀音已寫回，#183）
 	s.refresh()
 	if len(shown) == 0 {
@@ -60,22 +60,6 @@ func (s *Session) refreshSelection(shown []decode.Seg, auto []AutoChange, select
 		s.pathSig = s.signature() // 讀音換回同一串按鍵的另一個讀音，音節格不變；路徑照舊
 	}
 	s.nearReading = false
-	// 自動近音診斷必須對應實際畫面，不能留下被捨棄的解碼改動。
-	kept := func(c AutoChange) bool {
-		return !slices.ContainsFunc(blocks, func(b autoBlock) bool { return c.Start < b.to && b.from < c.End })
-	}
-	current := s.autoLog
-	s.autoLog = nil
-	for _, c := range auto {
-		if kept(c) {
-			s.autoLog = append(s.autoLog, c)
-		}
-	}
-	for _, c := range current {
-		if !kept(c) {
-			s.autoLog = append(s.autoLog, c)
-		}
-	}
 	s.hint = nil
 	s.shownPath, s.shownSyls = slices.Clone(s.path), slices.Clone(s.syls)
 	s.displayed = map[int]string{}

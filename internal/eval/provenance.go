@@ -42,6 +42,13 @@ func Provenance(data string) map[string]any {
 	return m
 }
 
+// NativeProvenance 同時辨識執行評測的 Go 工具與實際輸入用的 C 引擎。
+func NativeProvenance(data, server string) map[string]any {
+	m := Provenance(data)
+	m["server_sha256"] = fileHash(server)
+	return m
+}
+
 func WriteReport(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {

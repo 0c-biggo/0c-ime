@@ -1,6 +1,6 @@
 # qsel: the selection model without onnxruntime (README.md); 桌面另跑 fp32 選字與補標點。
 #
-#   make test                      library + tests on a random small model (numpy)
+#   make test                      size arithmetic (qsel_sizes_test.c), then library + tests on a random small model (numpy)
 #   make test-asan                 the same tests on a build with AddressSanitizer＋UndefinedBehaviorSanitizer (Linux, gcc/clang)
 #   make fuzz [FUZZ_SECONDS=40]    sanitizer-built 0c-neural against mutated requests and damaged model files (qsel_fuzz.py)
 #   make bench                     qsel_bench for this machine
@@ -56,10 +56,17 @@ SOURCE_SHA = $(shell cat $(WORKER_SOURCES) | { sha256sum 2>/dev/null || shasum -
 $(BUILD)/0c-neural: $(WORKER_SOURCES) $(QSEL_OBJS)
 	$(CC) $(CFLAGS) -DQSEL_SOURCE_SHA='"$(SOURCE_SHA)"' -o $@ worker.c $(QSEL_OBJS) $(LDLIBS)
 
+# 大小計算的回歸測試（qsel_sizes_test.c 把 qsel.c 整份編進來測內部函式）。用 64 位元 off_t 建置，
+# 32 位元平台才測得到「檔案大小放不下 size_t」：不開時 fstat 對 2 GiB 以上的檔案直接失敗。
+$(BUILD)/qsel_sizes_test: qsel_sizes_test.c $(SRC)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -D_FILE_OFFSET_BITS=64 -UNDEBUG -o $@ qsel_sizes_test.c $(LDLIBS)
+
 $(BUILD)/qsel_bench: qsel_bench.c $(QSEL_OBJS)
 	$(CC) $(CFLAGS) -o $@ qsel_bench.c $(QSEL_OBJS) $(LDLIBS)
 
-test: $(BUILD)/libqsel.so
+test: $(BUILD)/libqsel.so $(BUILD)/qsel_sizes_test
+	$(BUILD)/qsel_sizes_test
 	$(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so
 ifneq ($(filter x86_64-%,$(ARCH)),)
 	QSEL_NO_AVX2=1 $(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so

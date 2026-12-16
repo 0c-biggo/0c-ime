@@ -7,10 +7,9 @@ import (
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
-	core "github.com/0c-biggo/0c-ime/core/engine"
 )
 
-func serveEngine(t *testing.T, sock string, eng *core.Engine, info map[string]string) func() {
+func serveEngine(t *testing.T, sock string, eng *replayEngine, info map[string]string) func() {
 	t.Helper()
 	l, err := net.Listen("unix", sock)
 	if err != nil {

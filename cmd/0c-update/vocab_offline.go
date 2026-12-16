@@ -1,94 +1,98 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"time"
+	"strings"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/vocab"
-	"github.com/0c-biggo/0c-ime/internal/autoupdate"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
-	"github.com/0c-biggo/0c-ime/internal/enginedir"
-	"github.com/0c-biggo/0c-ime/internal/userlock"
+	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
-// 引擎沒有執行時的詞彙指令（#120 的退路）：引擎服務化之前（或服務管理員不可用時），設定程式、
-// 腳本與測試照樣能改自訂詞彙。先拿個人資料目錄的寫入者鎖（與 0c-server 同一把，internal/userlock），
-// 拿到了才直接讀寫 vocab.json；拿不到表示有引擎在用，改交給引擎。引擎啟動時等這把鎖，
-// 放開後才讀檔，所以不會有兩個寫入者。
-//
-// 限制：離線加詞只改 vocab.json，不碰學習資料（user.json）：加詞取代以前不一致手選的那一步（personal.vocabChanged）
-// 要等引擎執行時才會發生；刪詞也不會清掉它的學習紀錄。標注音與排名載入資料包計算（第一次約一兩百毫秒）。
-
+// 引擎未常駐時，啟動 C 服務的一次性詞彙模式。由持有 engine.lock 的子行程
+// 讀寫 vocab.json，不讀 user.json，也不啟動模型、IPC 或 API。
 var errEngineBusy = errors.New("另一個引擎正在使用個人資料")
 
 // offlineVocabOp：不需要引擎狀態、可以只靠 vocab.json 與資料包回答的指令。
 func offlineVocabOp(op string) bool {
 	switch op {
-	case engine.VocabLearned, engine.VocabKeep, engine.VocabForget, engine.VocabUnlearn, engine.VocabForgotten,
-		engine.VocabRelearn, engine.VocabLearnedUndo:
+	case proto.VocabLearned, proto.VocabKeep, proto.VocabForget, proto.VocabUnlearn, proto.VocabForgotten,
+		proto.VocabRelearn, proto.VocabLearnedUndo:
 		return false // 要讀寫學習資料，只能交給引擎
 	}
 	return true
 }
 
-// vocabOffline 在寫入者鎖內執行一個詞彙指令；修改了就原子寫回 vocab.json。
-func vocabOffline(dial autoupdate.Dialer, base string, req engine.VocabRequest) (engine.VocabResponse, error) {
+// vocabOffline 只在子行程取得寫入鎖之前回報忙碌時允許轉送。
+// 逾時或無法解析回覆時，檔案可能已寫回，不能重送修改。
+func vocabOffline(base string, req proto.VocabRequest) (proto.VocabResponse, error) {
+	var empty proto.VocabResponse
 	if !offlineVocabOp(req.Op) {
-		return engine.VocabResponse{}, errors.New("引擎沒有在執行，學到的詞要在輸入法執行時才能管理；切換到靈犀注音打一個字後再試")
+		return empty, errors.New("引擎沒有在執行，學到的詞要在輸入法執行時才能管理；切換到靈犀注音打一個字後再試")
 	}
 	if err := os.MkdirAll(base, 0o700); err != nil {
-		return engine.VocabResponse{}, err
+		return empty, err
 	}
-	lock, err := userlock.TryLock(base)
-	if errors.Is(err, userlock.ErrBusy) {
-		return engine.VocabResponse{}, errEngineBusy
+	server, data := offlineEngine(base)
+	if server == "" {
+		return empty, errors.New("找不到已安裝的 0c-server，無法離線管理自訂詞彙")
 	}
+	args := []string{"-vocab-offline", filepath.Join(base, "user.json")}
+	if needsLexicon(req.Op) && data != "" {
+		args = append(args, data)
+	}
+	// 空陣列表示原本沒有讀音。VocabRequest 的 omitempty 會把它當成不檢查。
+	var expect *[]string
+	if req.Expect != nil {
+		expect = &req.Expect
+	}
+	raw, err := json.Marshal(struct {
+		proto.VocabRequest
+		Expect *[]string `json:"expect,omitempty"`
+	}{req, expect})
 	if err != nil {
-		lock = nil // 檔案系統不支援鎖：照舊寫（同 0c-server 的做法）
+		return empty, err
 	}
-	defer lock.Release()
-	// 拿到鎖之前引擎可能剛好起來又在等鎖：它會在我們放開之後才讀檔，看得到這次的修改。
-	e := engine.New(nil, nil)
-	if needsLexicon(req.Op) {
-		if data := dataPackDir(base); data != "" {
-			if full, err := datadir.Open(data); err == nil {
-				e = full
+	ctx, cancel := context.WithTimeout(context.Background(), vocabRequestTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, server, args...)
+	hideWindow(cmd)
+	cmd.Stdin = bytes.NewReader(raw)
+	out, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return empty, ctx.Err()
+		}
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			if exit.ExitCode() == 20 { // cmd/0c-server/native/offline.c
+				return empty, errEngineBusy
+			}
+			if msg := strings.TrimSpace(string(exit.Stderr)); msg != "" {
+				return empty, errors.New(msg)
 			}
 		}
+		return empty, fmt.Errorf("離線詞彙指令失敗：%w", err)
 	}
-	path := filepath.Join(base, datadir.VocabFileName)
-	if err := datadir.LoadVocab(e, path); err != nil {
-		var newer *vocab.NewerFormatError
-		if errors.As(err, &newer) {
-			return engine.VocabResponse{}, errors.New("自訂詞彙檔由較新版本寫成，請更新到最新版再修改")
-		}
-		return engine.VocabResponse{}, err
+	var reply struct {
+		Vocab *proto.VocabResponse `json:"vocab"`
 	}
-	e.Model.Now = func() int64 { return time.Now().Unix() }
-	resp := e.Vocab(req)
-	if resp.Changed {
-		if err := datadir.SaveVocab(e, path); err != nil {
-			return engine.VocabResponse{}, err
-		}
+	if json.Unmarshal(out, &reply) != nil || reply.Vocab == nil || (!reply.Vocab.OK && reply.Vocab.Error == nil) {
+		return empty, errors.New("離線詞彙指令回覆格式錯誤")
 	}
-	return resp, nil
+	return *reply.Vocab, nil
 }
 
-func needsLexicon(op string) bool { return op == engine.VocabAnnotate || op == engine.VocabRank }
+func needsLexicon(op string) bool { return op == proto.VocabAnnotate || op == proto.VocabRank }
 
-// dataPackDir 是目前安裝版本的資料包：Linux 照外殼啟動引擎的規則（activeDataDir）；其他平台與 Linux 沒有找到
-// 安裝時，核心更新的指標優先，沒有指標時用各平台完整安裝的位置。沒有字典時是空字串。
+// models 與離線詞彙指令要使用同一份字典。
 func dataPackDir(base string) string {
-	data, ok := activeDataDir(base)
-	if !ok {
-		if _, resolved, ok := enginedir.Resolve(base); ok {
-			return resolved
-		}
-		data = installedDataDir(base)
-	}
+	_, data := offlineEngine(base)
 	if data != "" {
 		if _, err := os.Stat(filepath.Join(data, "manifest.json")); err == nil {
 			return data

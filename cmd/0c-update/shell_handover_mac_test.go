@@ -401,3 +401,33 @@ func TestDeferredInputSource(t *testing.T) {
 		}
 	}
 }
+
+func TestDeferSelectedShell(t *testing.T) {
+	const exe = "/Library/Input Methods/0c.app/Contents/MacOS/0c"
+	for _, tc := range []struct {
+		name                        string
+		selected, unsupported, want bool
+	}{
+		{"selected", true, false, true},
+		{"inactive", false, false, false},
+		{"old", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := deferSelectedShell(exe, func(tool, app string) (inputSourceHealth, error) {
+				if tool != exe || app != "/Library/Input Methods/0c.app" {
+					t.Fatal(tool, app)
+				}
+				if tc.unsupported {
+					return inputSourceHealth{}, errors.New("unsupported")
+				}
+				return inputSourceHealth{Sources: []inputSourceState{{}, {Selected: tc.selected}}}, nil
+			})
+			if got != tc.want {
+				t.Fatalf("延後交接 = %t，預期 %t", got, tc.want)
+			}
+		})
+	}
+	if deferSelectedShell("", nil) || deferSelectedShell("/old/Zuin", nil) {
+		t.Fatal("移除或回復到舊版不查詢來源")
+	}
+}

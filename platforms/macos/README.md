@@ -1,6 +1,6 @@
 # 靈犀注音（0c）macOS 輸入法
 
-Swift／InputMethodKit 外殼，使用 App 內附的 Go `0c-server`，沿用 `bridge/ipc` 的 Unix socket 協定。需要 macOS 13 以上、Xcode Command Line Tools（或 Xcode）與 Go 1.26 以上。完整套件目前只提供 Apple Silicon（arm64）。
+Swift／InputMethodKit 外殼，使用 App 內附的 C17 `0c-server`，沿用 `bridge/ipc` 的 Unix socket 協定。需要 macOS 13 以上、Xcode Command Line Tools（或 Xcode）與 Go 1.26 以上。完整套件目前只提供 Apple Silicon（arm64）。
 
 神經模型需要配對系統字典，runtime 需求見 [模型說明](../../models/README.md)。
 
@@ -122,7 +122,7 @@ tar -xzf 0c-<版本>-macos-arm64-preview.tar.gz && cd 0c-<版本>-macos-arm64-pr
 
 在 macOS 執行 `go test ./...` 時，請把 `TMPDIR` 設為短且非連結的目錄（例如 `/private/tmp/...`）：預設 `/var/folders/...` 超過 unix socket 路徑上限，且 `/var` 是連結，安裝測試會依設計拒絕。
 
-`make test` 以隔離暫存目錄與真實 Go server 驗證組字、UTF-16 游標、候選 ID、一般／同音 Tab 補全、提交／取消、欄位隔離、斷線重啟、鍵盤快捷鍵、分段 IPC 回應、超長／截斷訊框與逾時；不讀寫日常個人詞庫。
+`make test` 以隔離暫存目錄與 C17 引擎 驗證組字、UTF-16 游標、候選 ID、一般／同音 Tab 補全、提交／取消、欄位隔離、斷線重啟、鍵盤快捷鍵、分段 IPC 回應、超長／截斷訊框與逾時；不讀寫日常個人詞庫。
 
 `make test-ui` 驗證候選面板排版、螢幕邊界、點選 ID 與不能取得主視窗／鍵盤焦點的設定，另檢查亮／暗外觀、標籤對齊與整列點選、近音附註及降低透明度的實色回退；有圖形桌面時短暫顯示面板，沒有螢幕時會標明改用模擬螢幕範圍。不切換目前輸入來源。早期 6 項面板檢查曾使用無螢幕模式；各次執行環境以報告為準，實際跨應用焦點行為仍在 ime#30 追蹤。
 

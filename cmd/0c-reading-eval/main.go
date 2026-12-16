@@ -5,6 +5,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -12,34 +13,43 @@ import (
 	"strings"
 
 	"github.com/0c-biggo/0c-ime/core/lexicon"
+	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 	"github.com/0c-biggo/0c-ime/internal/eval"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
 func main() {
+	server := flag.String("server", "", "C 引擎路徑（預設使用 ZC_NATIVE_BIN 或與工具同目錄的 0c-server）")
 	data := flag.String("data", "build/data", "資料包目錄")
 	dict := flag.String("dict", "data/raw/libchewing-data/dict/moe/moe_dict_concised.csv", "參考辭典（每行：詞,旗標,讀音；libchewing-data 的教育部國語辭典簡編本）")
 	errPath := flag.String("errors", "", "把打不出來與不是首選的詞寫到這個檔")
 	first := flag.Bool("first", true, "也量首選（逐詞打字，較慢）")
 	flag.Parse()
 
-	eng, err := datadir.Open(*data)
-	check(err)
-	lex, ok := eng.Model.Lex.(*lexicon.Compact)
-	if !ok {
-		check(fmt.Errorf("需要編譯後的資料包"))
+	if err := evaluate(*server, *data, *dict, *errPath, *first); err != nil {
+		fmt.Fprintln(os.Stderr, "0c-reading-eval:", err)
+		os.Exit(1)
 	}
-	ty := eval.NewTypist(eng)
+}
 
+func evaluate(server, data, dict, errPath string, first bool) (err error) {
+	lex, _, err := datapack.OpenCompact(data)
+	if err != nil {
+		return err
+	}
 	type item struct {
 		word    string
 		reading []zhuyin.Syllable
 	}
 	var items []item
 	seen := map[string]bool{}
-	f, err := os.Open(*dict)
-	check(err)
+	f, err := os.Open(dict)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 	sc := bufio.NewScanner(f)
 	skipped := 0
 	for sc.Scan() {
@@ -67,8 +77,22 @@ func main() {
 			items = append(items, item{w, r})
 		}
 	}
-	check(sc.Err())
-	f.Close()
+	if err := sc.Err(); err != nil {
+		return err
+	}
+
+	var input *nativeinput.Input
+	if first {
+		input, err = nativeinput.Open(server, data, "", nativeinput.Options{Layout: "standard", Replay: true})
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, input.Close()) }()
+		// 與 eval.NewTypist 一樣，前一個詞的提交不得改變下一個詞的首選。
+		if _, err = input.Do(proto.Request{Type: proto.Pause, On: true}); err != nil {
+			return err
+		}
+	}
 
 	var total, inLex, reachable, firstOK int
 	var misses []string
@@ -87,11 +111,12 @@ func main() {
 			continue
 		}
 		reachable++
-		if *first {
-			for _, s := range it.reading {
-				ty.Type(s)
+		if first {
+			got, err := firstChoice(input, it.reading)
+			if err != nil {
+				return fmt.Errorf("第 %d 個詞 %s：%w", total, it.word, err)
 			}
-			if got := ty.Commit(); got == it.word {
+			if got == it.word {
 				firstOK++
 			} else {
 				misses = append(misses, fmt.Sprintf("非首選\t%s\t%s\t%s", it.word, zhuyin.Key(it.reading), got))
@@ -101,13 +126,26 @@ func main() {
 	pct := func(a, b int) float64 { return 100 * float64(a) / float64(max(1, b)) }
 	fmt.Printf("參考辭典 %d 個多字詞讀音（略過 %d 行）；詞庫收錄 %d（%.1f%%）\n", total, skipped, inLex, pct(inLex, total))
 	fmt.Printf("照辭典讀音打得出：%d／%d（%.2f%%）\n", reachable, inLex, pct(reachable, inLex))
-	if *first {
+	if first {
 		fmt.Printf("照辭典讀音打，首選就是這個詞：%d／%d（%.2f%%）\n", firstOK, inLex, pct(firstOK, inLex))
 	}
-	if *errPath != "" {
+	if errPath != "" {
 		sort.Strings(misses)
-		check(os.WriteFile(*errPath, []byte(strings.Join(misses, "\n")+"\n"), 0o644))
+		return os.WriteFile(errPath, []byte(strings.Join(misses, "\n")+"\n"), 0o644)
 	}
+	return nil
+}
+
+func firstChoice(input *nativeinput.Input, reading []zhuyin.Syllable) (string, error) {
+	for _, s := range reading {
+		for _, symbol := range eval.Symbols(s) {
+			if _, err := input.Do(proto.Request{Type: proto.Symbol, Symbol: string(symbol)}); err != nil {
+				return "", err
+			}
+		}
+	}
+	result, err := input.Do(proto.Request{Type: proto.Commit})
+	return result.Commit, err
 }
 
 // readings 列出詞庫裡這個詞的讀音（含規則展開），供審查。
@@ -127,11 +165,4 @@ func isHan(s string) bool {
 		}
 	}
 	return true
-}
-
-func check(err error) {
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-reading-eval:", err)
-		os.Exit(1)
-	}
 }

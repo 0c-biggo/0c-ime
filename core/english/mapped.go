@@ -416,7 +416,7 @@ func (c *columns) check(d *Dictionary) error {
 	}
 	for x := range contractions {
 		i := u32At(c.contracted, x)
-		if int(i) >= n || !strings.Contains(c.text(int(i)), "'") || c.flags[i]&flagNoSuggest != 0 {
+		if uint64(i) >= uint64(n) || !strings.Contains(c.text(int(i)), "'") || c.flags[i]&flagNoSuggest != 0 {
 			return errMapped
 		}
 		if x > 0 {

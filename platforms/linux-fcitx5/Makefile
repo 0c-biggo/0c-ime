@@ -42,11 +42,23 @@ $(BUILD)/trace_test: src/trace.cpp src/trace.h test/trace_test.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(ZC_CPPFLAGS) $(CPPFLAGS) $(ZC_CXXFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ src/trace.cpp test/trace_test.cpp
 
-$(BUILD)/0c-server: $(shell find $(ROOT)/core $(ROOT)/bridge $(ROOT)/internal $(ROOT)/cmd/0c-server -name '*.go')
-	@mkdir -p $(BUILD)
-	cd $(ROOT) && go build -o $(abspath $(BUILD))/0c-server ./cmd/0c-server
+# 共享根目錄的 C17 建置規則。開發版使用獨立物件目錄，舊的 Go 建置產物不可沿用。
+.PHONY: native-engine toy-data $(BUILD)/0c-vocab-api
+native-engine:
+	$(MAKE) -C $(ROOT) NATIVE_OUT=$(abspath $(BUILD))/native ZC_LIBEXEC=$(ZC_SYSTEM_LIBEXECDIR) NATIVE_CFLAGS='-DZC_API_HELPER=\"0c-vocab-api\"' native-server
 
-$(BUILD)/0c-trace: $(shell find $(ROOT)/cmd/0c-trace $(ROOT)/core/proto -name '*.go')
+$(BUILD)/0c-server: native-engine
+	@cmp -s $(BUILD)/native/0c-server $@ || { cp $(BUILD)/native/0c-server $@.tmp && mv $@.tmp $@; }
+
+toy-data:
+	cd $(ROOT) && go run scripts/native_toy.go $(abspath $(BUILD))/toy
+
+$(BUILD)/0c-vocab-api:
+	@mkdir -p $(BUILD)
+	cd $(ROOT) && CGO_ENABLED=0 go build -o $(abspath $(BUILD))/0c-vocab-api ./cmd/0c-update
+
+.PHONY: $(BUILD)/0c-trace
+$(BUILD)/0c-trace:
 	@mkdir -p $(BUILD)
 	cd $(ROOT) && go build -o $(abspath $(BUILD))/0c-trace ./cmd/0c-trace
 
@@ -74,17 +86,19 @@ $(BUILD)/replay_guard_test: $(CLIENT_SRC) test/replay_guard_test.cpp src/*.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(ZC_CPPFLAGS) $(CPPFLAGS) $(ZC_CXXFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $(CLIENT_SRC) test/replay_guard_test.cpp
 
-test: $(BUILD)/session_test $(BUILD)/0c-server $(BUILD)/trace_test $(BUILD)/replay_guard_test $(BUILD)/legacy_socket_test $(BUILD)/menu_test $(BUILD)/locate_test $(BUILD)/panel_test $(BUILD)/keys_test
+test: toy-data $(BUILD)/session_test $(BUILD)/0c-server $(BUILD)/trace_test $(BUILD)/replay_guard_test $(BUILD)/legacy_socket_test $(BUILD)/menu_test $(BUILD)/locate_test $(BUILD)/panel_test $(BUILD)/keys_test
 	$(BUILD)/menu_test
 	$(BUILD)/locate_test
 	$(BUILD)/panel_test
 	$(BUILD)/keys_test
 	$(BUILD)/replay_guard_test
-	$(BUILD)/legacy_socket_test $(abspath $(BUILD)/0c-server) $(abspath $(ROOT)/testdata/toy)
+	$(BUILD)/legacy_socket_test $(abspath $(BUILD)/0c-server) $(abspath $(BUILD))/toy
 	$(BUILD)/trace_test
-	$(BUILD)/session_test $$(mktemp -u /tmp/zuin-test-XXXXXX.sock) $(abspath $(BUILD)/0c-server) $(abspath $(ROOT)/testdata/toy) $$(mktemp -u /tmp/zuin-test-XXXXXX.json)
+	$(BUILD)/session_test $$(mktemp -u /tmp/zuin-test-XXXXXX.sock) $(abspath $(BUILD)/0c-server) $(abspath $(BUILD))/toy $$(mktemp -u /tmp/zuin-test-XXXXXX.json)
 
-install: $(BUILD)/lib0c.so $(BUILD)/0c-server $(BUILD)/0c-trace
+install: $(BUILD)/lib0c.so $(BUILD)/0c-server $(BUILD)/0c-trace $(BUILD)/0c-vocab-api
+	install -Dm755 $(BUILD)/0c-vocab-api $(PREFIX)/bin/0c-vocab-api.new
+	mv -f $(PREFIX)/bin/0c-vocab-api.new $(PREFIX)/bin/0c-vocab-api
 	install -Dm755 $(BUILD)/0c-server $(PREFIX)/bin/0c-server.new
 	mv -f $(PREFIX)/bin/0c-server.new $(PREFIX)/bin/0c-server
 	install -Dm644 $(BUILD)/lib0c.so $(PREFIX)/lib/fcitx5/lib0c.so.new
@@ -109,7 +123,7 @@ install-data:
 	cd $(ROOT) && go run ./cmd/0c-compile -bigram-max 12000000 -out $(abspath $(PREFIX))/share/zuin/data
 
 uninstall:
-	rm -f $(PREFIX)/bin/0c-server $(PREFIX)/bin/0c-trace $(PREFIX)/lib/fcitx5/lib0c.so $(PREFIX)/share/fcitx5/addon/0c.conf \
+	rm -f $(PREFIX)/bin/0c-server $(PREFIX)/bin/0c-vocab-api $(PREFIX)/bin/0c-trace $(PREFIX)/lib/fcitx5/lib0c.so $(PREFIX)/share/fcitx5/addon/0c.conf \
 	      $(PREFIX)/share/fcitx5/inputmethod/zuin.conf $(HOME)/.config/environment.d/90-0c.conf $(LEGACY)
 	rm -f $(addprefix $(ICON_DIR)/,$(ICON_NAMES) $(LEGACY_ICON_NAMES))
 

@@ -4,24 +4,30 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/personal"
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
-// replay 逐音節打字，回傳每一步的顯示、自第幾個音節起一路正確、已顯示的字被回改幾次。
-func replay(u *user, want, reading string) (shown []string, stableFrom, rewrites int) {
-	prev := []rune{}
+func (u *user) prefixes(reading string) []string {
+	var shown []string
 	for _, syl := range strings.Fields(reading) {
-		cur := []rune(u.typeSyl(syl).Text())
-		for i := 0; i < len(prev) && i < len(cur); i++ {
+		shown = append(shown, u.typeSyl(syl).Text())
+	}
+	u.do(proto.Request{Type: proto.Cancel})
+	return shown
+}
+
+// 比較逐音節顯示結果，統計何時起一直正確和回改的字數。
+func stability(want string, shown []string) (stableFrom, rewrites int) {
+	var prev []rune
+	for _, text := range shown {
+		cur := []rune(text)
+		for i := range min(len(prev), len(cur)) {
 			if prev[i] != cur[i] {
 				rewrites++
 			}
 		}
-		shown = append(shown, string(cur))
 		prev = cur
 	}
-	u.do(proto.Request{Type: proto.Cancel})
 	stableFrom = len(shown) + 1
 	for k := len(shown) - 1; k >= 0 && strings.HasPrefix(want, shown[k]); k-- {
 		stableFrom = k + 1
@@ -42,9 +48,14 @@ func TestPrefixAware(t *testing.T) {
 	for _, c := range cases {
 		var stable, rw [2]int
 		for k, aware := range []bool{false, true} {
-			u := newUser(t, personal.DefaultParams())
-			u.e.Session(u.id).Opt.PrefixAware = aware
-			shown, s, r := replay(u, c.want, c.reading)
+			u := newUser(t)
+			var shown []string
+			if aware {
+				shown = u.prefixes(c.reading)
+			} else {
+				shown = u.withoutPrefix(c.reading, first(c.want))
+			}
+			s, r := stability(c.want, shown)
 			stable[k], rw[k] = s, r
 			total[aware] += r
 			t.Logf("%s 前綴感知=%v: %s  自第 %d 鍵起正確，回改 %d 字", c.want, aware, strings.Join(shown, " → "), s, r)
@@ -58,8 +69,8 @@ func TestPrefixAware(t *testing.T) {
 		}
 	}
 	// 使用者回報的案例：打到第二個音就必須是「麻婆」
-	u := newUser(t, personal.DefaultParams())
-	if _, s, _ := replay(u, "麻婆豆腐", MPDF); s != 2 {
+	u := newUser(t)
+	if s, _ := stability("麻婆豆腐", u.prefixes(MPDF)); s != 2 {
 		t.Errorf("麻婆豆腐應自第 2 鍵起正確，實際第 %d 鍵", s)
 	}
 	if total[true] >= total[false] {
@@ -97,7 +108,8 @@ func walk(u *user, want, reading string) (keys int, log []string) {
 // 使用者回報：用過一次「麻婆豆腐」之後，只打「麻」就建議「婆豆腐」——麻後面還有很多字。
 // 解碼可以選過一次就記住，但主動建議要在同一個前綴的詞群裡累積足夠的觀察。
 func TestOneUseDoesNotTriggerSuggestion(t *testing.T) {
-	u := newUser(t, personal.DefaultParams())
+	makeUser := recordedUsers(t)
+	u := makeUser(t)
 	suggested := 0
 	for n := 1; n <= 8 && suggested == 0; n++ {
 		walk(u, "麻婆豆腐", MPDF)
@@ -121,7 +133,8 @@ func TestOneUseDoesNotTriggerSuggestion(t *testing.T) {
 
 // Tab 補全。
 func TestTabCompletion(t *testing.T) {
-	u := newUser(t, personal.DefaultParams())
+	makeUser := recordedUsers(t)
+	u := makeUser(t)
 	for _, c := range []struct {
 		want, reading string
 		keys          int
@@ -131,7 +144,7 @@ func TestTabCompletion(t *testing.T) {
 		{"麻煩", "ㄇㄚˊ ㄈㄢˊ", 6},              // 無建議
 		{"風景", "ㄈㄥ " + J, 7},              // 無建議
 	} {
-		u := newUser(t, personal.DefaultParams())
+		u := makeUser(t)
 		keys, log := walk(u, c.want, c.reading)
 		t.Logf("%s: %s  按鍵 %d", c.want, strings.Join(log, " → "), keys)
 		if keys != c.keys {
@@ -163,15 +176,15 @@ func TestTabCompletion(t *testing.T) {
 	}
 
 	// 不理會建議時行為不變
-	a, b := newUser(t, personal.DefaultParams()), newUser(t, personal.DefaultParams())
-	b.e.Session(b.id).Opt.Suggest.MinConf = 2 // 永不建議
+	a, b := makeUser(t), makeUser(t)
+	b.disableSuggestions() // 永不建議
 	for _, syl := range strings.Fields(MPDF) {
 		if x, y := a.typeSyl(syl).Text(), b.typeSyl(syl).Text(); x != y {
 			t.Errorf("有無補全功能的顯示不同：%q vs %q", x, y)
 		}
 	}
 	// 低信心時不建議
-	c := newUser(t, personal.DefaultParams())
+	c := makeUser(t)
 	typed := c.typeAll("ㄇㄚˊ")
 	if typed.Suggestion != "" {
 		t.Errorf("單打 ㄇㄚˊ 不應建議，實際 %q", typed.Suggestion)
@@ -192,20 +205,25 @@ func styles(s proto.Snapshot) string {
 
 // 高頻錯誤的自動修正。
 func TestAutoCorrect(t *testing.T) {
-	u := newUser(t, personal.DefaultParams())
+	makeUser := recordedUsers(t)
+	u := makeUser(t)
 	snap := u.typeAll(YG)
 	if snap.Text() != "應該" || styles(snap) != "應該:corrected" {
 		t.Errorf("ㄧㄣ ㄍㄞ 應得「應該」並標示為修正，實際 %s", styles(snap))
 	}
 	u.do(proto.Request{Type: proto.Cancel})
-	if shown, _, _ := replay(u, "應該", YG); strings.Join(shown, "→") != "因→應該" {
+	if shown := u.prefixes(YG); strings.Join(shown, "→") != "因→應該" {
 		t.Errorf("逐鍵過程應為 因→應該，實際 %v", shown)
 	}
 	if got := u.show("ㄨㄛˇ " + YG + " ㄔ"); got != "我應該吃" {
 		t.Errorf("句中：%q", got)
 	}
 	// 精確輸入不受影響，且不被標示為修正
-	for reading, want := range map[string]string{"ㄧㄥ ㄍㄞ": "應該", "ㄧㄣ ㄨㄟˋ": "因為", "ㄩㄢˊ ㄧㄣ": "原因", "ㄧㄣ": "因"} {
+	// 同一個輸入框的 revision 依請求遞增，重播必須有固定順序。
+	for _, tc := range []struct{ reading, want string }{
+		{"ㄧㄣ ㄨㄟˋ", "因為"}, {"ㄩㄢˊ ㄧㄣ", "原因"}, {"ㄧㄣ", "因"}, {"ㄧㄥ ㄍㄞ", "應該"},
+	} {
+		reading, want := tc.reading, tc.want
 		snap := u.typeAll(reading)
 		if snap.Text() != want || strings.Contains(styles(snap), "corrected") {
 			t.Errorf("%s → %s", reading, styles(snap))
@@ -214,7 +232,7 @@ func TestAutoCorrect(t *testing.T) {
 	}
 
 	// 故意要打「因該」：對單一字選字即可；候選列出使用者實際打的讀音的字
-	u = newUser(t, personal.DefaultParams())
+	u = makeUser(t)
 	u.typeAll(YG)
 	if c := texts(u.singles(0)); !contains(c, "因") || contains(c, "應") {
 		t.Errorf("位置 0 的候選應是 ㄧㄣ 的字，實際 %s", c)
@@ -235,7 +253,7 @@ func TestAutoCorrect(t *testing.T) {
 	}
 
 	// 手選過的字不因後續輸入而被修正蓋掉
-	u = newUser(t, personal.DefaultParams())
+	u = makeUser(t)
 	u.fix(u.typeAll(YG), "因該")
 	u.do(proto.Request{Type: proto.Cursor, To: 2})
 	if snap := u.typeSyl("ㄔ"); snap.Text() != "因該吃" || !strings.HasPrefix(styles(snap), "因:locked") {

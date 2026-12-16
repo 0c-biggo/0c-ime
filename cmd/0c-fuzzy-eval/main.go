@@ -8,7 +8,7 @@ package main
 
 import (
 	"bufio"
-	"crypto/sha256"
+	"errors"
 	"flag"
 	"fmt"
 	"math/rand"
@@ -17,71 +17,89 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 	"github.com/0c-biggo/0c-ime/internal/eval"
 	"github.com/0c-biggo/0c-ime/internal/fuzzyeval"
-	"github.com/0c-biggo/0c-ime/internal/neural"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
+	"github.com/0c-biggo/0c-ime/internal/neural/bundle"
 )
 
 func main() {
-	data := flag.String("data", "build/data", "資料包目錄")
-	sentences := flag.String("sentences", "", "句子檔（glob，每行一段文字）")
-	limit := flag.Int("limit", 2000, "評測句數上限（隨機抽樣，seed 固定）")
-	minLen := flag.Int("min-len", 4, "句子最短字數")
-	maxLen := flag.Int("max-len", 24, "句子最長字數；更長的片段略過")
-	split := flag.String("split", "all", "dev（約 1/5，調門檻用）、test（其餘）、all；以片段內容雜湊切分")
-	seed := flag.Int64("seed", 45, "抽樣與錯音的種子")
-	rate := flag.Float64("rate", 0.3, "錯音比例：每個可換音音節被換成近音的機率")
-	pairs := flag.String("pairs", "z-zh,c-ch,s-sh,en-eng", "啟用 auto 的配對")
-	margin := flag.Float64("margin", -1, "自動修正基本門檻（預設用 fuzzy.DefaultAutoPolicy）")
-	short := flag.Float64("short", -1, "只改一個音節時額外加的門檻")
-	extra := flag.Float64("extra", -1, "每多換一個音節額外加的門檻")
-	neuralExtra := flag.Float64("neural-extra", -1, "神經改過的處額外加的門檻")
-	sweepNeural := flag.String("sweep-neural-extra", "", "逗號分隔的神經額外門檻清單（可用 1e9 表示神經改過的處一律不改）；對每個值各跑一次並列表，基準只跑一次")
-	sweep := flag.String("sweep", "", "逗號分隔的基本門檻清單；對每個值各跑一次並列表（其餘照 -short／-extra）")
-	workers := flag.Int("workers", 8, "平行執行緒數（每個各開一組引擎）")
-	reportFile := flag.String("report", "", "輸出 JSON 報告")
-	useNeural := flag.Bool("neural", false, "原版本與 auto 兩個角色接資料包旁內附的神經選字（需 neural/ 與配對字典）；僅供選字的可達量測不接")
-	neuralTimeout := flag.Duration("neural-timeout", 100*time.Millisecond, "神經每次呼叫期限（出貨值，上限 100 ms）；平行負載太高會逾時退回統計，結尾會印逾時次數，過多時降低 -workers")
-	neuralThreads := flag.Int("neural-threads", 2, "每個神經 worker 的 CPU threads")
-	tagFiles := flag.Bool("tag-files", false, "依來源檔名分層（每個 -sentences 檔各一層）")
-	rareUni := flag.Float64("rare-uni", 1e-7, "句中有詞的無上下文機率低於此值（或詞庫標為罕用）即歸入 rare 層；0 不分")
-	changes := flag.String("changes", "", "把 auto 改過或改壞乾淨輸入的句子寫到檔案（TSV；最後一組門檻）")
-	flag.Parse()
-	if *sentences == "" {
-		fatal(fmt.Errorf("需要 -sentences"))
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, "0c-fuzzy-eval:", err)
+		os.Exit(1)
 	}
+}
 
-	var sups supervisors
-	defer sups.close()
-	open := func(arm fuzzyeval.Arm) (*engine.Engine, error) {
-		e, err := datadir.Open(*data)
-		if err != nil || !*useNeural || arm == fuzzyeval.ArmSelect {
-			return e, err
+func run(args []string) error {
+	fs := flag.NewFlagSet("0c-fuzzy-eval", flag.ContinueOnError)
+	server := fs.String("server", "", "C 版 0c-server 路徑（預設與工具同目錄）")
+	data := fs.String("data", "build/data", "資料包目錄")
+	sentences := fs.String("sentences", "", "句子檔（glob，每行一段文字）")
+	limit := fs.Int("limit", 2000, "評測句數上限（隨機抽樣，seed 固定）")
+	minLen := fs.Int("min-len", 4, "句子最短字數")
+	maxLen := fs.Int("max-len", 24, "句子最長字數；更長的片段略過")
+	split := fs.String("split", "all", "dev（約 1/5，調門檻用）、test（其餘）、all；以片段內容雜湊切分")
+	seed := fs.Int64("seed", 45, "抽樣與錯音的種子")
+	rate := fs.Float64("rate", 0.3, "錯音比例：每個可換音音節被換成近音的機率")
+	pairs := fs.String("pairs", "z-zh,c-ch,s-sh,en-eng", "啟用 auto 的配對")
+	margin := fs.Float64("margin", -1, "自動修正基本門檻（預設用 fuzzy.DefaultAutoPolicy）")
+	short := fs.Float64("short", -1, "只改一個音節時額外加的門檻")
+	extra := fs.Float64("extra", -1, "每多換一個音節額外加的門檻")
+	neuralExtra := fs.Float64("neural-extra", -1, "神經改過的處額外加的門檻")
+	sweepNeural := fs.String("sweep-neural-extra", "", "逗號分隔的神經額外門檻清單（可用 1e9 表示神經改過的處一律不改）；對每個值各跑一次並列表，基準只跑一次")
+	sweep := fs.String("sweep", "", "逗號分隔的基本門檻清單；對每個值各跑一次並列表（其餘照 -short／-extra）")
+	workers := fs.Int("workers", 8, "平行評測組數（每組分別開啟 C 引擎行程）")
+	reportFile := fs.String("report", "", "輸出 JSON 報告")
+	useNeural := fs.Bool("neural", false, "原版本與 auto 兩個角色接資料包旁內附的神經選字（需 neural/ 與配對字典）；僅供選字的可達量測不接")
+	neuralTimeout := fs.Duration("neural-timeout", 100*time.Millisecond, "神經每次呼叫期限（出貨值，上限 100 ms）；平行負載太高會逾時退回統計，結尾會印逾時次數，過多時降低 -workers")
+	neuralThreads := fs.Int("neural-threads", 2, "每個神經 worker 的 CPU threads")
+	tagFiles := fs.Bool("tag-files", false, "依來源檔名分層（每個 -sentences 檔各一層）")
+	rareUni := fs.Float64("rare-uni", 1e-7, "句中有詞的無上下文機率低於此值（或詞庫標為罕用）即歸入 rare 層；0 不分")
+	changes := fs.String("changes", "", "把 auto 改過或改壞乾淨輸入的句子寫到檔案（TSV；最後一組門檻）")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *sentences == "" {
+		return errors.New("需要 -sentences")
+	}
+	runner := fuzzyeval.Runner{Data: *data, Server: *server}
+	if *useNeural {
+		if *neuralTimeout <= 0 || *neuralTimeout > 100*time.Millisecond || *neuralThreads < 1 || *neuralThreads > 8 {
+			return errors.New("神經評測時限須大於零且不超過 100ms，執行緒數須為 1 至 8")
 		}
-		return e, sups.attach(e, *data, *neuralTimeout, *neuralThreads)
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		b := bundle.Find(bundle.Options{DataDir: *data, ExecutableDir: filepath.Dir(exe)})
+		if !b.HasSelect || b.WorkerSource == "" {
+			return fmt.Errorf("%s 旁沒有可用的 neural/select 與 %s（也不在評測工具同目錄）", *data, bundle.WorkerName())
+		}
+		runner.Model = &nativeinput.FuzzyModel{Worker: b.Worker, Package: b.SelectPackage, Threads: *neuralThreads, Timeout: *neuralTimeout}
 	}
-	eng, err := datadir.Open(*data)
-	fatal(err)
-	lex, ok := eng.Model.Lex.(*lexicon.Compact)
-	if !ok {
-		fatal(fmt.Errorf("評測需要編譯後的資料包"))
+	lex, sys, err := datapack.OpenCompact(*data)
+	if err != nil {
+		return err
 	}
-	rd := eval.NewReader(lex, eng.Model.LM)
+	rd := eval.NewReader(lex, sys)
 
 	var chunks []string
 	sourceOf := map[string]string{}
-	files, _ := filepath.Glob(*sentences)
+	files, err := filepath.Glob(*sentences)
+	if err != nil {
+		return err
+	}
 	for _, p := range files {
 		f, err := os.Open(p)
-		fatal(err)
+		if err != nil {
+			return err
+		}
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 1<<20), 1<<24)
 		name := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
@@ -95,7 +113,9 @@ func main() {
 				}
 			}
 		}
-		f.Close()
+		if err := errors.Join(sc.Err(), f.Close()); err != nil {
+			return err
+		}
 	}
 	sort.Strings(chunks)
 	chunks = dedupe(chunks)
@@ -116,7 +136,7 @@ func main() {
 		if *tagFiles {
 			kase.Tags = append(kase.Tags, sourceOf[c])
 		}
-		if *rareUni > 0 && hasRare(lex, eng.Model.LM, words, *rareUni) {
+		if *rareUni > 0 && hasRare(lex, sys, words, *rareUni) {
 			kase.Tags = append(kase.Tags, "rare")
 		}
 		cases = append(cases, kase)
@@ -126,7 +146,7 @@ func main() {
 	for _, id := range strings.Split(*pairs, ",") {
 		p, ok := fuzzy.ParsePair(strings.TrimSpace(id))
 		if !ok {
-			fatal(fmt.Errorf("未知的配對 %q", id))
+			return fmt.Errorf("未知的配對 %q", id)
 		}
 		auto = auto.With(p, fuzzy.Auto)
 	}
@@ -145,8 +165,10 @@ func main() {
 	}
 	params := fuzzyeval.Params{Auto: auto, Policy: policy, Rate: *rate, Seed: *seed}
 	fmt.Printf("資料包 %s；句子 %d（詞庫無法標音而略過 %d）；錯音比例 %.2f；配對 %s；split=%s seed=%d\n", *data, len(cases), uncovered, *rate, auto.Key(), *split, *seed)
-	bases, err := fuzzyeval.RunBase(open, cases, params, *workers)
-	fatal(err)
+	bases, err := runner.RunBase(cases, params, *workers)
+	if err != nil {
+		return err
+	}
 
 	type row struct {
 		Policy fuzzy.AutoPolicy `json:"policy"`
@@ -159,7 +181,9 @@ func main() {
 		policies = nil
 		for _, f := range strings.Split(*sweepNeural, ",") {
 			x, err := strconv.ParseFloat(strings.TrimSpace(f), 64)
-			fatal(err)
+			if err != nil {
+				return err
+			}
 			pp := policy
 			pp.NeuralExtra = x
 			policies = append(policies, pp)
@@ -169,7 +193,9 @@ func main() {
 		policies = nil
 		for _, f := range strings.Split(*sweep, ",") {
 			m, err := strconv.ParseFloat(strings.TrimSpace(f), 64)
-			fatal(err)
+			if err != nil {
+				return err
+			}
 			pp := policy
 			pp.Margin = m
 			policies = append(policies, pp)
@@ -177,14 +203,18 @@ func main() {
 	}
 	for _, pol := range policies {
 		params.Policy = pol
-		autos, err := fuzzyeval.RunAuto(open, bases, params, *workers)
-		fatal(err)
+		autos, err := runner.RunAuto(bases, params, *workers)
+		if err != nil {
+			return err
+		}
 		rows = append(rows, row{pol, fuzzyeval.Summarize(bases, autos)})
 		lastAutos = autos
 	}
 	if *changes != "" {
 		f, err := os.Create(*changes)
-		fatal(err)
+		if err != nil {
+			return err
+		}
 		w := bufio.NewWriter(f)
 		fmt.Fprintln(w, "kind\tref\tnoisy_input\toff\tauto\twhy")
 		for i, b := range bases {
@@ -203,8 +233,9 @@ func main() {
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", kind, b.Case.Ref, zhuyinKey(b.Noisy), b.OffNoisy, a.Noisy, strings.Join(a.NoisyWhy, " | "))
 			}
 		}
-		fatal(w.Flush())
-		fatal(f.Close())
+		if err := errors.Join(w.Flush(), f.Close()); err != nil {
+			return err
+		}
 	}
 	if len(rows) == 1 {
 		printOne(rows[0].Policy, rows[0].Report)
@@ -219,11 +250,18 @@ func main() {
 		})
 	}
 	if *reportFile != "" {
-		fatal(eval.WriteReport(*reportFile, map[string]any{
-			"provenance": eval.Provenance(*data), "sentences": len(cases), "rate": *rate, "pairs": auto.Key(),
+		if err := eval.WriteReport(*reportFile, map[string]any{
+			"provenance": eval.NativeProvenance(*data, runner.Server), "sentences": len(cases), "rate": *rate, "pairs": auto.Key(),
 			"split": *split, "seed": *seed, "runs": rows,
-		}))
+		}); err != nil {
+			return err
+		}
 	}
+	total := runner.Stats
+	if total.Calls > 0 {
+		fmt.Printf("\n神經：呼叫 %d、評分 %d、逾時 %d、錯誤 %d、不可用 %d；平均每次 %.1f ms\n", total.Calls, total.Scored, total.Timeouts, total.Errors, total.Unavailable, float64(total.TotalUS)/float64(total.Calls)/1000)
+	}
+	return nil
 }
 
 func printOne(pol fuzzy.AutoPolicy, r fuzzyeval.Report) {
@@ -302,59 +340,4 @@ func dedupe(xs []string) []string {
 		}
 	}
 	return out
-}
-
-func fatal(err error) {
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-fuzzy-eval:", err)
-		os.Exit(1)
-	}
-}
-
-// supervisors 追蹤評測開的神經 worker，結束時統一關閉並印出統計。
-type supervisors struct {
-	mu   sync.Mutex
-	list []*neural.Supervisor
-}
-
-func (s *supervisors) attach(e *engine.Engine, data string, timeout time.Duration, threads int) error {
-	exeDir := ""
-	if exe, err := os.Executable(); err == nil {
-		exeDir = filepath.Dir(exe)
-	}
-	b := neural.Find(neural.Options{DataDir: data, ExecutableDir: exeDir})
-	if !b.HasSelect || b.WorkerSource == "" {
-		return fmt.Errorf("%s 旁沒有可用的 neural/select 與 %s（也不在評測工具同目錄）", data, neural.WorkerName())
-	}
-	manifest, err := os.ReadFile(filepath.Join(data, "manifest.json"))
-	if err != nil {
-		return err
-	}
-	w, err := neural.OpenSupervised(neural.Config{Worker: b.Worker, Package: b.SelectPackage,
-		DictionarySHA256: fmt.Sprintf("%x", sha256.Sum256(manifest)), Threads: threads, Timeout: timeout})
-	if err != nil {
-		return err
-	}
-	e.Rerank = w.Options()
-	s.mu.Lock()
-	s.list = append(s.list, w)
-	s.mu.Unlock()
-	return nil
-}
-
-func (s *supervisors) close() {
-	var total neural.Stats
-	for _, w := range s.list {
-		st := w.Stats()
-		total.Calls += st.Calls
-		total.Scored += st.Scored
-		total.Timeouts += st.Timeouts
-		total.Errors += st.Errors
-		total.Unavailable += st.Unavailable
-		total.TotalUS += st.TotalUS
-		w.Close()
-	}
-	if total.Calls > 0 {
-		fmt.Printf("\n神經：呼叫 %d、評分 %d、逾時 %d、錯誤 %d、不可用 %d；平均每次 %.1f ms\n", total.Calls, total.Scored, total.Timeouts, total.Errors, total.Unavailable, float64(total.TotalUS)/float64(total.Calls)/1000)
-	}
 }

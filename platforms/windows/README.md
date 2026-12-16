@@ -2,7 +2,7 @@
 
 三個部分（cargo workspace）：
 
-- `tsf/`：Rust 寫的 TSF text service 薄殼（cdylib），跑在每個應用程式裡；x64 一份、32 位元應用程式用的 i686 一份（版本目錄的 `x86\0c_tsf.dll`，見下方「32 位元應用程式」），只接 TSF 事件、經 named pipe 送協定給 Go 的 `0c-server`、依快照更新組字區；協定與 Fcitx 5、macOS 外殼相同（`bridge/ipc`）。
+- `tsf/`：Rust 寫的 TSF text service 薄殼（cdylib），跑在每個應用程式裡；x64 一份、32 位元應用程式用的 i686 一份（版本目錄的 `x86\0c_tsf.dll`，見下方「32 位元應用程式」），只接 TSF 事件、經 named pipe 送協定給 C 的 `0c-server`、依快照更新組字區；協定與 Fcitx 5、macOS 外殼相同（`bridge/ipc`）。
 - `ui/`：候選窗程式 `0c-ui.exe`，跑在 Zuin 自己的行程，DLL 只送「畫什麼、畫在哪」的訊息。繪製本身是函式庫 `zuin_ui::candidate`，沙箱與沉浸式宿主（Windows 搜尋框）由 DLL 在宿主行程內用同一份繪製，見下方「候選窗」。
 - `common/`：兩者共用的使用者 SID、管道名稱與訊息型別。
 
@@ -11,7 +11,7 @@
 ## 需要
 
 - Windows 10 1803 以上（x64；新套件暫不支援 ARM64）。
-- 建置：Rust stable（msvc，含 `i686-pc-windows-msvc` target）、VS 2022 Build Tools（C++ workload、Windows 11 SDK）、Go 1.26。
+- 建置：Rust stable（msvc，含 `i686-pc-windows-msvc` target）、VS 2022 Build Tools（C++ workload、Windows 11 SDK）、Go 1.26、Python 3。
 
 ## 建置
 
@@ -20,12 +20,13 @@ cd platforms\windows
 cargo build --release                       # target\release\0c_tsf.dll、0c-ui.exe
 cargo build --release --target i686-pc-windows-msvc -p zuin-tsf   # 32 位元應用程式用的 DLL
 cd ..\..
-go build -o platforms\windows\target\0c-server.exe .\cmd\0c-server
+.\scripts\build_native_windows.cmd platforms\windows\target\native
+go build -o platforms\windows\target\native\0c-update.exe .\cmd\0c-update
 ```
 
 C 執行階段靜態連結（`.cargo/config.toml` 的 `+crt-static`，x64 與 i686 都是）：DLL 與候選窗不依賴 Visual C++ 可轉散發套件，沒裝的電腦也註冊得起來（#261）。設了 `RUSTFLAGS` 環境變數會蓋掉這個設定，`scripts/package_windows.py` 打包時會檢查匯入表，發現 `VCRUNTIME140.dll`、`MSVCP140.dll` 等就中止。推論程式 `0c-neural.exe` 也以 MSVC 的 `/MT` 靜態連結。
 
-從 Linux 交叉編譯 server 也可以：`GOOS=windows GOARCH=amd64 go build -o build/windows/0c-server.exe ./cmd/0c-server`（沒有 cgo）。
+與 [Windows 套件](../../scripts/package_windows.py)共用 MSVC 建置腳本。引擎靜態連結 C 執行階段，詞庫 API 由同目錄的 `0c-update.exe` 提供。
 
 用 `platforms\neural\qsel\build_windows.cmd build\windows` 建置推論程式，再用 `scripts/prepare_neural.py` 準備模型，詳見[神經推論](../neural/README.md#平台打包)。
 
@@ -56,7 +57,7 @@ C 執行階段靜態連結（`.cargo/config.toml` 的 `+crt-static`，x64 與 i6
 - 固定路徑（#121）：ESET 等防毒軟體的例外清單只吃完整路徑，所以 InprocServer32 不再指向每版不同的版本目錄，而是 `Zuin\tsf\0c_tsf.dll` 與 `Zuin\tsf\x86\0c_tsf.dll`。版本目錄仍是正本；`internal/update`（`windows_fixed.go`）換檔：複製成 `.new`、fsync 後核對雜湊 → 舊檔改名成 `.old-<舊版本目錄名>`（名稱已被占用就加序號；上一次的 `.old` 可能還被 explorer 載著）→ `.new` 改名成正式檔名；改名失敗（防毒掃描）會重試，第一步失敗就維持舊版、整個更新照常還原，第二步失敗把 `.old` 改回來。刪得掉的 `.old-*` 隨即刪除，刪不掉的留到下次（不用 `MOVEFILE_DELAY_UNTIL_REBOOT`，那要系統管理員）。每次安裝、回復與 `schedule repair`（0c-ui 每天以一般權限執行）都依收據復原：停在任何一步、固定檔被刪或被改，都從版本目錄補回。不用 junction／符號連結：防毒看到的是解析後路徑，而且 RedirectionGuard 會讓部分行程不跟隨使用者建立的連結。固定路徑的 DLL 依安裝收據 `install-receipt.json` 的版本目錄啟動 `0c-server.exe`、`0c-ui.exe`；更新後仍被載入的舊 DLL（已改名成 `.old-*`）也會啟動目前版本的程式，和相容核心更新後的情況一樣。`tsf` 目錄建立時加上沙箱讀取權限並由檔案繼承，`.new` 一建立就有權限，改名後保留；不開放整個 `Zuin`（個人詞庫在那裡）。只有 dev.62 以後的 DLL 會從收據找程式，所以回復到更舊的版本時註冊該版本目錄並移除固定檔。舊版更新器（dev.61 以前）只對版本目錄的 DLL 執行 regsvr32：新版 DLL 的 `DllRegisterServer` 發現自己在 `versions\<版本>\` 時，先執行同目錄的 `0c-update deploy-tsf` 部署並註冊固定路徑（那次 regsvr32 從固定路徑執行），失敗才照舊註冊版本目錄、等下一次新版更新器再改。
 - 註冊不變的外殼更新不需要 UAC（#294）：套件 `release.json` 的 `tsf_registration` 是 `register.rs` 的 `registration_spec`（DLL 註冊時寫入的全部內容，以相對安裝目錄的固定路徑表示）加上有沒有 32 位元 DLL 的 SHA-256，打包時由 `scripts/package_windows.py` 載入建好的 DLL、呼叫匯出的 `ZcRegistrationSpec` 算出。新舊版本指紋相同、登錄確實是那份註冊時，一般權限的 `0c-update` 只換固定路徑的兩份 DLL 與收據（`update.InstallWindowsKeepingRegistration`），換上後在行程內載入 x64 DLL 取一次 class factory、x86 那份以映像對應核對，不行就換回原本的版本。TSF 的 profile 註冊只能寫 HKLM（[Text Service Basics](https://learn.microsoft.com/en-us/archive/blogs/tsfaware/text-service-basics)），提權行程又不採用 HKCU 的 COM 註冊，所以維持「HKLM 註冊固定路徑、換檔走一般權限」。**改了 `register.rs` 寫入登錄的任何內容，都要讓 `registration_spec` 跟著變**，否則已安裝的使用者更新後不會重新註冊。
 - 升級過渡期：`0c-server` 同時服務 `0c-<SID>` 與舊的 `zuin-<SID>` 管道，`0c-ui` 同時服務 `0c-ui-<SID>` 與 `zuin-ui-<SID>`，讓升級當下仍載入的舊 DLL 也連得上新版；任一名稱已有 server 回應時，新 server 不啟動。兩者都有 10 秒的啟動速率限制：引擎死掉後會再啟動（不是每個宿主只一次），但不會每按一鍵就重啟一次。
-- **引擎不可用時不吃按鍵**：上一次請求失敗後，`OnTestKeyDown` 先做一次快速連線嘗試，連不上就回報不處理，讓應用程式自己收鍵。這很重要：`OnTestKeyDown` 一旦說要吃，有些宿主就不再自己處理，之後 `OnKeyDown` 回報不吃也救不回來。實測引擎被砍掉後，按鍵在 0.7 秒內放行，下一次允許啟動時（10 秒後）自動接回，組字恢復正常。server 用 SID 命名管道、ACL 只給本人與 ALL APPLICATION PACKAGES／低完整性等級，別的使用者連不上（`cmd/0c-server/transport_windows.go`）。版本目錄在 `%LOCALAPPDATA%`，繼承的權限沒有開給沙箱，所以每次註冊 DLL（安裝、更新、回復）前，`0c-update` 對 `0c_tsf.dll` 加上 ALL APPLICATION PACKAGES 與 ALL RESTRICTED APPLICATION PACKAGES 的讀取／執行權限；少了它，搜尋框載不進 DLL，TSF 改用其他輸入法或直接打出英文。
+- **引擎不可用時不吃按鍵**：上一次請求失敗後，`OnTestKeyDown` 先做一次快速連線嘗試，連不上就回報不處理，讓應用程式自己收鍵。這很重要：`OnTestKeyDown` 一旦說要吃，有些宿主就不再自己處理，之後 `OnKeyDown` 回報不吃也救不回來。實測引擎被砍掉後，按鍵在 0.7 秒內放行，下一次允許啟動時（10 秒後）自動接回，組字恢復正常。server 用 SID 命名管道、ACL 只給本人與 ALL APPLICATION PACKAGES／低完整性等級，別的使用者連不上（`internal/nativeipc/pipes.c`）。版本目錄在 `%LOCALAPPDATA%`，繼承的權限沒有開給沙箱，所以每次註冊 DLL（安裝、更新、回復）前，`0c-update` 對 `0c_tsf.dll` 加上 ALL APPLICATION PACKAGES 與 ALL RESTRICTED APPLICATION PACKAGES 的讀取／執行權限；少了它，搜尋框載不進 DLL，TSF 改用其他輸入法或直接打出英文。
 - 每次 I/O 有 1 秒逾時（overlapped）：server 卡住時放棄連線、放行按鍵，不卡宿主。斷線後下一鍵重連、重開 session 並重播本次組字的請求（與 Fcitx 5 外殼相同）。
 - 按鍵：帶 Ctrl／Alt／Win 的組合鍵交還應用程式（例外是下面的 Ctrl＋標點），組字中在 `OnTestKeyDown` 就先送出組字再交還（Ctrl+Enter、Ctrl+V 排在組字之後；單按修飾鍵本身不送出，#106）。IMM32 程式（經 CUAS 相容層的 EDIT、WinForms 等）收到的送出是相容層的 `WM_IME_COMPOSITION`，所以改請相容層完成組字，結果字串在這一鍵作用前產生；交給預設處理的程式，字是 post 的 `WM_CHAR`，會排在這一鍵之後，所以 Ctrl 組合鍵與 F1 到 F12（F10 除外）送出之後，先確認佇列裡真的有排給焦點視窗的 `WM_CHAR`，再把同一個 `WM_KEYDOWN` 重排到佇列尾端，`OnTestKeyDown` 回答吃下（`reposts_after_commit`、`complete_and_repost`，#66），Ctrl+S、F5 這類快捷鍵才在字之後執行而且只執行一次；自己處理 `WM_IME_COMPOSITION` 的程式當場就收到字，不重排。例外是不重排、照舊交還的鍵：Win 組合鍵（系統殼層依實際的按鍵狀態動作）、Alt／AltGr 組合鍵與 F10（系統按鍵 `WM_SYSKEYDOWN`，重排的一般按鍵訊息重現不了選單）、Ctrl＋空白與 `ImmGetHotKey` 登記的輸入法熱鍵（系統自己處理）；焦點或 view 視窗對不上、佇列裡本來就有 `WM_CHAR` 時也不重排。沒在組字時只有可能產生可見 ASCII 的鍵會問核心，具名鍵（Enter、Esc、Backspace、方向鍵、Tab、空白）與數字鍵盤直接交還；數字鍵盤以 `KP` 加字元送核心，不當注音鍵（#75）；組字中轉得成協定按鍵的鍵都交給核心；F 鍵、Insert 等轉換不了的鍵在 `OnTestKeyDown` 就先送出組字、回報不吃（NumLock／ScrollLock 與 IME 控制鍵直接放行、不送出），英文模式保留的組字按 ↓ 同樣開候選（#369，以前交還應用程式），`OnTestKeyDown` 與 `OnKeyDown` 對同一個鍵的答案一致（#106）；Shift+Tab 送 `BackTab`。組字中 Home／End 移到組字區頭尾，↑、PgUp、PgDn、Shift+Tab 與沒有補全的 Tab 由核心吃掉不動作，所以 `OnTestKeyDown` 說要吃的這些鍵 `OnKeyDown` 也一定吃，WPF 不會掉鍵；候選窗開著時 Home／End 到第一個／最後一個候選，Backspace／Del 同 Esc 關窗（#106）。單按 Shift 切換注／英，哪一側看設定「中英切換鍵」（`toggle-key`，Windows 預設左右 Shift，#206；外殼依 health 的 `left_shift`、`right_shift`）。0.2.4 以前每次存檔都會把當時的預設 right 寫進 `toggle_key`，所以新版引擎第一次啟動時把 right 換成 both 一次（`settings.AdoptBothShift`，記號 `update\toggle-key-both`；之後自己改回右 Shift 不再被換，新版引擎啟動前以 `0c-update set toggle-key|left-shift` 自己選的也不換）。Shift 組合鍵、按住超過 0.3 秒、按著 Shift 點滑鼠（Shift＋點選延伸選取、Shift＋拖曳；`keys::mouse_state` 比較 Shift 按下與放開時滑鼠鍵的 `GetKeyState` 翻轉位元與按下位元）都不切換，Windows 的 Alt＋Shift、Ctrl＋Shift 切換語言／鍵盤屬於組合鍵，不受影響；在第一次收到這次 Shift 放開時（一般是 `OnTestKeyUp`；宿主沒先問就直接 `OnKeyUp` 時在那裡）切換，放開本身跟按下一樣交給應用程式、不吃（同系統注音與新酷音；PuTTY 等 IMM32 程式不對放開呼叫 `TranslateMessage`，以前吃掉放開、等 `OnKeyUp` 才切換，在那裡切不了，#217）；切換保留已組好的字，可在同一段混合中英；切到英文時清掉未打完的注音，沒按其他鍵就立刻再按一次（或再點一次輸入指示器）切回時放回。中英模式每個程式（TSF 執行緒）各自記住；新開的程式從「開始時的中英模式」（`start-mode`，預設注音，#160）起：Activate 時引擎已在執行就以 health 的 `initial_mode` 決定中／英指示（不為此啟動引擎、查完不留連線），否則在第一個非修飾鍵前先查，`OnTestKeyDown` 攔不攔按鍵才會對；引擎重啟重開 session 時，記得的模式跟 `start_mode` 不同才送「設定模式」還原。`mode-memory=shared`（#115）時換欄位重新查共用的模式。Caps Lock 在注音模式不影響輸入（#168，同常見注音輸入法）：`keys::printable` 在 `ToUnicode` 前清掉 `VK_CAPITAL` 的鎖定位元，字母照沒開 Caps Lock 時轉換，Caps Lock 開著打 su3cl3 照樣是「你好」，Shift＋字母仍是大寫（沒在組字時交給應用程式，照系統的大小寫）；英文模式（含組字中切到英文的那段）照 Caps Lock 打大寫。`OnTestKeyDown` 與 `OnKeyDown` 走同一個函式，答案一致。#168 以前字母變大寫、數字與標點仍是注音（su3cl3 → SU＋組字 3CL3）。設定「Caps Lock 開著時直接打英文」（`caps-lock-english`，預設關閉，#173）開啟時，Caps Lock 是暫時的英文模式（同 macOS 的 #84）：每個按鍵（含 Caps Lock 鍵本身的按下與放開）先以 `GetKeyState(VK_CAPITAL)` 的鎖定位元跟快照的 `caps_lock` 比較，不同才送 `caps_lock` 請求，`OnTestKeyDown` 與 `OnKeyDown` 都先同步、第二次已相同不再送，所以兩者看到的模式一樣；開啟時核心先送出組字、切到英文，字母交給應用程式照系統打大寫（Shift＋字母是小寫），數字與符號半形，Ctrl＋標點、混打、英文補字都照英文模式；關掉回到原本的模式，先用 Shift 切到英文時只影響大小寫；Caps Lock 開著時單按 Shift 照常切換，之後關掉 Caps Lock 不再改模式。中／英指示跟著快照。外殼只在 health／open 回報 `caps_lock_english=true` 時送（health 在第一個按鍵前查、open 時更新，換欄位沿用；Caps Lock 鍵本身再以 health 確認一次，設定剛打開、引擎重啟後第一個字母就是英文），舊引擎或設定關閉時照上面的 #168 行為。換欄位、引擎重啟後，Caps Lock 帶來的英文以 `caps_lock` 還原（不當成這個程式切的英文），在別處關掉 Caps Lock 回來的第一個按鍵就回到注音。Win＋空白可換鍵盤。
 - Ctrl＋標點（#168）：注音模式按 Ctrl＋, . ' ; 與 Ctrl＋Shift＋/ 1 ; 9 0（只按著 Ctrl，可加 Shift；AltGr 是 Ctrl＋Alt，不算）送 `Ctrl+,`、`Ctrl+.`、`Ctrl+'`、`Ctrl+;`、`Ctrl+?`、`Ctrl+!`、`Ctrl+:`、`Ctrl+(`、`Ctrl+)`，核心打全形的 ，。、；？！：（） 插進組字區，沒在組字時也一樣。字元是清掉 Ctrl 後 `ToUnicode` 的結果，先看按鍵本身，是這些鍵才以 health 查 `ctrl_punctuation`（引擎認得而且設定「Ctrl＋標點打全形」開著，預設開）；`Ctrl+:`、`Ctrl+(`、`Ctrl+)`（#231）還要 health 的 `ctrl_punctuation_keys` 列了那個字元，舊引擎沒有這一項就交還應用程式（繁體中文 Windows 預設把 Ctrl＋Shift＋0 設成輸入法直接切換熱鍵 0x104，系統在 TSF 之前就拿走，外殼收不到），所以 `OnTestKeyDown` 與 `OnKeyDown` 的答案一致，組字中也不先送出組字；英文模式、設定關閉、舊引擎時照一般組合鍵交還應用程式。
@@ -99,7 +100,7 @@ C 執行階段靜態連結（`.cargo/config.toml` 的 `+crt-static`，x64 與 i6
 
   ```powershell
   $pipe = "\\.\pipe\0c-test"
-  Start-Process .\target\0c-server.exe -ArgumentList "-data",".\data","-user",".\test-user.json","-socket",$pipe
+  Start-Process .\target\native\0c-server.exe -ArgumentList "-data",".\data","-user",".\test-user.json","-socket",$pipe
   $env:ZUIN_TEST_PIPE = $pipe; cargo test --release
   ```
 

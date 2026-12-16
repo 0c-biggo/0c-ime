@@ -1163,7 +1163,7 @@ func (s *Session) fixNineSegWord(start, length int, word string) bool {
 	saved := *s
 	s.syls, s.locks = slices.Clone(s.syls), maps.Clone(s.locks)
 	s.literals, s.displayed = maps.Clone(s.literals), maps.Clone(s.displayed)
-	s.rejected, s.autoLog = slices.Clone(s.rejected), slices.Clone(s.autoLog)
+	s.rejected = slices.Clone(s.rejected)
 	fail := func() bool {
 		*s = saved
 		return false
@@ -1190,14 +1190,14 @@ func (s *Session) fixNineSegWord(start, length int, word string) bool {
 	if !ok {
 		return fail()
 	}
-	shown, auto := s.path, s.autoLog
+	shown := s.path
 	n, ok := s.nineMaterialize(start, length, reading)
 	if !ok {
 		return fail()
 	}
-	shown, auto, rejected := reshown(shown, auto, start, length, n, word)
+	shown, rejected := reshown(shown, start, length, n, word)
 	s.cand = nil
-	s.lockSelectionShown(start, decode.Lock{Word: word, Len: n}, correction, shown, auto, &rejected)
+	s.lockSelectionShown(start, decode.Lock{Word: word, Len: n}, correction, shown, &rejected)
 	for _, g := range s.path {
 		// 解碼可以用一個更長的詞包住鎖定的詞（鎖定只限制那幾個字，見 decode.allowed），同選字一樣算成功：
 		// 畫面上那幾個字就是 word。候選列上列得出來的詞因此都 fix 得了（APP 的不變式，TestNineSegmentListedWordsFit）。
@@ -1284,13 +1284,13 @@ func (s *Session) nineSegments() []proto.NineSegment {
 	return out
 }
 
-// reshown 把選字（或 fix）前畫面上的路徑與自動修正換到 nineMaterialize 之後的位置：[start, start+oldLen) 這幾個音節
+// reshown 把選字（或 fix）前畫面上的路徑換到 nineMaterialize 之後的位置：[start, start+oldLen) 這幾個音節
 // 換成了 newLen 個（詞 word），前面的不動、後面的平移；跨進這個範圍的詞只留範圍外的部分（標成前綴），範圍本身是
-// word 一段，反正會被這次選字取代（refreshSelection 的穩定只需要範圍外照畫面）。這個範圍裡的自動修正拿掉。
+// word 一段，反正會被這次選字取代（refreshSelection 的穩定只需要範圍外照畫面）。
 //
 // 被換掉的詞（拒絕，給學習用）照原本的規則在選字前的位置找，再換到新的位置；音節數因此對不上字數（ㄒㄧㄢ 的「先」
 // 換成「西安」，一個字佔兩個音節）的不記：學習照 Syls[Start:End] 取讀音，對不上的拒絕會記在錯的讀音上。
-func reshown(path []decode.Seg, auto []AutoChange, start, oldLen, newLen int, word string) ([]decode.Seg, []AutoChange, []personal.RejectedSeg) {
+func reshown(path []decode.Seg, start, oldLen, newLen int, word string) ([]decode.Seg, []personal.RejectedSeg) {
 	end, delta := start+oldLen, newLen-oldLen
 	var rejected []personal.RejectedSeg
 	for _, g := range path {
@@ -1341,17 +1341,7 @@ func reshown(path []decode.Seg, auto []AutoChange, start, oldLen, newLen int, wo
 		}
 	}
 	place()
-	var kept []AutoChange
-	for _, c := range auto {
-		switch {
-		case c.End <= start:
-			kept = append(kept, c)
-		case c.Start >= end:
-			c.Start, c.End = c.Start+delta, c.End+delta
-			kept = append(kept, c)
-		}
-	}
-	return out, kept, rejected
+	return out, rejected
 }
 
 // searchCopy 是逐鍵增量解碼狀態的一份新複本（寫時複製）：外殼會淺複製整個 session、在複本上試做（APP 的候選列先把

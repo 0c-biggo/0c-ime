@@ -21,6 +21,12 @@ if ROOT != Path(__file__).resolve().parents[1]:
     raise SystemExit(f"打包模組來自另一份原始碼：{ROOT}；請檢查 Python 的 ._pth 或 PYTHONPATH")
 from package_windows import PUBLISHER, TIMESTAMP_URL, authenticode_sign, check_pe, file_version, signer
 from release_feed import metadata
+from site_manifest import release_stage
+
+
+def installer_label(version, channel):
+    stage = release_stage(version, channel)
+    return {"internal-preview": "內部預覽版", "public-beta": "公開測試版", "stable": ""}[stage]
 
 
 def read_bundle(archive):
@@ -110,7 +116,7 @@ def build(args):
             f'!define VERSION "{version}"\n!define FILE_VERSION "{".".join(map(str, file_version(version)))}"\n'
             f'!define PUBLISHER "{PUBLISHER}"\n!define CHANNEL "{release["channel"]}"\n!define ARCHIVE_SHA256 "{sha}"\n'
             f'!define SETUP_ID "{version}-{sha[:12]}"\n'
-            f'!define CHANNEL_LABEL "{"內部預覽版" if preview else "公開測試版"}"\n'
+            f'!define CHANNEL_LABEL "{installer_label(version, release["channel"])}"\n'
             + ('!define SIGN_UNINSTALLER\n' if args.sign else ''), encoding='utf-8-sig')
         if args.sign:
             # NSIS 在產生 uninstall.exe 時呼叫（!uninstfinalize），傳入的 %1 已含引號。

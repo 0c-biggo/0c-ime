@@ -8,13 +8,12 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"sync"
 
-	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 	"github.com/0c-biggo/0c-ime/internal/eval"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
 // rankStats 是一組位置上參考字在單字候選的名次分布。
@@ -49,17 +48,19 @@ func (r rankStats) String() string {
 
 // runRank 量句子評測集裡每個位置的單字候選：組字錯的位置，參考字排第幾（要改字時要翻多遠）；
 // 組字對的位置，目前的字排第幾。另外列出錯字位置上「扣掉目前組字的字」的名次。
-func runRank(pack, reference, glob, split string, limit, workers int, out string) {
-	eng, err := datadir.Open(pack)
-	check(err)
-	ref := eng
-	if reference != "" {
-		ref, err = datadir.Open(reference)
-		check(err)
+func runRank(server, pack, reference, glob, split string, limit, workers int, out string) {
+	if reference == "" {
+		reference = pack
 	}
-	rd := eval.NewReader(ref.Model.Lex.(*lexicon.Compact), ref.Model.LM)
+	lex, sys, err := datapack.OpenCompact(reference)
+	check(err)
+	rd := eval.NewReader(lex, sys)
 	var chunks []string
-	files, _ := filepath.Glob(glob)
+	files, err := filepath.Glob(glob)
+	check(err)
+	if len(files) == 0 {
+		check(fmt.Errorf("找不到評測語料 %s", glob))
+	}
 	for _, p := range files {
 		f, err := os.Open(p)
 		check(err)
@@ -67,7 +68,8 @@ func runRank(pack, reference, glob, split string, limit, workers int, out string
 		for sc.Scan() {
 			chunks = append(chunks, eval.Chunks(sc.Text(), 2)...)
 		}
-		f.Close()
+		check(sc.Err())
+		check(f.Close())
 	}
 	sort.Strings(chunks)
 	chunks = slices.Compact(chunks)
@@ -86,81 +88,7 @@ func runRank(pack, reference, glob, split string, limit, workers int, out string
 		want, got   string
 		rank, other int
 	}
-	jobs := make(chan job)
-	var mu sync.Mutex
-	var results []result
-	var wg sync.WaitGroup
-	for w := 0; w < max(1, workers); w++ {
-		e := eng
-		if w > 0 {
-			e, err = datadir.Open(pack)
-			check(err)
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			s := e.Session(e.OpenSession())
-			for j := range jobs {
-				s.Handle(proto.Request{Type: proto.Cancel})
-				s.Handle(proto.Request{Type: proto.Pause, On: true})
-				var snap proto.Snapshot
-				for _, y := range j.reading {
-					for _, r := range string(y) {
-						snap = s.Handle(proto.Request{Type: proto.Symbol, Symbol: string(r)})
-					}
-					if y.ToneOf() == 1 {
-						snap = s.Handle(proto.Request{Type: proto.Symbol, Symbol: string(zhuyin.Tone1)})
-					}
-				}
-				typed := []rune(snap.Text())
-				want := []rune(j.text)
-				if len(typed) != len(want) {
-					continue
-				}
-				var local []result
-				for i := range want {
-					s.Handle(proto.Request{Type: proto.Cursor, To: i})
-					snap = s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-					if snap.Candidates == nil || snap.Candidates.Start != i { // 前方模式：游標在字的後面
-						if snap.Candidates != nil {
-							s.Handle(proto.Request{Type: proto.Key, Key: proto.KeyEscape})
-						}
-						s.Handle(proto.Request{Type: proto.Cursor, To: i + 1})
-						snap = s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-						if snap.Candidates == nil || snap.Candidates.Start != i {
-							if snap.Candidates != nil {
-								s.Handle(proto.Request{Type: proto.Key, Key: proto.KeyEscape})
-							}
-							continue
-						}
-					}
-					var items []string
-					for p := 0; p < snap.Candidates.Pages; p++ {
-						page := s.Handle(proto.Request{Type: proto.Page, Index: p})
-						if page.Candidates == nil {
-							break
-						}
-						for _, it := range page.Candidates.Items {
-							items = append(items, it.Text)
-						}
-					}
-					s.Handle(proto.Request{Type: proto.Key, Key: proto.KeyEscape})
-					rank := slices.Index(items, string(want[i])) + 1
-					other := 0 // 扣掉目前組字的字之後的名次
-					if rank > 0 {
-						other = rank
-						if k := slices.Index(items, string(typed[i])); k >= 0 && k+1 < rank {
-							other--
-						}
-					}
-					local = append(local, result{j.text, string(typed), i, string(want[i]), string(typed[i]), rank, other})
-				}
-				mu.Lock()
-				results = append(results, local...)
-				mu.Unlock()
-			}
-		}()
-	}
+	var jobs []job
 	skipped := 0
 	for _, c := range chunks {
 		reading, ok := rd.Annotate(c)
@@ -168,10 +96,55 @@ func runRank(pack, reference, glob, split string, limit, workers int, out string
 			skipped++
 			continue
 		}
-		jobs <- job{c, reading}
+		jobs = append(jobs, job{c, reading})
 	}
-	close(jobs)
-	wg.Wait()
+	results, err := nativeinput.Evaluate(server, pack, workers, jobs, nil, func(s *nativeinput.Evaluator, j job) ([]result, error) {
+		var snap proto.Snapshot
+		for _, y := range j.reading {
+			for _, symbol := range eval.Symbols(y) {
+				snap = s.Do(proto.Request{Type: proto.Symbol, Symbol: string(symbol)})
+			}
+		}
+		typed := []rune(snap.Text())
+		want := []rune(j.text)
+		if len(typed) != len(want) {
+			return nil, nil
+		}
+		var local []result
+		for i := range want {
+			s.Do(proto.Request{Type: proto.Cursor, To: i})
+			snap = s.Do(proto.Request{Type: proto.Candidates, Length: 1})
+			if snap.Candidates == nil || snap.Candidates.Start != i { // 前方模式：游標在字的後面
+				if snap.Candidates != nil {
+					s.Do(proto.Request{Type: proto.Key, Key: proto.KeyEscape})
+				}
+				s.Do(proto.Request{Type: proto.Cursor, To: i + 1})
+				snap = s.Do(proto.Request{Type: proto.Candidates, Length: 1})
+				if snap.Candidates == nil || snap.Candidates.Start != i {
+					if snap.Candidates != nil {
+						s.Do(proto.Request{Type: proto.Key, Key: proto.KeyEscape})
+					}
+					continue
+				}
+			}
+			items, err := pages(s, snap.Candidates)
+			if err != nil {
+				return nil, err
+			}
+			s.Do(proto.Request{Type: proto.Key, Key: proto.KeyEscape})
+			rank := slices.Index(items, string(want[i])) + 1
+			other := 0 // 扣掉目前組字的字之後的名次
+			if rank > 0 {
+				other = rank
+				if k := slices.Index(items, string(typed[i])); k >= 0 && k+1 < rank {
+					other--
+				}
+			}
+			local = append(local, result{j.text, string(typed), i, string(want[i]), string(typed[i]), rank, other})
+		}
+		return local, nil
+	})
+	check(err)
 	var wrong, wrongOther, right rankStats
 	for _, r := range results {
 		if r.want != r.got {

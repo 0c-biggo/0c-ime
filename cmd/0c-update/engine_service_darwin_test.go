@@ -23,20 +23,23 @@ func TestEnsureEngineServiceIgnoresRetiredSwitch(t *testing.T) {
 // pkg 的 postinstall 衍生的引擎會被 syspolicyd 終止（腳本目錄已刪）：安裝後改請更新 agent 啟動引擎；
 // agent 自己安裝（自動更新）或 kickstart 失敗（沒註冊、被關閉）時才直接啟動。
 func TestEngineAfterInstallAsksAgent(t *testing.T) {
-	savedSpawn, savedKick := spawnResident, kickstartAgent
-	t.Cleanup(func() { spawnResident, kickstartAgent = savedSpawn, savedKick })
+	savedSpawn, savedKick, savedReady := spawnResident, kickstartAgent, agentStartedEngine
+	t.Cleanup(func() { spawnResident, kickstartAgent, agentStartedEngine = savedSpawn, savedKick, savedReady })
 	t.Setenv("HOME", t.TempDir()) // 引擎 socket 不存在
 	for _, c := range []struct {
 		name, service         string
 		kickErr               error
+		ready                 bool
 		wantKicks, wantSpawns int
 	}{
-		{"安裝程式或終端機", "", nil, 1, 0},
-		{"agent 沒註冊或被關閉", "", errors.New("Could not find service"), 1, 1},
-		{"自動更新由 agent 安裝", agentLabel, nil, 0, 1},
+		{"安裝程式或終端機", "", nil, true, 1, 0},
+		{"agent 沒註冊或被關閉", "", errors.New("Could not find service"), false, 1, 1},
+		{"已接受但沒有啟動引擎", "", nil, false, 1, 1},
+		{"自動更新由 agent 安裝", agentLabel, nil, false, 0, 1},
 	} {
 		kicks, spawns := 0, 0
 		kickstartAgent = func() error { kicks++; return c.kickErr }
+		agentStartedEngine = func() bool { return c.ready }
 		spawnResident = func() error { spawns++; return nil }
 		t.Setenv("XPC_SERVICE_NAME", c.service)
 		engineAfterInstall(t.TempDir())

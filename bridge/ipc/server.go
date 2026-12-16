@@ -7,17 +7,26 @@ import (
 	"log"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
+// Backend 是舊版服務接收的操作，IPC 訊息與用戶端不依賴引擎實作。
+type Backend interface {
+	OpenSession() uint64
+	CloseSession(uint64)
+	Sessions() (total, composing int)
+	Do(uint64, proto.Request) (proto.Snapshot, error)
+	Vocab(proto.VocabRequest) proto.VocabResponse
+}
+
 // Server 在監聽器上為每個連線提供引擎服務。
 type Server struct {
-	Engine *engine.Engine
-	// OnCommit 在提交、明確刪除學習或更新表情排序後呼叫（例如排程存檔）。
+	Engine Backend
+	// OnCommit 在提交、復原或明確刪除學習、更新表情排序後呼叫（例如排程存檔）。
 	OnCommit func()
 	// OnForget 在明確刪除學習後、OnCommit 之後呼叫：使用者要求刪除的內容應盡快從磁碟上消失，
 	// 宿主不必等停止打字才存檔。
@@ -308,10 +317,12 @@ func (s *Server) do(env Envelope, sessions map[uint64]bool, startDrain *bool) Re
 		if err != nil {
 			return Reply{Error: err.Error()}
 		}
-		if (snap.Commit != "" || snap.PersonalChanged || env.Req.Type == proto.Forget) && s.OnCommit != nil {
+		removed := env.Req.Type == proto.Forget || (env.Req.Type == proto.Unlearn && env.Req.Word != "" && !strings.ContainsRune(env.Req.Word, '\t'))
+		restored := env.Req.Type == proto.UndoLearn && snap.Handled
+		if (snap.Commit != "" || snap.PersonalChanged || removed || restored) && s.OnCommit != nil {
 			s.OnCommit()
 		}
-		if (env.Req.Type == proto.Forget || snap.Forgot) && s.OnForget != nil {
+		if (removed || snap.Forgot) && s.OnForget != nil {
 			s.OnForget()
 		}
 		if snap.VocabChanged && s.OnVocab != nil { // 組字中加詞或反悔鍵（#123）
@@ -326,7 +337,7 @@ func (s *Server) do(env Envelope, sessions map[uint64]bool, startDrain *bool) Re
 			return Reply{Error: "缺少詞彙指令"}
 		}
 		resp := s.Engine.Vocab(*env.Vocab)
-		if resp.Changed && engine.LearningOp(env.Vocab.Op) { // 改的是學習資料（不再學、移除、恢復學習、復原）：照輸入法的忘記處理
+		if resp.Changed && proto.LearningOp(env.Vocab.Op) { // 改的是學習資料（不再學、移除、恢復學習、復原）：照輸入法的忘記處理
 			if s.OnCommit != nil {
 				s.OnCommit()
 			}

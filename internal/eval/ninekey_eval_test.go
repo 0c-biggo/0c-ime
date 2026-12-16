@@ -11,10 +11,10 @@ import (
 
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
-// TestNineKeyAccuracy 量注音九宮格（core/session/ninekey.go）的整句首選命中率與每個請求的處理時間，
+// TestNineKeyAccuracy 量注音九宮格（core/native/nine.c）的整句首選命中率與每個請求的處理時間，
 // 跟一般注音鍵盤比：
 //
 //   - nine：三星分組的九宮格，每個音節都按聲調鍵（聲調未指定）。
@@ -22,10 +22,10 @@ import (
 //   - toned：一般注音鍵，打聲調（一聲按空白的 ˉ）。
 //
 // 只用統計引擎（不接神經）、不學習（每句 cancel），聲調選填開、簡拼關（toneless 的單一注音不當簡拼）。
-// 命中是整句打完後組字區的文字（就是候選列的整句）等於參考句。時間是 session.Handle 一次的牆鐘時間，
-// 不含手機外殼每鍵另外要的候選清單。
+// 命中是整句打完後組字區的文字（就是候選列的整句）等於參考句。時間是 C 核心處理一次請求的牆鐘時間，
+// 不含管道往返與手機外殼另取的候選清單。
 //
-//	ZERO_C_PACK=<資料包目錄> ZERO_C_NINE_CASES=<文字\t讀音 的 TSV，逗號分隔多個> \
+//	ZC_NATIVE_BIN="$PWD/build/native" ZERO_C_PACK=<資料包目錄> ZERO_C_NINE_CASES=<文字\t讀音 的 TSV，逗號分隔多個> \
 //	  go test ./internal/eval -run TestNineKeyAccuracy -count=1 -v
 //
 // 兩個環境變數都要設，沒設時跳過。
@@ -38,12 +38,11 @@ func TestNineKeyAccuracy(t *testing.T) {
 	if files[0] == "" {
 		t.Skip("set ZERO_C_NINE_CASES to the cases to measure")
 	}
-	e, err := datadir.Open(pack)
-	if err != nil {
+	e := keyboardEvaluator(t, pack)
+	opts := nativeinput.Options{Layout: "standard", Toneless: true}
+	if err := e.FreshKeyboard(opts); err != nil {
 		t.Fatal(err)
 	}
-	e.Toneless, e.Abbreviation, e.PrefixCacheKeys = true, false, 512
-	id := e.OpenSession()
 	for _, file := range files {
 		cases := nineCases(t, file)
 		t.Logf("%s：%d 句", file, len(cases))
@@ -53,9 +52,10 @@ func TestNineKeyAccuracy(t *testing.T) {
 			for _, c := range cases {
 				var snap proto.Snapshot
 				for _, req := range nineRequests(arm, c.reading) {
-					start := time.Now()
-					snap, err = e.Do(id, req)
-					times = append(times, time.Since(start))
+					var took time.Duration
+					var err error
+					snap, took, err = e.Timed(req)
+					times = append(times, took)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -63,7 +63,7 @@ func TestNineKeyAccuracy(t *testing.T) {
 				if snap.Text() == c.text {
 					hits++
 				}
-				if _, err := e.Do(id, proto.Request{Type: proto.Cancel}); err != nil {
+				if _, _, err := e.Timed(proto.Request{Type: proto.Cancel}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -110,6 +110,9 @@ func nineCases(t *testing.T, path string) []nineCase {
 	}
 	if err := sc.Err(); err != nil {
 		t.Fatal(err)
+	}
+	if len(out) == 0 {
+		t.Fatalf("%s 沒有可評測的句子", path)
 	}
 	return out
 }

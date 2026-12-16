@@ -16,7 +16,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/internal/corpus"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 	"github.com/0c-biggo/0c-ime/internal/eval"
 )
 
@@ -133,11 +133,10 @@ func main() {
 	} else if !os.IsNotExist(e) {
 		check(e)
 	}
-	eng, e := datadir.Open(*pack)
+	lex, sys, e := datapack.OpenCompact(*pack)
 	check(e)
-	lex := eng.Model.Lex.(*lexicon.Compact)
 	probs := map[string]float64{}
-	lex.All(func(e lexicon.Entry) { probs[e.Surface] = eng.Model.LM.Uni(e.Surface) })
+	lex.All(func(e lexicon.Entry) { probs[e.Surface] = sys.Uni(e.Surface) })
 	vocab := corpus.NewVocab(probs)
 	counts := corpus.NewCounts()
 	df := map[uint32]uint64{}

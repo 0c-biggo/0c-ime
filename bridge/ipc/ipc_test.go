@@ -6,12 +6,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
@@ -79,22 +77,6 @@ func TestDrainKeepsEndpointUntilSaveAndResumesOnFailure(t *testing.T) {
 	t.Fatal("server did not resume after failed save")
 }
 
-func toyEngine(t *testing.T) *engine.Engine {
-	lf, _ := os.Open("../../testdata/toy/lexicon.tsv")
-	defer lf.Close()
-	lex, err := lexicon.Load(lf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mf, _ := os.Open("../../testdata/toy/lm.tsv")
-	defer mf.Close()
-	sys, err := lm.Load(mf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return engine.New(lex, sys)
-}
-
 func TestFrameRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
 	in := Envelope{Op: OpHandle, Session: 7, Req: &proto.Request{Type: proto.Key, Key: "j"}}
@@ -114,11 +96,12 @@ func TestFrameRoundTrip(t *testing.T) {
 
 func TestForgetSchedulesPersistenceWithoutCommit(t *testing.T) {
 	saves := 0
-	srv := &Server{Engine: toyEngine(t), OnCommit: func() { saves++ }}
+	eng := toyEngine(t)
+	srv := &Server{Engine: eng, OnCommit: func() { saves++ }}
 	sessions := map[uint64]bool{}
 	id := srv.do(Envelope{Op: OpOpen, Version: proto.Version}, sessions, new(bool)).Session
 	r := srv.do(Envelope{Op: OpHandle, Session: id, Req: &proto.Request{Type: proto.Forget, Word: "麻婆豆腐"}}, sessions, new(bool))
-	if !r.OK || saves != 1 || !srv.Engine.Model.Store.Tombstones["麻婆豆腐"] {
+	if !r.OK || saves != 1 {
 		t.Fatalf("刪除後即使沒有再提交文字，也必須排程保存 tombstone：%+v saves=%d", r, saves)
 	}
 }
@@ -126,14 +109,14 @@ func TestForgetSchedulesPersistenceWithoutCommit(t *testing.T) {
 // 設定程式的移除、不再學、恢復學習與復原改的是學習資料（#182）：照忘記盡快存 user.json，不存 vocab.json。
 func TestLearnedOpsSaveLearningData(t *testing.T) {
 	commits, forgets, vocabs := 0, 0, 0
-	srv := &Server{Engine: toyEngine(t), OnCommit: func() { commits++ }, OnForget: func() { forgets++ }, OnVocab: func() { vocabs++ }}
-	srv.Engine.Model.Store.Readings["麻婆豆腐\tㄇㄚˊ ㄆㄛˊ ㄉㄡˋ ㄈㄨˇ"] = true
+	eng := toyEngine(t)
+	srv := &Server{Engine: eng, OnCommit: func() { commits++ }, OnForget: func() { forgets++ }, OnVocab: func() { vocabs++ }}
 	sessions := map[uint64]bool{}
-	r := srv.do(Envelope{Op: OpVocab, Vocab: &engine.VocabRequest{Op: engine.VocabUnlearn, Texts: []string{"麻婆豆腐"}}}, sessions, new(bool))
+	r := srv.do(Envelope{Op: OpVocab, Vocab: &proto.VocabRequest{Op: proto.VocabUnlearn, Texts: []string{"麻婆豆腐"}}}, sessions, new(bool))
 	if !r.OK || r.Vocab.Undo == 0 || commits != 1 || forgets != 1 || vocabs != 0 {
 		t.Fatalf("%+v commits=%d forgets=%d vocabs=%d", r.Vocab, commits, forgets, vocabs)
 	}
-	r = srv.do(Envelope{Op: OpVocab, Vocab: &engine.VocabRequest{Op: engine.VocabLearnedUndo, Undo: r.Vocab.Undo}}, sessions, new(bool))
+	r = srv.do(Envelope{Op: OpVocab, Vocab: &proto.VocabRequest{Op: proto.VocabLearnedUndo, Undo: r.Vocab.Undo}}, sessions, new(bool))
 	if !r.OK || !r.Vocab.OK || commits != 2 || forgets != 2 || vocabs != 0 {
 		t.Fatalf("%+v commits=%d forgets=%d vocabs=%d", r.Vocab, commits, forgets, vocabs)
 	}
@@ -141,13 +124,14 @@ func TestLearnedOpsSaveLearningData(t *testing.T) {
 
 // 透過真的 unix socket 打完一段字：開 session、按鍵、提交；連線關閉後 session 一併關閉。
 func TestServerOverUnixSocket(t *testing.T) {
-	sock := filepath.Join(t.TempDir(), "zuin.sock")
+	sock := filepath.Join(socketTestDir(t), "zuin.sock")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	commits := 0
-	srv := &Server{Engine: toyEngine(t), OnCommit: func() { commits++ }}
+	var commits atomic.Int32
+	eng := toyEngine(t)
+	srv := &Server{Engine: eng, OnCommit: func() { commits.Add(1) }}
 	go srv.Serve(l)
 	defer l.Close()
 
@@ -185,8 +169,8 @@ func TestServerOverUnixSocket(t *testing.T) {
 		t.Errorf("%q %q", snap.Text(), snap.Suggestion)
 	}
 	r := call(Envelope{Op: OpHandle, Session: open.Session, Req: &proto.Request{Type: proto.Key, Key: proto.KeyEnter}})
-	if r.Snapshot.Commit != "麻婆" || commits != 1 {
-		t.Errorf("提交 %q，OnCommit %d 次", r.Snapshot.Commit, commits)
+	if r.Snapshot.Commit != "麻婆" || commits.Load() != 1 {
+		t.Errorf("提交 %q，OnCommit %d 次", r.Snapshot.Commit, commits.Load())
 	}
 	if r := call(Envelope{Op: OpHandle, Session: open.Session + 100, Req: &proto.Request{Type: proto.Cancel}}); r.OK {
 		t.Error("不屬於這個連線的 session 應拒絕")
@@ -195,14 +179,14 @@ func TestServerOverUnixSocket(t *testing.T) {
 	for deadline := time.Now().Add(2 * time.Second); srv.Conns() > 0 && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
-	if srv.Engine.Session(open.Session) != nil {
+	if n, _ := eng.Sessions(); n != 0 {
 		t.Error("連線關閉後 session 應一併關閉")
 	}
 }
 
 // 過渡期 server 同時服務新舊名稱：兩個監聽器共用引擎與連線計數，關掉其中一個不影響另一個的連線。
 func TestServerSharesEngineAcrossListeners(t *testing.T) {
-	dir := t.TempDir()
+	dir := socketTestDir(t)
 	srv := &Server{Engine: toyEngine(t)}
 	var conns []net.Conn
 	for _, name := range []string{"0c.sock", "zuin.sock"} {
@@ -235,7 +219,7 @@ func TestServerSharesEngineAcrossListeners(t *testing.T) {
 
 // 更新交接：有組字時不退出；組字結束後斷開連線並通知宿主；交接中的請求被拒，外殼會重連新版。
 func TestDrainWaitsForCompositionThenDisconnects(t *testing.T) {
-	sock := filepath.Join(t.TempDir(), "0c.sock")
+	sock := filepath.Join(socketTestDir(t), "0c.sock")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -376,5 +360,30 @@ func TestSettingsApplyWaitsForAllSessionsBeyondDrainTimeout(t *testing.T) {
 	case <-drained:
 	case <-time.After(time.Second):
 		t.Fatal("settings did not apply after the last field finished")
+	}
+}
+
+func TestLearningChangesScheduleSaveAfterPreviousFlush(t *testing.T) {
+	eng := toyEngine(t)
+	var events string
+	srv := &Server{Engine: eng, OnCommit: func() { events += "save " }, OnForget: func() { events += "urgent " }}
+	sessions := map[uint64]bool{}
+	id := srv.do(Envelope{Op: OpOpen, Version: proto.Version}, sessions, new(bool)).Session
+	for _, tc := range []struct {
+		req     proto.Request
+		handled bool
+		want    string
+	}{
+		{proto.Request{Type: proto.UndoLearn}, true, "save "},
+		{proto.Request{Type: proto.UndoLearn}, false, ""},
+		{proto.Request{Type: proto.Unlearn, Word: "想"}, true, "save urgent "},
+		{proto.Request{Type: proto.Unlearn}, true, ""},
+	} {
+		events = ""
+		in := Envelope{Op: OpHandle, Session: id, Req: &tc.req}
+		eng.steps = []backendStep{{Input: in, Output: Reply{OK: true, Snapshot: &proto.Snapshot{Handled: tc.handled}}}}
+		if r := srv.do(in, sessions, new(bool)); !r.OK || events != tc.want {
+			t.Fatalf("請求 %+v handled=%t，通知 %q，預期 %q", tc.req, tc.handled, events, tc.want)
+		}
 	}
 }

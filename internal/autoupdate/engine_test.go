@@ -16,9 +16,6 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
-	"github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
@@ -274,21 +271,10 @@ func TestPrepareCoreRejectsBrokenEngineAndWrongVersion(t *testing.T) {
 	}
 }
 
-func toyEngine(t *testing.T) *engine.Engine {
-	lf, _ := os.Open("../../testdata/toy/lexicon.tsv")
-	defer lf.Close()
-	lex, err := lexicon.Load(lf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mf, _ := os.Open("../../testdata/toy/lm.tsv")
-	defer mf.Close()
-	sys, err := lm.Load(mf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return engine.New(lex, sys)
-}
+// 更新器只查詢是否仍在組字。保留真實 socket、IPC 交接與釋放端點的時序。
+type idleBackend struct{ ipc.Backend }
+
+func (idleBackend) Sessions() (total, composing int) { return 0, 0 }
 
 func TestHealthAndDrainOverSocket(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "e.sock")
@@ -303,7 +289,7 @@ func TestHealthAndDrainOverSocket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &ipc.Server{Engine: toyEngine(t), Info: map[string]string{"version": "0.1.0-dev.18"}, DrainTimeout: 2 * time.Second}
+	srv := &ipc.Server{Engine: idleBackend{}, Info: map[string]string{"version": "0.1.0-dev.18"}, DrainTimeout: 2 * time.Second}
 	srv.OnDrained = func() { time.Sleep(300 * time.Millisecond); l.Close() } // 模擬存檔需要時間
 	go srv.Serve(l)
 	info, running, err := Health(dial)

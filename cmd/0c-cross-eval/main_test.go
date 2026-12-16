@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/0c-biggo/0c-ime/internal/eval"
+)
 
 func TestSplitPointKeepsReferenceWordBoundaries(t *testing.T) {
 	for _, c := range []struct {
@@ -13,7 +17,7 @@ func TestSplitPointKeepsReferenceWordBoundaries(t *testing.T) {
 		{[]string{"小籠包"}, 3, 0},
 		{nil, 0, 0},
 	} {
-		if got := splitPoint(c.words, c.n); got != c.want {
+		if got := eval.SplitPoint(c.words, c.n); got != c.want {
 			t.Fatalf("%v: %d want %d", c.words, got, c.want)
 		}
 	}

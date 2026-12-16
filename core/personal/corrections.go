@@ -376,7 +376,7 @@ func (m *Model) exactCorrections(syls []zhuyin.Syllable, local map[string]Correc
 	}
 }
 
-// forgetCorrections 清掉詞本身或左右鄰接詞符合 has 的更正（UnlearnAll）。
+// forgetCorrections 清掉詞本身或左右鄰接詞符合 has 的更正（Unlearn）。
 func (m *Model) forgetCorrections(has func(string) bool) {
 	r := m.recording()
 	for k, c := range m.Store.Corrections {

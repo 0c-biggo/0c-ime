@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/neural/bundle"
 	"github.com/0c-biggo/0c-ime/internal/neural/qsel"
 )
 
@@ -19,7 +20,7 @@ import (
 // 不讀使用者文字以外的任何東西、不寫檔、不連網。
 
 // ModelFile 是套件裡給原生 worker 的權重（由 model.onnx 轉出，見 internal/neural/qsel）。
-const ModelFile = "model.qsel"
+const ModelFile = bundle.ModelFile
 
 // 模型種類（qsel.h）
 const (

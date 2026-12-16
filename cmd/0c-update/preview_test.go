@@ -68,7 +68,19 @@ func TestVocabCommandsListedAndOpen(t *testing.T) {
 		t.Skip("只有 Linux 的個人資料目錄跟著 HOME，測試裡換得掉")
 	}
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // 沒有引擎：vocab 走檔案鎖模式
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	// 這裡只核對功能開關。沒有常駐引擎時由一次性服務回答 status。
+	exe := filepath.Join(os.Getenv("HOME"), ".local/bin/0c-server")
+	if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte(`#!/bin/sh
+test "$1" = -vocab-offline || exit 1
+cat >/dev/null
+echo '{"vocab":{"ok":true,"count":0,"limit":10000}}'
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(basePath(), 0o700); err != nil {
 		t.Fatal(err)
 	}

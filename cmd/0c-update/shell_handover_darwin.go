@@ -23,7 +23,7 @@ import (
 
 // 輸入法程式（0c.app）的交接，說明見 shell_handover_mac.go。
 //
-// 使用者自己安裝、回復、解除安裝時停手 2 秒就交接，最多等 10 秒；排程喚起（30 秒）與背景自動安裝只在使用者離開時
+// 安裝或回復時若仍選著靈犀，與排程喚起（30 秒）及背景自動安裝一樣，只在使用者離開時
 // （macUserAway）交接，同樣要沒有組字、停手 2 秒（解鎖時輸入密碼的按鍵不算組字，但也不在那一刻收掉）。
 const (
 	uiWaitInstall = 10 * time.Second
@@ -78,6 +78,7 @@ func retireMacShells(current string, wait time.Duration, whenAway bool) (int, []
 			return retired, nil
 		}
 	}
+	whenAway = whenAway || deferSelectedShell(current, inspectInputSource)
 	if whenAway && !userAway() {
 		return retired, todo // 使用中：不交接，也不在這裡空等
 	}

@@ -26,8 +26,8 @@ import (
 // 結束舊程式時，已經連著它的 App 不會自己換到新版：要等到焦點改變（切換 App、鎖定後解鎖、螢幕關閉後喚醒、
 // 螢幕保護程式結束）才連上新的；在那之前按的第一個鍵會以英文字母直接交給 App，沒有先啟動新版時整批按鍵都會
 // 漏成英文或被吃掉（#178，macOS 14／15／26 實測）。所以：
-//   - 使用者自己安裝、回復（終端機、.pkg、設定程式「立即安裝」）時，使用者正看著安裝程式，之後回到原本的 App
-//     就是一次焦點改變：停手後立即交接並啟動新版。
+//   - 使用者自己安裝或回復時也可能沒有切走原欄位。若目前仍選著靈犀，和背景更新一樣等使用者離開，
+//     先讓舊外殼接上新版引擎。使用其他輸入來源時，停手後立即交接並啟動新版。
 //   - 背景（排程、背景自動安裝）只在使用者離開時交接：這個帳號的螢幕已鎖定、螢幕保護程式或螢幕關閉中，或已切換
 //     到別的使用者（macConsoleAway）。回來時的解鎖、喚醒就是焦點改變，一個字都不會漏。使用中停手多久都不交接，
 //     舊程式搭新版引擎照常能打字，等下一次離開或重新登入。排程每 15 分鐘才喚起一次，0.2.4 起的輸入法程式在螢幕鎖定、
@@ -75,6 +75,24 @@ func retirableMacShells(procs []macShellProcess, args map[string]string, roots [
 // awayCheckEvery：awayOnly 多久重新問一次使用者在不在（每次都要跑 ioreg）。retireProcesses 每 200 毫秒一輪、
 // 每個程序各問一次停手多久，不必每次都重跑；晚一秒發現使用者回來也不會誤關，停手時間（idle）仍是每次即時讀的。
 const awayCheckEvery = time.Second
+
+// 目前欄位仍連著舊的 IMKit 外殼。即使新引擎已就緒，結束外殼後同欄位的第一鍵仍可能直接進 App。
+func deferSelectedShell(current string, inspect func(string, string) (inputSourceHealth, error)) bool {
+	if filepath.Base(current) != "0c" {
+		return false // 移除或回到舊版 Zuin
+	}
+	app := filepath.Dir(filepath.Dir(filepath.Dir(current)))
+	h, err := inspect(current, app)
+	if err != nil {
+		return false // 舊版沒有 --inspect-input-source，沿用原本的交接條件
+	}
+	for _, source := range h.Sources {
+		if source.Selected {
+			return true
+		}
+	}
+	return false
+}
 
 // awayOnly 讓交接只在使用者離開時進行：人在的時候一律當成剛按過鍵（停手 0 秒），不會送出結束要求。
 // 持續重新判斷（最多每 awayCheckEvery 一次）：等待中途使用者解鎖回來就停下。

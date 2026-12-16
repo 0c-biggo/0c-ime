@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
 	"github.com/0c-biggo/0c-ime/internal/installs"
 )
@@ -41,37 +42,32 @@ func TestActiveDataFollowsEngine(t *testing.T) {
 	writeManifest(t, personal, `{"dictionary":"old"}`)
 	writeManifest(t, l.SystemData(), `{"dictionary":"system"}`)
 
-	// 沒有任何安裝（開發、測試）：沿用以前的找法
-	if _, ok := activeDataIn(l); ok {
-		t.Fatal("沒有安裝時不決定")
+	check := func(server, data string) {
+		t.Helper()
+		if exe, dir := offlineEngineIn(l, base); exe != server || dir != data {
+			t.Fatalf("離線引擎 %q 與字典 %q，預期 %q 與 %q", exe, dir, server, data)
+		}
 	}
+	check("", personal)
 	// 只有系統安裝（官網版已解除安裝，留下字典）：用系統的字典，與引擎相同
 	writeExe(t, filepath.Join(l.Libexec, "0c-server"))
 	if server, args := l.Server(); server != filepath.Join(l.Libexec, "0c-server") || len(args) != 2 || args[1] != l.SystemData() {
 		t.Fatalf("引擎 %s %v", server, args)
 	}
-	if data, ok := activeDataIn(l); !ok || data != l.SystemData() {
-		t.Fatalf("data %q ok %v", data, ok)
-	}
+	check(filepath.Join(l.Libexec, "0c-server"), l.SystemData())
 	// 官網安裝的引擎也在：官網安裝優先，用它的字典；核心更新後是版本目錄裡的配對字典（engine.json）
 	writeExe(t, filepath.Join(l.Home, ".local/bin/0c-server"))
-	if data, ok := activeDataIn(l); !ok || data != personal {
-		t.Fatalf("data %q ok %v", data, ok)
-	}
+	check(filepath.Join(l.Home, ".local/bin/0c-server"), personal)
 	version := filepath.Join(base, "versions", "0.2.3-c-abc")
 	writeExe(t, filepath.Join(version, "0c-server"))
 	writeManifest(t, filepath.Join(version, "data"), `{"dictionary":"core"}`)
 	if err := enginedir.Write(base, enginedir.Current{Directory: "versions/0.2.3-c-abc", Version: "0.2.3"}); err != nil {
 		t.Fatal(err)
 	}
-	if data, ok := activeDataIn(l); !ok || data != filepath.Join(version, "data") {
-		t.Fatalf("data %q ok %v", data, ok)
-	}
+	check(filepath.Join(version, "0c-server"), filepath.Join(version, "data"))
 	// 官網版解除安裝（引擎移除、engine.json 與版本目錄留著）：回到系統安裝的字典，不跟著殘留的指標走
 	os.Remove(filepath.Join(l.Home, ".local/bin/0c-server"))
-	if data, ok := activeDataIn(l); !ok || data != l.SystemData() {
-		t.Fatalf("data %q ok %v", data, ok)
-	}
+	check(filepath.Join(l.Libexec, "0c-server"), l.SystemData())
 }
 
 // dataPackDir（models、vocab 共用）照著用：官網版解除安裝後留下字典與 engine.json，引擎是系統安裝的。
@@ -94,5 +90,30 @@ func TestDataPackDirAfterPersonalUninstall(t *testing.T) {
 	writeExe(t, filepath.Join(installs.LibexecDir, "0c-server"))
 	if got := dataPackDir(base); got != system {
 		t.Fatalf("dataPackDir = %s，引擎用的是 %s", got, system)
+	}
+}
+
+// 子行程可能已完成存檔才中斷。只有取得鎖前的忙碌狀態可以重試。
+func TestVocabOfflineDoesNotReplayUncertainWrite(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	exe := filepath.Join(home, ".local/bin/0c-server")
+	writeExe(t, exe)
+	for _, end := range []string{"exit 1", "echo '{'", "echo '{\"vocab\":{}}'"} {
+		const prefix = "#!/bin/sh\ncat >/dev/null\necho attempt >>\"$HOME/attempts\"\n"
+		if err := os.WriteFile(exe, []byte(prefix+end+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		_, err := vocabDo(noEngine, basePath(), proto.VocabRequest{Op: "remove", Texts: []string{"kubectl"}})
+		if err == nil {
+			t.Fatalf("未回報失敗：%s", end)
+		}
+		path := filepath.Join(home, "attempts")
+		if log, err := os.ReadFile(path); err != nil || string(log) != "attempt\n" {
+			t.Fatalf("執行次數不符：%q %v", log, err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

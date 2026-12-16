@@ -1,0 +1,41 @@
+{
+  "TestDrainDeliversFinalCommitReplyBeforeDisconnect": [
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"j"}},"output":{"ok":true,"snapshot":{"revision":1,"handled":true,"preedit":[{"text":"ㄨ","style":"pending","unfinished":true}],"cursor":{"rune":1,"utf16":1},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"i"}},"output":{"ok":true,"snapshot":{"revision":2,"handled":true,"preedit":[{"text":"ㄨㄛ","style":"pending","unfinished":true}],"cursor":{"rune":2,"utf16":2},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"3"}},"output":{"ok":true,"snapshot":{"revision":3,"handled":true,"preedit":[{"text":"我","style":"normal"}],"cursor":{"rune":1,"utf16":1},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"commit"}},"output":{"ok":true,"snapshot":{"revision":4,"handled":true,"commit":"我","cursor":{"rune":0,"utf16":0},"mode":"zhuyin"}}}
+  ],
+  "TestDrainTimeoutKeepsServing": [
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"a"}},"output":{"ok":true,"snapshot":{"revision":1,"handled":true,"preedit":[{"text":"ㄇ","style":"pending","unfinished":true}],"cursor":{"rune":1,"utf16":1},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"8"}},"output":{"ok":true,"snapshot":{"revision":2,"handled":true,"preedit":[{"text":"ㄇㄚ","style":"pending","unfinished":true}],"cursor":{"rune":2,"utf16":2},"mode":"zhuyin"}}}
+  ],
+  "TestDrainWaitsForCompositionThenDisconnects": [
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"a"}},"output":{"ok":true,"snapshot":{"revision":1,"handled":true,"preedit":[{"text":"ㄇ","style":"pending","unfinished":true}],"cursor":{"rune":1,"utf16":1},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"cancel"}},"output":{"ok":true,"snapshot":{"revision":2,"handled":true,"cursor":{"rune":0,"utf16":0},"mode":"zhuyin"}}}
+  ],
+  "TestForgetSchedulesPersistenceWithoutCommit": [
+    {"input":{"op":"handle","session":1,"req":{"type":"forget","word":"麻婆豆腐"}},"output":{"ok":true,"snapshot":{"revision":1,"handled":true,"cursor":{"rune":0,"utf16":0},"notices":["已撤銷與「麻婆豆腐」有關的學習"],"mode":"zhuyin"}}}
+  ],
+  "TestHostDrainReportsProgressAndTimeout": [
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"a"}},"output":{"ok":true,"snapshot":{"revision":1,"handled":true,"preedit":[{"text":"ㄇ","style":"pending","unfinished":true}],"cursor":{"rune":1,"utf16":1},"mode":"zhuyin"}}}
+  ],
+  "TestLearnedOpsSaveLearningData": [
+    {"input":{"op":"vocab","vocab":{"op":"unlearn","texts":["麻婆豆腐"]}},"output":{"ok":true,"vocab":{"ok":true,"version":0,"count":0,"limit":10000,"changed":true,"undo":1}}},
+    {"input":{"op":"vocab","vocab":{"op":"learned-undo","undo":1}},"output":{"ok":true,"vocab":{"ok":true,"version":0,"count":0,"limit":10000,"changed":true}}}
+  ],
+  "TestServerOverUnixSocket": [
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"a"}},"output":{"ok":true,"snapshot":{"revision":1,"handled":true,"preedit":[{"text":"ㄇ","style":"pending","unfinished":true}],"cursor":{"rune":1,"utf16":1},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"8"}},"output":{"ok":true,"snapshot":{"revision":2,"handled":true,"preedit":[{"text":"ㄇㄚ","style":"pending","unfinished":true}],"cursor":{"rune":2,"utf16":2},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"6"}},"output":{"ok":true,"snapshot":{"revision":3,"handled":true,"preedit":[{"text":"嘛","style":"normal"}],"cursor":{"rune":1,"utf16":1},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"q"}},"output":{"ok":true,"snapshot":{"revision":4,"handled":true,"preedit":[{"text":"嘛","style":"normal"},{"text":"ㄆ","style":"pending","unfinished":true}],"cursor":{"rune":2,"utf16":2},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"i"}},"output":{"ok":true,"snapshot":{"revision":5,"handled":true,"preedit":[{"text":"嘛","style":"normal"},{"text":"ㄆㄛ","style":"pending","unfinished":true}],"cursor":{"rune":3,"utf16":3},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"6"}},"output":{"ok":true,"snapshot":{"revision":6,"handled":true,"preedit":[{"text":"麻婆","style":"partial"}],"cursor":{"rune":2,"utf16":2},"suggestion":"豆腐","mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"Enter"}},"output":{"ok":true,"snapshot":{"revision":7,"handled":true,"commit":"麻婆","cursor":{"rune":0,"utf16":0},"mode":"zhuyin"}}}
+  ],
+  "TestSettingsApplyWaitsForAllSessionsBeyondDrainTimeout": [
+    {"input":{"op":"handle","session":1,"req":{"type":"key","key":"a"}},"output":{"ok":true,"snapshot":{"revision":1,"handled":true,"preedit":[{"text":"ㄇ","style":"pending","unfinished":true}],"cursor":{"rune":1,"utf16":1},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":2,"req":{"type":"key","key":"a"}},"output":{"ok":true,"snapshot":{"revision":1,"handled":true,"preedit":[{"text":"ㄇ","style":"pending","unfinished":true}],"cursor":{"rune":1,"utf16":1},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":1,"req":{"type":"cancel"}},"output":{"ok":true,"snapshot":{"revision":2,"handled":true,"cursor":{"rune":0,"utf16":0},"mode":"zhuyin"}}},
+    {"input":{"op":"handle","session":2,"req":{"type":"cancel"}},"output":{"ok":true,"snapshot":{"revision":2,"handled":true,"cursor":{"rune":0,"utf16":0},"mode":"zhuyin"}}}
+  ]
+}

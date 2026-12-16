@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
+	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
 )
 
@@ -29,7 +29,7 @@ type Server struct {
 	Unavailable func() string
 	// Save 在指令改了詞彙（VocabResponse.Changed）之後、回應之前呼叫，把 vocab.json 寫好（#196）：
 	// API 回成功時檔案已經寫入。回傳錯誤時這次請求回 not_saved（HTTP 500）；記憶體裡的修改留著，
-	// 由宿主記下、交接或結束前再存。0c-server 一定要給；nil 只給測試。
+	// 由宿主記下、交接或結束前再存。Doer 已保證存檔時可省略。
 	Save func() error
 
 	lastUsed atomic.Int64
@@ -44,7 +44,7 @@ type savingDoer struct {
 	save func() error
 }
 
-func (d savingDoer) Vocab(req engine.VocabRequest) engine.VocabResponse {
+func (d savingDoer) Vocab(req proto.VocabRequest) proto.VocabResponse {
 	resp := d.Doer.Vocab(req)
 	if resp.OK && resp.Changed && d.save != nil {
 		if err := d.save(); err != nil {

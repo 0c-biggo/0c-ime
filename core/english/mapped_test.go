@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"hash/crc32"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -197,6 +198,21 @@ func TestMapRejectsMalformed(t *testing.T) {
 		if _, err := Map(resum(bad), nil); err == nil {
 			t.Errorf("%s：改過的內容被接受", name)
 		}
+	}
+	// 縮寫索引改成越界：等於詞數、32 位元 int 會變負數的值與最大值都要擋下，不能 panic。
+	for _, idx := range []uint32{uint32(c.n), math.MaxInt32 + 1, math.MaxUint32} {
+		bad := bytes.Clone(data)
+		binary.LittleEndian.PutUint32(bad[offsetOf(c.contracted):], idx)
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("縮寫索引 %d：panic %v", idx, r)
+				}
+			}()
+			if _, err := Map(resum(bad), nil); err == nil {
+				t.Fatalf("縮寫索引 %d（詞數 %d）被接受", idx, c.n)
+			}
+		}()
 	}
 	// 節點指標改成越界（大於節點數）：要回錯誤，不能 panic。根的 child、第三個節點的 next，
 	// 以及每個節點的 child 與 next 都改一次。

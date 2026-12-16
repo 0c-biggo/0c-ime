@@ -5,38 +5,14 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/0c-biggo/0c-ime/core/rerank"
 	"github.com/godbus/dbus/v5"
 )
 
-// digitScorer 記下每個請求帶不帶「游標前一個字是阿拉伯數字」（#337）。
-type digitScorer struct {
-	mu   sync.Mutex
-	last *bool
-}
-
-func (d *digitScorer) Score(r rerank.Request) ([]float64, error) {
-	d.mu.Lock()
-	v := r.DigitBefore
-	d.last = &v
-	d.mu.Unlock()
-	return make([]float64, len(r.Candidates)), nil
-}
-
-func (d *digitScorer) take() *bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	v := d.last
-	d.last = nil
-	return v
-}
-
-// digitEngine：外殼宣告前文確認（同出貨的預設），引擎接一個宣告 DigitContext 的評分器。
-func digitEngine(t *testing.T) (*engine, *digitScorer) {
+// 外殼宣告前文確認（同出貨的預設）。TestIPCIBus 另驗證 C 引擎傳給評分器的 DigitBefore。
+func digitEngine(t *testing.T) *engine {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "0c-ibus-")
 	if err != nil {
@@ -49,10 +25,8 @@ func digitEngine(t *testing.T) (*engine, *digitScorer) {
 	e := &engine{svc: svc, path: enginePrefix + "1", session: newSession(c, true)}
 	svc.focused = e
 	eng := toyEngine(t)
-	sc := &digitScorer{}
-	eng.Rerank = rerank.Options{Scorer: sc, Weight: 1, ContextRunes: rerank.MaxContextRunes, DigitContext: true}
 	t.Cleanup(startServer(t, sock, eng))
-	return e, sc
+	return e
 }
 
 // 英數模式打 3（交還應用程式）、切回注音打「豆腐」：選字模型收到旗標。中間有快捷鍵或失焦（點到別處的重設）時，
@@ -69,7 +43,7 @@ func TestDigitBeforeSurvivesToggleButNotShortcutsOrFocus(t *testing.T) {
 		{"點到別處的重設", func(e *engine) { e.finish("reset") }, false},
 		{"刪掉數字", func(e *engine) { e.processKey(keyBackSpace, 0, 0) }, false},
 	} {
-		e, sc := digitEngine(t)
+		e := digitEngine(t)
 		e.toggleMode()
 		if e.processKey('3', 0, 0) {
 			t.Fatal("英數模式的 3 應交還應用程式")
@@ -81,14 +55,12 @@ func TestDigitBeforeSurvivesToggleButNotShortcutsOrFocus(t *testing.T) {
 			c.between(e)
 		}
 		e.toggleMode()
-		sc.take()
-		typeKeys(e, "2.4zj3") // ㄉㄡˋ ㄈㄨˇ
-		got := sc.take()
-		if got == nil {
-			t.Fatalf("%s：沒有送評分（組字 %q）", c.name, e.preedit)
+		if e.session.digitPassed != c.want {
+			t.Fatalf("%s：外殼數字前文 %v", c.name, e.session.digitPassed)
 		}
-		if *got != c.want {
-			t.Fatalf("%s：DigitBefore %v", c.name, *got)
+		typeKeys(e, "2.4zj3") // ㄉㄡˋ ㄈㄨˇ
+		if e.preedit != "豆腐" {
+			t.Fatalf("%s：組字 %q", c.name, e.preedit)
 		}
 	}
 }

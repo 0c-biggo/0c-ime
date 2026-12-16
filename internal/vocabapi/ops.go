@@ -1,5 +1,5 @@
 // Package vocabapi 是自訂詞彙的本機 HTTP API（#126）：同一份操作定義產生 REST 路由、/openapi.json、
-// /docs 與 MCP 工具（/mcp，Streamable HTTP）。實際的修改交給引擎（engine.Vocab，唯一的寫入者）。
+// /docs 與 MCP 工具（/mcp，Streamable HTTP）。實際的修改交給引擎（唯一的寫入者）。
 //
 // 只綁 127.0.0.1、資料端點要 Bearer token、檢查 Host 與 Origin、不回 CORS 標頭；
 // 只能動自訂詞與片語，碰不到設定、更新與自動學到的資料。
@@ -11,13 +11,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
+	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
 )
 
 // Doer 執行詞彙指令；0c-server 傳入引擎本身。
 type Doer interface {
-	Vocab(engine.VocabRequest) engine.VocabResponse
+	Vocab(proto.VocabRequest) proto.VocabResponse
 }
 
 // Op 是一個操作：REST 與 MCP 工具同名、同一份輸入輸出。
@@ -57,7 +57,7 @@ type suggestInput struct {
 }
 
 type suggestOutput struct {
-	Annotations []engine.Annotation `json:"annotations" desc:"每個詞的建議讀音；chars 裡 ambiguous 為 true 的字是破音字，請依語境挑選或問使用者；unknown 為 true 表示有字查不到讀音；english 為 true 表示是英文詞，加入時不給讀音"`
+	Annotations []proto.Annotation `json:"annotations" desc:"每個詞的建議讀音；chars 裡 ambiguous 為 true 的字是破音字，請依語境挑選或問使用者；unknown 為 true 表示有字查不到讀音；english 為 true 表示是英文詞，加入時不給讀音"`
 }
 
 type addInput struct {
@@ -89,7 +89,7 @@ type removeSnippetsInput struct {
 }
 
 type batchesOutput struct {
-	Batches []engine.BatchSummary `json:"batches" desc:"最近的修改，新的在前；最多保留 50 批"`
+	Batches []proto.BatchSummary `json:"batches" desc:"最近的修改，新的在前；最多保留 50 批"`
 }
 
 type undoInput struct {
@@ -112,7 +112,7 @@ func decode[T any](in json.RawMessage) (T, *vocab.Error) {
 	return v, nil
 }
 
-func run(d Doer, req engine.VocabRequest) (engine.VocabResponse, *vocab.Error) {
+func run(d Doer, req proto.VocabRequest) (proto.VocabResponse, *vocab.Error) {
 	resp := d.Vocab(req)
 	if !resp.OK {
 		return resp, resp.Error
@@ -120,7 +120,7 @@ func run(d Doer, req engine.VocabRequest) (engine.VocabResponse, *vocab.Error) {
 	return resp, nil
 }
 
-func changed(d Doer, req engine.VocabRequest) (any, *vocab.Error) {
+func changed(d Doer, req proto.VocabRequest) (any, *vocab.Error) {
 	req.Source = vocab.SourceAssistant // 經 API 的修改一律標成 AI 助手，管理頁可以篩選、整批復原
 	resp, err := run(d, req)
 	if err != nil {
@@ -139,7 +139,7 @@ var Ops = []Op{
 			if err != nil {
 				return nil, err
 			}
-			resp, e := run(d, engine.VocabRequest{Op: engine.VocabList, Query: q.Query, Offset: q.Offset, Limit: q.Limit})
+			resp, e := run(d, proto.VocabRequest{Op: proto.VocabList, Query: q.Query, Offset: q.Offset, Limit: q.Limit})
 			if e != nil {
 				return nil, e
 			}
@@ -156,7 +156,7 @@ var Ops = []Op{
 			if len(q.Words) > vocab.MaxBatchItems {
 				return nil, &vocab.Error{Code: vocab.CodeLimitBatch, Item: -1, Limit: vocab.MaxBatchItems, Msg: "一次最多 500 個詞"}
 			}
-			resp, e := run(d, engine.VocabRequest{Op: engine.VocabAnnotate, Texts: q.Words})
+			resp, e := run(d, proto.VocabRequest{Op: proto.VocabAnnotate, Texts: q.Words})
 			if e != nil {
 				return nil, e
 			}
@@ -175,7 +175,7 @@ var Ops = []Op{
 			for i, w := range q.Words {
 				entries[i] = vocab.Entry{Text: w.Word, Readings: w.Readings}
 			}
-			return changed(d, engine.VocabRequest{Op: engine.VocabAdd, Words: entries})
+			return changed(d, proto.VocabRequest{Op: proto.VocabAdd, Words: entries})
 		}},
 	{Name: "remove_words", Summary: "刪除自訂詞", Method: "POST", Path: "/v1/words/remove", Write: true,
 		Description: "刪除一批自訂詞。不存在的詞會讓整批拒絕。",
@@ -185,13 +185,13 @@ var Ops = []Op{
 			if err != nil {
 				return nil, err
 			}
-			return changed(d, engine.VocabRequest{Op: engine.VocabRemove, Texts: q.Words})
+			return changed(d, proto.VocabRequest{Op: proto.VocabRemove, Texts: q.Words})
 		}},
 	{Name: "list_snippets", Summary: "列出我的片語", Method: "GET", Path: "/v1/snippets",
 		Description: "列出「我的片語」：常用字串、地址、簽名等，使用者在注音模式按 = 從選單選取。",
 		Output:      snippetsOutput{},
 		call: func(d Doer, in json.RawMessage) (any, *vocab.Error) {
-			resp, e := run(d, engine.VocabRequest{Op: engine.VocabPhrases})
+			resp, e := run(d, proto.VocabRequest{Op: proto.VocabPhrases})
 			if e != nil {
 				return nil, e
 			}
@@ -205,7 +205,7 @@ var Ops = []Op{
 			if err != nil {
 				return nil, err
 			}
-			resp, e := run(d, engine.VocabRequest{Op: engine.VocabPhraseAdd, Texts: q.Snippets, Source: vocab.SourceAssistant})
+			resp, e := run(d, proto.VocabRequest{Op: proto.VocabPhraseAdd, Texts: q.Snippets, Source: vocab.SourceAssistant})
 			if e != nil {
 				return nil, e
 			}
@@ -219,7 +219,7 @@ var Ops = []Op{
 			if err != nil {
 				return nil, err
 			}
-			resp, e := run(d, engine.VocabRequest{Op: engine.VocabPhraseRemove, IDs: q.IDs, Source: vocab.SourceAssistant})
+			resp, e := run(d, proto.VocabRequest{Op: proto.VocabPhraseRemove, IDs: q.IDs, Source: vocab.SourceAssistant})
 			if e != nil {
 				return nil, e
 			}
@@ -229,7 +229,7 @@ var Ops = []Op{
 		Description: "列出最近的修改（新的在前），包含使用者自己、組字中加入與 AI 助手做的修改。",
 		Output:      batchesOutput{},
 		call: func(d Doer, in json.RawMessage) (any, *vocab.Error) {
-			resp, e := run(d, engine.VocabRequest{Op: engine.VocabBatches})
+			resp, e := run(d, proto.VocabRequest{Op: proto.VocabBatches})
 			if e != nil {
 				return nil, e
 			}
@@ -243,13 +243,13 @@ var Ops = []Op{
 			if err != nil {
 				return nil, err
 			}
-			return changed(d, engine.VocabRequest{Op: engine.VocabUndo, Batch: q.Batch})
+			return changed(d, proto.VocabRequest{Op: proto.VocabUndo, Batch: q.Batch})
 		}},
 	{Name: "status", Summary: "詞彙狀態", Method: "GET", Path: "/v1/status",
 		Description: "自訂詞總數、上限與版本。",
 		Output:      statusOutput{},
 		call: func(d Doer, in json.RawMessage) (any, *vocab.Error) {
-			resp, e := run(d, engine.VocabRequest{Op: engine.VocabStatus})
+			resp, e := run(d, proto.VocabRequest{Op: proto.VocabStatus})
 			if e != nil {
 				return nil, e
 			}

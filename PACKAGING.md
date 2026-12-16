@@ -13,7 +13,7 @@
 |---|---|
 | `assets/data/` | `lexicon.bin`、`lm.bin`、manifest、NOTICE、資料報告與英文字典子包 |
 | `SOURCE-RELEASE.json` | 檔案清單、tag／commit 與固定清單 |
-| 其他目錄 | Go 核心、平台外殼、推論 worker、建置工具與測試 |
+| 其他目錄 | C17 引擎、Go 工具與更新程式、平台外殼、推論 worker、建置工具與測試 |
 | 模型 tarball：`models/select/`、`models/punct/` | 已配對的 ONNX 權重、vocab、manifest、模型卡與授權 |
 | 模型 tarball：`MODELS-RELEASE.json` | 模型檔案清單，以及對應的 tag／commit、模型與配對 lock、字典 manifest 雜湊 |
 
@@ -33,14 +33,13 @@ tar -xJf 0c-ime-models-<版本>.tar.xz   # 選用：神經選字與補標點
 sha256sum -c SHA256SUMS
 tar -xJf 0c-ime-<版本>.tar.xz
 cd 0c-ime-<版本>
-mkdir -p build
-go build -trimpath -ldflags '-X main.buildVersion=<版本>' -o build/0c-server ./cmd/0c-server
+make native-server NATIVE_OUT=build NATIVE_VERSION=<版本>
 go build -trimpath -o build/0c-cli ./cmd/0c-cli
 build/0c-server -check-data -data assets/data
 build/0c-cli -data assets/data
 ```
 
-Go module 相依須預先備妥，之後可用 `GOPROXY=off GOSUMDB=off` 離線建置；不需要 `.git` 或重新編譯 bigram。平台外殼依各平台 README 建置。
+0.9.0 起常駐引擎 `0c-server` 是 C17 程式（[C17 核心](core/native/README.md)），建置需要 C 編譯器、`make`、`python3`、`awk` 與 `libssl-dev`；`0c-cli` 會啟動同目錄的 `0c-server`。`0c-update`、`0c-ibus`、`0c-mcp` 仍是 Go 程式。Go module 相依須預先備妥，之後可用 `GOPROXY=off GOSUMDB=off` 離線建置；不需要 `.git` 或重新編譯 bigram。平台外殼依各平台 README 建置。
 
 要把外殼（Fcitx5、IBus）、引擎、設定程式與字典整套裝到系統目錄時，用根目錄的 `make build PREFIX=/usr VERSION=<版本>` 與 `make install PREFIX=/usr VERSION=<版本> DESTDIR=<暫存根目錄>`；這種安裝由套件管理員更新，不會自己檢查或下載更新。變數、安裝路徑與建置／執行相依見 [Linux 系統安裝](platforms/linux-system/README.md)。
 

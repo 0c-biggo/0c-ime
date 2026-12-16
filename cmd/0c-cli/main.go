@@ -11,14 +11,12 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
 	"github.com/0c-biggo/0c-ime/core/layout"
-	"github.com/0c-biggo/0c-ime/core/personal"
 	"github.com/0c-biggo/0c-ime/core/proto"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
-	"github.com/0c-biggo/0c-ime/internal/simplified"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
+	"github.com/0c-biggo/0c-ime/internal/transcript"
 )
 
 const help = `直接輸入按鍵（預設標準注音排列，-keyboard-layout eten 為倚天 41 鍵、hsu 為許氏；空白鍵是一聲），按 Enter 送出這一行的按鍵。
@@ -35,7 +33,15 @@ const help = `直接輸入按鍵（預設標準注音排列，-keyboard-layout e
 例：fup y3ru/3  → ㄑㄧㄣ ㄗˇ ㄐㄧㄥˇ      a86qi6 → ㄇㄚˊ ㄆㄛˊ      up e9  → ㄧㄣ ㄍㄞ（注意結尾空白）`
 
 func main() {
-	data := flag.String("data", "testdata/toy", "資料目錄（含 lexicon.tsv、lm.tsv）")
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "0c-cli:", err)
+		os.Exit(1)
+	}
+}
+
+func run() (err error) {
+	server := flag.String("server", "", "C 引擎路徑（預設使用 ZC_NATIVE_BIN 或與 0c-cli 同目錄的 0c-server）")
+	data := flag.String("data", "testdata/toy", "資料包或 TSV 目錄（含 lexicon.tsv、lm.tsv）")
 	user := flag.String("user", "", "個人資料檔（JSON）；空白表示不保存")
 	replay := flag.String("replay", "", "重播 JSONL 請求檔，把快照寫到標準輸出後結束")
 	record := flag.String("record", "", "把本次操作的請求錄成 JSONL")
@@ -63,91 +69,87 @@ func main() {
 	keyboardLayout := flag.String("keyboard-layout", "standard", "鍵盤排列：standard、eten（倚天 41 鍵，停用混打與 = 開 Emoji）、hsu（許氏，停用混打）、pinyin（漢語拼音，停用混打）或 xiaohe（小鶴雙拼，停用混打）。重播需使用相同排列")
 	flag.Parse()
 
-	eng, err := datadir.Open(*data)
-	check(err)
-	eng.MixedInput = *mixedInput
-	eng.EnglishAutocomplete = *englishAutocomplete
-	eng.Toneless = *toneless
+	var opts nativeinput.Options
+	opts.MixedInput = *mixedInput
+	opts.EnglishAutocomplete = *englishAutocomplete
+	opts.Toneless = *toneless
 	if *candidateLayout != "vertical" && *candidateLayout != "grid" {
-		check(fmt.Errorf("未知選字排列 %q", *candidateLayout))
+		return fmt.Errorf("未知選字排列 %q", *candidateLayout)
 	}
 	if *emojiShortcut != "off" && *emojiShortcut != "equals" {
-		check(fmt.Errorf("未知表情快捷鍵 %q", *emojiShortcut))
+		return fmt.Errorf("未知表情快捷鍵 %q", *emojiShortcut)
 	}
 	if *candidateLayout == "grid" {
-		eng.CandidateColumns = 5
+		opts.CandidateColumns = 5
 	}
-	eng.EmojiShortcut = *emojiShortcut
-	eng.EmojiEqualsFirst = *emojiEqualsFirst
-	eng.EscKeepComposition = !*escClear
-	eng.SpaceInsertsSpace = !*spaceSelects
-	eng.AdvanceAfterSelect = *advanceAfterSelect
+	opts.DisableEmoji = *emojiShortcut == "off"
+	opts.HideEquals = !*emojiEqualsFirst
+	opts.EscKeepComposition = !*escClear
+	opts.SpaceInsertsSpace = !*spaceSelects
+	opts.AdvanceAfterSelect = *advanceAfterSelect
 	if *candidateCursor != "after" && *candidateCursor != "before" {
-		check(fmt.Errorf("未知的修改字詞位置 %q（before、after）", *candidateCursor))
+		return fmt.Errorf("未知的修改字詞位置 %q（before、after）", *candidateCursor)
 	}
-	eng.CandidateBeforeCursor = *candidateCursor == "before"
-	eng.CtrlPunct = *ctrlPunct || *allSymbolsHalfwidth
-	eng.ShiftSymbolHalfwidth = *shiftSymbolHalfwidth || *allSymbolsHalfwidth
-	eng.AllSymbolsHalfwidth = *allSymbolsHalfwidth
+	opts.CandidateBeforeCursor = *candidateCursor == "before"
+	opts.CtrlPunct = *ctrlPunct || *allSymbolsHalfwidth
+	opts.ShiftSymbolHalfwidth = *shiftSymbolHalfwidth || *allSymbolsHalfwidth
+	opts.AllSymbolsHalfwidth = *allSymbolsHalfwidth
 	if *allSymbolsHalfwidth {
-		eng.Toneless = false
+		opts.Toneless = false
 	}
-	eng.CJKLatinSpace = *cjkLatinSpace
-	eng.CJKDigitSpace = *cjkDigitSpace
-	eng.ZhuyinErrorHint = *zhuyinErrorHint
-	eng.NoLearning = !*personalLearning
-	eng.CapsLockEnglish = *capsLockEnglish
-	if *outputSimplified {
-		eng.Simplified, err = simplified.TW2S()
-		check(err)
-	}
+	opts.CJKLatinSpace = *cjkLatinSpace
+	opts.CJKDigitSpace = *cjkDigitSpace
+	opts.ZhuyinErrorHint = *zhuyinErrorHint
+	opts.NoLearning = !*personalLearning
+	opts.CapsLockEnglish = *capsLockEnglish
+	opts.OutputSimplified = *outputSimplified
 	if *selectionKeys != "1234567890" && *selectionKeys != "1234qweras" && *selectionKeys != "asdfghjkl;" {
-		check(fmt.Errorf("未知選字鍵 %q", *selectionKeys))
+		return fmt.Errorf("未知選字鍵 %q", *selectionKeys)
 	}
-	eng.SelectionKeys = *selectionKeys
+	opts.SelectionKeys = *selectionKeys
 	kb, ok := layout.ByName(*keyboardLayout)
 	if !ok {
-		check(fmt.Errorf("未知鍵盤排列 %q（standard、eten、hsu、pinyin、xiaohe）", *keyboardLayout))
+		return fmt.Errorf("未知鍵盤排列 %q（standard、eten、hsu、pinyin、xiaohe）", *keyboardLayout)
 	}
-	eng.Layout = kb
+	opts.Layout = kb.Name()
+	var config fuzzy.Config
 	for _, id := range strings.FieldsFunc(*fuzzyPairs, func(r rune) bool { return r == ',' }) {
 		id, mode, _ := strings.Cut(strings.TrimSpace(id), "=")
 		p, ok := fuzzy.ParsePair(id)
 		if !ok {
-			check(fmt.Errorf("未知的模糊音配對 %q", id))
+			return fmt.Errorf("未知的模糊音配對 %q", id)
 		}
 		m := fuzzy.Select
 		if mode != "" {
 			if m, ok = fuzzy.ParseMode(mode); !ok {
-				check(fmt.Errorf("未知的模糊音模式 %q（off、select、auto）", mode))
+				return fmt.Errorf("未知的模糊音模式 %q（off、select、auto）", mode)
 			}
 		}
-		eng.Fuzzy = eng.Fuzzy.With(p, m)
+		config = config.With(p, m)
 	}
-	userReadOnly := false
-	if *user != "" {
-		var newer *personal.NewerFormatError
-		if err := datadir.LoadUser(eng, *user); errors.As(err, &newer) {
-			fmt.Fprintln(os.Stderr, "個人資料由較新版本寫成，本次不讀入也不存檔：", err)
-			userReadOnly = true
-		} else {
-			check(err)
-		}
+	opts.SetFuzzy(config)
+	opts.Replay = *replay != ""
+	input, err := nativeinput.Open(*server, *data, *user, opts)
+	if err != nil {
+		return err
 	}
-	if *replay != "" {
+	defer func() { err = errors.Join(err, input.Close()) }()
+	if opts.Replay {
 		f, err := os.Open(*replay)
-		check(err)
+		if err != nil {
+			return err
+		}
 		defer f.Close()
-		check(eng.Replay(f, os.Stdout))
-		return
+		return transcript.Replay(f, os.Stdout, input.Do)
 	}
-	eng.Model.Now = func() int64 { return time.Now().Unix() }
 
 	var rec *os.File
 	if *record != "" {
 		rec, err = os.Create(*record)
-		check(err)
-		defer rec.Close()
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, rec.Close()) }()
 		if *mixedInput {
 			fmt.Fprintln(rec, "# 重播需要相同的混打設定：0c-cli -mixed-input")
 		}
@@ -169,7 +171,7 @@ func main() {
 		if *advanceAfterSelect {
 			fmt.Fprintln(rec, "# 重播需要相同的選字後游標設定：0c-cli -advance-after-select")
 		}
-		if eng.CandidateBeforeCursor {
+		if opts.CandidateBeforeCursor {
 			fmt.Fprintln(rec, "# 重播需要相同的修改字詞位置：0c-cli -candidate-cursor before")
 		}
 		if *outputSimplified {
@@ -196,27 +198,27 @@ func main() {
 		if kb != layout.Standard {
 			fmt.Fprintf(rec, "# 重播需要相同的鍵盤排列：0c-cli -keyboard-layout %s\n", *keyboardLayout)
 		}
-		if key := eng.Fuzzy.Key(); key != "" {
+		if key := config.Key(); key != "" {
 			fmt.Fprintf(rec, "# 重播需要相同的模糊音設定：0c-cli -fuzzy %s\n", *fuzzyPairs) // 重播時 # 行是註解
 		}
 	}
-	id := eng.OpenSession()
 	mode := proto.ModeZhuyin
-	do := func(r proto.Request) {
+	do := func(r proto.Request) error {
 		if rec != nil {
-			b, _ := json.Marshal(r)
-			fmt.Fprintf(rec, "%s\n", b)
+			if err := json.NewEncoder(rec).Encode(r); err != nil {
+				return err
+			}
 		}
-		snap, err := eng.Do(id, r)
-		check(err)
+		snap, err := input.Do(r)
+		if err != nil {
+			return err
+		}
 		render(snap)
 		if snap.Mode != mode {
 			mode = snap.Mode
 			fmt.Printf("  〔%s〕\n", map[string]string{proto.ModeZhuyin: "注音", proto.ModeEnglish: "英文"}[mode])
 		}
-		if (snap.Commit != "" || snap.PersonalChanged || r.Type == proto.Forget) && *user != "" && !userReadOnly {
-			check(datadir.SaveUser(eng, *user))
-		}
+		return nil
 	}
 
 	fmt.Println("靈犀注音（0c）CLI。輸入 :help 看說明。")
@@ -225,10 +227,14 @@ func main() {
 		line := in.Text()
 		switch {
 		case line == "":
-			do(proto.Request{Type: proto.Commit})
+			if err := do(proto.Request{Type: proto.Commit}); err != nil {
+				return err
+			}
 		case !strings.HasPrefix(line, ":") || strings.TrimSpace(line[1:]) == "": // 只有「:」（Shift＋; 的標點）照字面送
 			for _, k := range line {
-				do(proto.Request{Type: proto.Key, Key: string(k)})
+				if err := do(proto.Request{Type: proto.Key, Key: string(k)}); err != nil {
+					return err
+				}
 			}
 		default:
 			f := strings.Fields(line[1:])
@@ -239,52 +245,68 @@ func main() {
 				return ""
 			}
 			num := func() int { n, _ := strconv.Atoi(arg()); return n }
+			var req proto.Request
 			switch f[0] {
 			case "q":
-				return
+				return nil
 			case "help":
 				fmt.Println(help)
+				continue
 			case "c":
-				do(proto.Request{Type: proto.Candidates, Length: num()})
+				req = proto.Request{Type: proto.Candidates, Length: num()}
 			case "n":
-				do(proto.Request{Type: proto.Select, Index: num()})
+				req = proto.Request{Type: proto.Select, Index: num()}
 			case "p":
-				do(proto.Request{Type: proto.Page, Index: num()})
+				req = proto.Request{Type: proto.Page, Index: num()}
 			case "x":
-				do(proto.Request{Type: proto.Close})
+				req = proto.Request{Type: proto.Close}
 			case "tab":
-				do(proto.Request{Type: proto.Key, Key: proto.KeyTab})
+				req = proto.Request{Type: proto.Key, Key: proto.KeyTab}
 			case "k":
-				do(proto.Request{Type: proto.Key, Key: arg()})
+				req = proto.Request{Type: proto.Key, Key: arg()}
 			case "bs":
-				do(proto.Request{Type: proto.Backspace})
+				req = proto.Request{Type: proto.Backspace}
 			case "esc":
-				do(proto.Request{Type: proto.Cancel})
+				req = proto.Request{Type: proto.Cancel}
 			case "to":
-				do(proto.Request{Type: proto.Cursor, To: num()})
+				req = proto.Request{Type: proto.Cursor, To: num()}
 			case "forget":
-				do(proto.Request{Type: proto.Forget, Word: arg()})
+				req = proto.Request{Type: proto.Forget, Word: arg()}
 			case "pause":
-				do(proto.Request{Type: proto.Pause, On: arg() == "on"})
+				req = proto.Request{Type: proto.Pause, On: arg() == "on"}
 			case "shift":
-				do(proto.Request{Type: proto.Toggle})
+				req = proto.Request{Type: proto.Toggle}
 			case "caps":
-				do(proto.Request{Type: proto.CapsLock, On: arg() == "on"})
+				req = proto.Request{Type: proto.CapsLock, On: arg() == "on"}
 			case "why":
-				changes := eng.Session(id).AutoChanges()
+				changes, err := input.AutoChanges()
+				if err != nil {
+					return err
+				}
 				if len(changes) == 0 {
 					fmt.Println("  目前沒有自動近音修正")
 				}
 				for _, c := range changes {
 					fmt.Println("  " + c.String())
 				}
+				continue
 			case "learned":
-				fmt.Println("  個人片語：", strings.Join(eng.Session(id).Learned(), "、"))
+				words, err := input.Learned()
+				if err != nil {
+					return err
+				}
+				fmt.Println("  個人片語：", strings.Join(words, "、"))
+				continue
 			default:
 				fmt.Println("  不認得的指令；:help 看說明")
+				continue
+			}
+			if err := do(req); err != nil {
+				return err
 			}
 		}
 	}
+	return in.Err()
 }
 
 // render 把快照畫成一行：⟦鎖定⟧ ~修正~ 前綴… (未完成符號) ｜游標 ░補全建議
@@ -362,12 +384,5 @@ func render(s proto.Snapshot) {
 		} else {
 			fmt.Printf("  候選（第 %d/%d 頁，位置 %d 起 %d 字）：%s\n", c.Page+1, c.Pages, c.Start, c.Length, strings.Join(items, " "))
 		}
-	}
-}
-
-func check(err error) {
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-cli:", err)
-		os.Exit(1)
 	}
 }

@@ -21,6 +21,22 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def prepare_feed(root, update, fault):
+    # 安裝前新版更新器會查詢已簽章索引。用 E2E 測試金鑰在隔離桌面提供相同套件。
+    repo = Path(__file__).resolve().parents[3]
+    root.mkdir()
+    for command in ('0c-release', '0c-e2e-feed'):
+        subprocess.run(['go', 'build', '-o', root / command, './cmd/' + command], cwd=repo, check=True)
+    for name in ('feed-server.pem', 'feed-server.key'):
+        (root / name).write_bytes((repo / 'testdata/e2e' / name).read_bytes())
+    for serial, archive in enumerate((update, fault), 1):
+        if archive:
+            subprocess.run([root / '0c-release', 'feed', '-key', repo / 'testdata/e2e/release-test.key',
+                            '-serial', str(serial), '-valid', '48h', '-kind', 'shell',
+                            '-out', root / f'{serial}.json', '-asset',
+                            f'{archive.resolve()}=https://127.0.0.1:8443/{archive.name}'], check=True)
+
+
 def inside(menu=False, shell_update=False, shell_manual=False, shell_recover=False,shell_legacy=False,kimpanel=False,icons=False,english_autocomplete=False,left_shift=False):
     if not Path('/tmp/0c-desktop-sandbox').is_file():
         raise RuntimeError('The inner test must run in the private bubblewrap mount')
@@ -64,6 +80,10 @@ def inside(menu=False, shell_update=False, shell_manual=False, shell_recover=Fal
         while any(running(pid) for pid in engines) and time.monotonic()<deadline:
             time.sleep(.05)
     try:
+        if shell_update:
+            feed = Path('/tmp/0c-feed')
+            processes.append(subprocess.Popen([feed / '0c-e2e-feed', '-addr', '127.0.0.1:8443', '-root', feed,
+                                               '-cert', feed / 'feed-server.pem', '-key', feed / 'feed-server.key']))
         if icons:
             conf = home / '.config/fcitx5/conf'
             conf.mkdir(parents=True, exist_ok=True)
@@ -92,7 +112,10 @@ def inside(menu=False, shell_update=False, shell_manual=False, shell_recover=Fal
         env['DISPLAY']=':99'
         deadline=time.monotonic()+10
         while not Path('/tmp/.X11-unix/X99').exists() and time.monotonic()<deadline: time.sleep(.05)
-        if processes[0].poll() is not None: raise RuntimeError('Private Xvfb failed to start')
+        if processes[-1].poll() is not None or not Path('/tmp/.X11-unix/X99').exists():
+            raise RuntimeError('Private Xvfb failed to start')
+        if shell_update and processes[0].poll() is not None:
+            raise RuntimeError('Private update feed failed to start')
         if menu or icons:
             processes.append(subprocess.Popen(['/usr/bin/python3','/tmp/0c-test/tray_menu.py','watcher','/tmp/0c-tray'],env=env))
             time.sleep(.5)
@@ -155,6 +178,8 @@ def main():
     result.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory(prefix='0c-desktop-') as temp:
         scratch=Path(temp); (scratch/'home').mkdir(); (scratch/'marker').touch()
+        if args.shell_update:
+            prepare_feed(scratch / 'feed', args.shell_update, args.shell_fault)
         # This bus is private to the network/PID/mount namespace. The host AppArmor
         # policy filesystem cannot be queried through the read-only namespace.
         (scratch/'bus.conf').write_text('<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen>'
@@ -164,7 +189,8 @@ def main():
                  '--ro-bind','/','/','--bind',str(scratch/'home'),str(Path.home()),'--tmpfs','/tmp','--tmpfs','/run','--proc','/proc','--dev','/dev',
                  '--ro-bind',str(bundle),'/tmp/0c-bundle','--ro-bind',str(Path(__file__).resolve().parent),'/tmp/0c-test',
                  '--bind',str(result),'/tmp/0c-results','--ro-bind',str(scratch/'marker'),'/tmp/0c-desktop-sandbox','--ro-bind',str(scratch/'bus.conf'),'/tmp/0c-bus.conf','--unsetenv','XDG_RUNTIME_DIR','--chdir','/tmp/0c-test',
-                 *(['--ro-bind',str(args.shell_update.resolve()),'/tmp/0c-update-b.tar.gz'] if args.shell_update else []),
+                 *(['--ro-bind',str(args.shell_update.resolve()),'/tmp/0c-update-b.tar.gz',
+                    '--ro-bind',str(scratch/'feed'),'/tmp/0c-feed'] if args.shell_update else []),
                  *(['--ro-bind',str(args.shell_fault.resolve()),'/tmp/0c-update-f.tar.gz'] if args.shell_fault else []),
                  *(['--ro-bind',str(args.shell_updater.resolve()),'/tmp/0c-update-test'] if args.shell_updater else []),
                  'dbus-run-session','--config-file=/tmp/0c-bus.conf','--','/usr/bin/python3','/tmp/0c-test/desktop_test.py','--inside'] + (['--english-autocomplete'] if args.english_autocomplete else []) + (['--left-shift'] if args.left_shift else []) + (['--icons'] if args.icons else []) + (['--menu'] if args.menu else []) + (['--kimpanel'] if args.kimpanel else []) + (['--shell-update=/tmp/0c-update-b.tar.gz'] if args.shell_update else []) + (['--shell-manual'] if args.shell_manual else []) + (['--shell-recover'] if args.shell_recover else []) + (['--shell-legacy'] if args.shell_legacy else [])

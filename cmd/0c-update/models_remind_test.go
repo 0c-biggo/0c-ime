@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/models"
-	"github.com/0c-biggo/0c-ime/internal/neural"
+	"github.com/0c-biggo/0c-ime/internal/neural/bundle"
 )
 
 // 配對目錄在、引擎正在用，但 paired.json 是舊的 models.lock 配的（例如換新 revision 的下載在權重放好、配對還沒放上去
@@ -60,7 +60,7 @@ func TestModelsRemindRecordsCheckedState(t *testing.T) {
 	if models.EngineShouldCheck(f.env.base, dict, time.Now()) {
 		t.Fatal("下載完成時已記下狀態，交接後的新引擎不必再叫")
 	}
-	os.Remove(filepath.Join(filepath.Dir(f.env.data), "neural", neural.WorkerName()))
+	os.Remove(filepath.Join(filepath.Dir(f.env.data), "neural", bundle.WorkerName()))
 	f.env.store().SaveRemind(models.Remind{Stopped: models.StopDownloaded}) // 例如舊的紀錄：沒有處理過的狀態
 	if !models.EngineShouldCheck(f.env.base, dict, time.Now()) {
 		t.Fatal("還沒處理過這個狀態：叫一次")

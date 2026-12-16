@@ -20,6 +20,7 @@ class UpgradeTests(unittest.TestCase):
         self.base.mkdir(parents=True)
         self.files = {
             "build/0c-server": self.home / ".local/bin/0c-server",
+            "build/0c-vocab-api": self.home / ".local/bin/0c-vocab-api",
             "build/0c-trace": self.home / ".local/bin/0c-trace",
             "build/lib0c.so": self.home / ".local/lib/fcitx5/lib0c.so",
         }
