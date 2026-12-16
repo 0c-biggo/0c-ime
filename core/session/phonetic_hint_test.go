@@ -44,6 +44,32 @@ func TestPhoneticTabPreviewAcceptAndLiteralEnter(t *testing.T) {
 	}
 }
 
+// 「→ 也接受改字建議」（GitHub PR #121）：開著時句尾的 → 接受注音拼字修正，同 Tab；關著或游標不在最後時不改字。
+func TestRightArrowAcceptsPhoneticFixWhenEnabled(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		s := splitTypoSession()
+		s.RightAcceptsRewrite = on
+		requirePhoneticPreview(t, fzType(s, typoReading), "一年難盡", "一言難盡", 0)
+		want := "一年難盡"
+		if on {
+			want = "一言難盡"
+		}
+		if snap := key(s, proto.KeyRight); snap.Text() != want || snap.Commit != "" {
+			t.Fatalf("on=%v：%+v，要 %q", on, snap, want)
+		}
+		if got := key(s, proto.KeyEnter).Commit; got != want {
+			t.Fatalf("on=%v：送出 %q，要 %q", on, got, want)
+		}
+	}
+	s := splitTypoSession()
+	s.RightAcceptsRewrite = true
+	fzType(s, typoReading)
+	key(s, proto.KeyLeft)
+	if snap := key(s, proto.KeyRight); snap.Text() != "一年難盡" {
+		t.Fatalf("游標不在最後卻改了字：%+v", snap)
+	}
+}
+
 func TestPhoneticTabCompatibleManualChoiceAndUndo(t *testing.T) {
 	for _, undoKey := range []string{proto.KeyBackspace, proto.KeyEscape} {
 		s := splitTypoSession()
