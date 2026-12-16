@@ -10,7 +10,7 @@ import (
 // （platforms/windows/installer/setup.nsi）靠這個結束碼分辨「要擋下並說明」與「檢查本身沒跑成」。
 var errOtherAccount = errors.New("系統管理員權限由另一個帳號確認")
 
-// otherAccountExit 是 errOtherAccount 的結束碼；其他錯誤都是 1。
+// otherAccountExit 也用於 check-account 查到的既有安裝衝突（#413）。
 const otherAccountExit = 3
 
 // installsForOtherAccount 判斷這次安裝是不是其實會裝在另一個帳號（#199）。Windows 的安裝把程式、收據、自動更新、

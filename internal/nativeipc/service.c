@@ -151,6 +151,7 @@ static bool input_info(zc_service *s, zc_ipc_info *out) {
         zc_ipc_info_set(out,"esc_clear",boolean(!o->esc_keep_composition)) &&
         zc_ipc_info_set(out,"space_selects",boolean(!o->space_inserts_space)) &&
         zc_ipc_info_set(out,"advance_after_select",boolean(o->advance_after_select)) &&
+        zc_ipc_info_set(out,"right_accepts_rewrite",boolean(o->right_accepts_rewrite)) &&
         zc_ipc_info_set(out,"candidate_cursor",o->candidate_before_cursor ? "before" : "after") &&
         zc_ipc_info_set(out,"candidate_layout",o->candidate_columns>=9 ? "horizontal" :
                         o->candidate_columns>1 ? "grid" : "vertical") &&

@@ -267,6 +267,11 @@ void zc_rerank(zc_ranking *r, const zc_rerank_options *opt, zc_decoder *d,
     if (opt->observe && (start || !last)) return;
     char buf[4*ZC_SEQ_CONTEXT+1];
     const char *ctx=context(document,opt->context_runes,before,count,buf+sizeof(buf)-1);
+    // 單字前只有整數時，讓「3 枚」和「3枚」採用相同的模型前文。
+    bool digits_only=n==1 && d->after_number && d->number_width!=ZC_UNSEEN_ID &&
+                     !ctx[strspn(ctx,"0123456789 ")];
+    if (digits_only && d->number_end!=ZC_UNSEEN_ID && *ctx && buf[sizeof(buf)-2]==' ')
+        buf[sizeof(buf)-2]=0;
     if (n==1 && (!*ctx || !opt->model.text_mode || opt->text_weight<=0)) return;
     zc_hypothesis exact[ZC_SEQ_MAX];
     zc_reading_row lattice[ZC_SEQ_MAX];
@@ -330,6 +335,11 @@ void zc_rerank(zc_ranking *r, const zc_rerank_options *opt, zc_decoder *d,
     double scores[ZC_SEQ_CANDIDATES];
     if (!score(r,&opt->model,&q,scores)) goto done;
     double weight=n==1 ? opt->text_weight : (*ctx || q.digit_before) ? opt->weight : fmin(opt->weight,n<=3 ? 0.5 : 1);
+    // 只有數字、沒有文字前文時，單字模型容易把各位數都當作同一種搭配。
+    // 詞庫已觀察到這個位數與首選的搭配，採用短句缺前文時的權重上限。
+    if (digits_only &&
+        zc_lm_bi(d->lm,d->number_width,zc_lm_find(d->lm,rows[0].text,strlen(rows[0].text)))>0)
+        weight=fmin(weight,0.5);
     bool blocked[ZC_SEQ_CANDIDATES]={0};
     veto(d,input,n,rows,kept,scores,weight,blocked);
     if (abbreviated || (nine && !spellings)) {

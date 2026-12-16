@@ -17,6 +17,7 @@ if [ "$(uname -s)-$MACHINE" = Darwin-x86_64 ] && [ "$(sysctl -n sysctl.proc_tran
 fi
 case "$(uname -s)-$MACHINE" in
     Linux-x86_64) URL='@URL_LINUX_AMD64@'; SUM='@SHA_LINUX_AMD64@' ;;
+    Linux-aarch64) URL='@URL_LINUX_ARM64@'; SUM='@SHA_LINUX_ARM64@' ;;
     Darwin-arm64) URL='@URL_DARWIN_ARM64@'; SUM='@SHA_DARWIN_ARM64@' ;;
     Darwin-x86_64) URL='@URL_DARWIN_AMD64@'; SUM='@SHA_DARWIN_AMD64@' ;;
     *) fail "目前不支援 $(uname -s) $(uname -m)。" ;;

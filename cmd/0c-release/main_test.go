@@ -68,6 +68,10 @@ func TestFeedSignsRealBundleMetadata(t *testing.T) {
 	if f.Version != "0.1.0-dev.18" || len(f.Assets) != 2 || f.Assets[0].OS != "linux" || f.Assets[1].OS != "windows" {
 		t.Fatalf("feed %+v", f)
 	}
+	// 只有 amd64 的舊索引仍有效，arm64 的新安裝與自動更新都不能拿到它。
+	if _, err := f.Select("linux", "arm64"); err == nil || f.Resolve("linux", "arm64", "0.1.0-dev.17", "").Asset != nil {
+		t.Fatal("舊索引不應為 arm64 選到其他架構")
+	}
 	// 個別平台改種類：Linux 先發 core 換更新器，Windows 照常 shell（#92、#93）。
 	split := filepath.Join(dir, "split.json")
 	if err := feed([]string{"-key", key, "-serial", "4", "-out", split, "-kind", "shell", "-kind-for", "linux=core",
@@ -92,6 +96,13 @@ func TestFeedSignsRealBundleMetadata(t *testing.T) {
 	f, err = update.VerifySignedFeed(body, sig, []ed25519.PublicKey{priv.Public().(ed25519.PublicKey)}, time.Now(), 0)
 	if err != nil || len(f.Assets) != 2 || f.Assets[0].Kind != "core" || f.Assets[1].Kind != "core" {
 		t.Fatalf("every Linux arch must be core: %+v %v", f, err)
+	}
+	for arch, want := range map[string]string{"amd64": "https://s3.example/l.tar.gz", "arm64": "https://s3.example/a.tar.gz"} {
+		install, err := f.Select("linux", arch)
+		offer := f.Resolve("linux", arch, "0.1.0-dev.17", "0.1.0-dev.17")
+		if err != nil || install.URL != want || offer.Asset == nil || offer.Asset.URL != want || offer.Asset.SHA256 != install.SHA256 {
+			t.Fatalf("linux/%s 的新安裝與自動更新選包錯誤：%+v %+v %v", arch, install, offer, err)
+		}
 	}
 	for _, bad := range []string{"linux", "linux=both", "darwin=core"} {
 		err := feed([]string{"-key", key, "-serial", "5", "-out", split, "-kind-for", bad, "-asset", linux + "=https://s3.example/l.tar.gz"})

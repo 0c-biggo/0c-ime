@@ -272,6 +272,7 @@ int run_driver(int argc, char **argv) {
         opts.error_hint=false;
     }
     // 逐項測試開關，不改變其他鍵盤設定。
+    if (flags&(1<<20)) opts.right_accepts_rewrite=true;
     if (flags&(1<<22)) opts.abbreviation=true;
     if (flags&(1<<23)) opts.hide_equals=true;
     if (flags&(1<<24)) opts.cjk_digit_space=true;

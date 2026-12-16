@@ -36,6 +36,7 @@ func main() {
 	flag.Float64Var(&o.UnigramAlpha, "alpha", o.UnigramAlpha, "詞頻平滑：每個詞加上的虛擬次數")
 	flag.Float64Var(&o.AttestedMass, "attested-mass", o.AttestedMass, "高頻字的可考讀音依詞庫的讀音比例估計，沒有詞例時的單字分數（#320，混合詞頻單位；0 為固定等級值）")
 	flag.IntVar(&o.BigramMax, "bigram-max", o.BigramMax, "bigram 保留上限（熵剪枝；0 為不剪枝）")
+	flag.StringVar(&o.NumberContext, "number-context", "", "0c-corpus 的阿拉伯數字搭配 TSV，空白不加入")
 	flag.StringVar(&o.CuratedBigram, "curated-bigram", "", "人工 bigram 檔（如 data/lm/curated-bigram.tsv）：與混合值取最大值、不剪枝；只當逐案補丁，空白為不用")
 	flag.Float64Var(&o.PruneMu, "prune-mu", 0.7, "剪枝時假設的執行期內插權重 μ")
 	flag.StringVar(&o.PruneBy, "prune-by", "entropy", "剪枝排序標準：entropy、joint、ratio")

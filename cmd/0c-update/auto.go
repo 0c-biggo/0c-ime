@@ -620,7 +620,7 @@ func autoCommand(action string, args []string) (resultErr error) {
 	handOverUI(uiWaitAuto)
 	if action == "auto" && !*login && !*asJSON && !*report {
 		// #351 macOS：安裝後舊的輸入法程式交接完，檢查一次靈犀注音的輸入來源仍可選取，不行就重新登記。背景更新由舊版的
-		// 更新器安裝，這一步要等新版的穩定副本下一次喚起才做，所以放在每次背景喚起、每次安裝只做一次。
+		// 更新器安裝，這一步要等新版的穩定副本下一次喚起才做，所以放在每次背景喚起。每次安裝只做一輪，查詢失敗時補查一次。
 		checkInputSourceAfterHandover(base)
 	}
 	if *login {
@@ -971,7 +971,7 @@ func statusMap(base, installed string, dial autoupdate.Dialer) map[string]any {
 		for _, p := range fuzzy.Pairs() {
 			fuzzyModes[p.ID()] = st.FuzzyConfig().Mode(p).String()
 		}
-		out["settings"] = map[string]any{"selection": st.Selection, "punctuation": st.Punctuation, "document_context": st.DocumentContext, "mixed_input": st.MixedInput, "english_autocomplete": st.EnglishAutocomplete, "left_shift": st.LeftShift, "shift_tap_ms": st.ShiftTapMillis(), "esc_clear": st.EscClear, "space_selects": st.SpaceSelects, "advance_after_select": st.AdvanceAfterSelect, "output_simplified": st.OutputSimplified, "simplified_hotkey": st.SimplifiedHotkey, "ctrl_punctuation": st.CtrlPunctuation, "shift_symbol_halfwidth": st.ShiftSymbolHalfwidth, "all_symbols_halfwidth": st.AllSymbolsHalfwidth, "cjk_latin_space": st.CJKLatinSpace, "cjk_digit_space": st.CJKDigitSpace, "zhuyin_error_hint": st.ZhuyinErrorHint, "personal_learning": st.PersonalLearning, "caps_lock_english": st.CapsLockEnglish, "mode_switch_hint": st.ModeSwitchHint, "candidate_size": st.CandidateSize, "toneless": st.Toneless, "keyboard_layout": st.KeyboardLayout, "fuzzy": fuzzyModes}
+		out["settings"] = map[string]any{"selection": st.Selection, "punctuation": st.Punctuation, "document_context": st.DocumentContext, "mixed_input": st.MixedInput, "english_autocomplete": st.EnglishAutocomplete, "left_shift": st.LeftShift, "shift_tap_ms": st.ShiftTapMillis(), "esc_clear": st.EscClear, "space_selects": st.SpaceSelects, "advance_after_select": st.AdvanceAfterSelect, "right_accepts_rewrite": st.RightAcceptsRewrite, "output_simplified": st.OutputSimplified, "simplified_hotkey": st.SimplifiedHotkey, "ctrl_punctuation": st.CtrlPunctuation, "shift_symbol_halfwidth": st.ShiftSymbolHalfwidth, "all_symbols_halfwidth": st.AllSymbolsHalfwidth, "cjk_latin_space": st.CJKLatinSpace, "cjk_digit_space": st.CJKDigitSpace, "zhuyin_error_hint": st.ZhuyinErrorHint, "personal_learning": st.PersonalLearning, "caps_lock_english": st.CapsLockEnglish, "mode_switch_hint": st.ModeSwitchHint, "candidate_size": st.CandidateSize, "toneless": st.Toneless, "keyboard_layout": st.KeyboardLayout, "fuzzy": fuzzyModes}
 	}
 	return out
 }

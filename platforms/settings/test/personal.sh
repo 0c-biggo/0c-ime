@@ -63,10 +63,11 @@ stop_app
 
 # ---- 引擎沒在跑：取消不動作；確認後刪檔與備份，vocab.json 保留 ----
 personal_home poff
+cp "$(base_of poff)/vocab.json" "$(home_of poff)/before.json"
 plaunch poff vocab
 if window_up; then
   ready
-  tabs $((PVNAV + 1)); xdotool key Right; sleep 1.5   # 分頁列 → 靈犀學到的
+  tabs "$PVNAV"; xdotool key Right; sleep 1.5   # 離線時「匯入」停用，少一個 Tab
   pshot personal-card
   xdotool key Tab space; sleep 1; pshot personal-confirm   # 引擎沒在跑：清單讀不到，下一個控制項就是「清除…」
   xdotool key space; sleep 1                       # 焦點在「取消」
@@ -78,7 +79,7 @@ if window_up; then
   sleep 1; pshot personal-done
   check "升級前的個人詞庫備份一起刪（Linux）" test ! -e "$(base_of poff)/backups/0c-install-abcd1234/personal/user.json"
   check "升級前的個人詞庫備份一起刪（Windows 形式）" test ! -e "$(base_of poff)/backups/windows-1234/user.json"
-  check "自訂詞彙保留" bash -c "HOME='$(home_of poff)' '$UPDATE_BIN' vocab list -json | grep -q '\"word\":\"ls\"'"
+  check "離線清除後自訂詞彙逐位元組保留" cmp "$(home_of poff)/before.json" "$(base_of poff)/vocab.json"
   check "備份裡的自訂詞彙保留" test -s "$(base_of poff)/backups/0c-install-abcd1234/personal/vocab.json"
 else bad "poff/vocab 視窗沒有出現"; cat /tmp/app-poff-vocab.log; fi
 stop_app

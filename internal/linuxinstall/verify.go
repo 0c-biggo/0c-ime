@@ -10,7 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -204,6 +207,9 @@ func RuntimeCheck(bundle string, r *Release) error {
 		return err
 	}
 	if strings.Contains(out.Stdout, "not found") {
+		if need := newerRuntime(out.Stdout); need != "" {
+			return fmt.Errorf("這台電腦的 Linux 版本太舊，官網套件的 Fcitx5 外殼無法執行（需要 %s）。請升級系統，或用原始碼在這台電腦建置：https://github.com/0c-biggo/0c-ime\n%s", need, out.Stdout)
+		}
 		return fmt.Errorf("外殼缺少執行期函式庫：\n%s", out.Stdout)
 	}
 	if strings.Contains(out.Stdout, "undefined symbol") {
@@ -216,6 +222,31 @@ func RuntimeCheck(bundle string, r *Release) error {
 		return fmt.Errorf("外殼與這台電腦的 Fcitx5 版本不相容，Fcitx5 會無法載入：\n%s", strings.Join(missing, "\n"))
 	}
 	return nil
+}
+
+var missingVersion = regexp.MustCompile("version [`'](GLIBC|GLIBCXX)_([0-9]+(?:\\.[0-9]+)+)' not found")
+
+// newerRuntime 從 ldd 的輸出找出外殼需要、這台電腦的 glibc 與 libstdc++ 沒有的最高版本（GitHub #117，Ubuntu 22.04）；
+// 缺的是整個函式庫、不是版本太舊時回傳空字串。
+func newerRuntime(ldd string) string {
+	highest := map[string][]int{}
+	for _, m := range missingVersion.FindAllStringSubmatch(ldd, -1) {
+		var v []int
+		for _, part := range strings.Split(m[2], ".") {
+			n, _ := strconv.Atoi(part)
+			v = append(v, n)
+		}
+		if slices.Compare(v, highest[m[1]]) > 0 {
+			highest[m[1]] = v
+		}
+	}
+	var need []string
+	for _, lib := range []struct{ tag, name string }{{"GLIBC", "glibc "}, {"GLIBCXX", "libstdc++ 的 GLIBCXX_"}} {
+		if v := highest[lib.tag]; v != nil {
+			need = append(need, lib.name+strings.Trim(strings.ReplaceAll(fmt.Sprint(v), " ", "."), "[]"))
+		}
+	}
+	return strings.Join(need, "、")
 }
 
 // webkitInstall：WebKitGTK 是設定程式（Tauri）的執行期相依，輸入法本身不需要它；缺少時只提示，不讓安裝失敗。

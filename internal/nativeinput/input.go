@@ -32,6 +32,7 @@ type Options struct {
 	NineSegment, MixedWithToneless, Abbreviation              bool
 	DisableEmoji, HideEquals                                  bool
 	EscKeepComposition, SpaceInsertsSpace, AdvanceAfterSelect bool
+	RightAcceptsRewrite                                       bool
 	CtrlPunct, ShiftSymbolHalfwidth, AllSymbolsHalfwidth      bool
 	CJKLatinSpace, CJKDigitSpace, ZhuyinErrorHint             bool
 	NoLearning, CapsLockEnglish, OutputSimplified             bool

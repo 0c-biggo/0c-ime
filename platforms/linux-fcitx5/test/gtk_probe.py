@@ -153,13 +153,17 @@ try:
         entry.connect('activate',lambda *_: activated.append(entry.get_text()))
         type_text('hel'); expect('', 'english_prefix_is_preedit')
         key('Return'); expect('hel', 'english_enter_keeps_raw_prefix')
-        if activated != ['hel']: raise RuntimeError('English Enter did not activate App after commit: '+repr(activated))
-        report['checks'].append('english_enter_runs_native_app_action_once')
+        # 0.2.7 起，英文組字的 Enter 只提交文字，避免在終端機直接執行指令。
+        if activated: raise RuntimeError('English Enter unexpectedly activated App: '+repr(activated))
+        report['checks'].append('english_enter_commits_without_native_action')
         entry.set_text('');type_text('hel');key('Tab');key('Return')
         chosen=entry.get_text()
-        if not chosen.startswith('hel') or chosen=='hel' or len(activated)!=2:
-            raise RuntimeError('English Tab completion/native Enter failed: '+repr((chosen,activated)))
-        report['checks'].append('english_tab_explicitly_completes_before_native_enter')
+        if not chosen.startswith('hel') or chosen=='hel' or activated:
+            raise RuntimeError('English Tab completion or Enter commit failed: '+repr((chosen,activated)))
+        report['checks'].append('english_tab_and_enter_commit_without_native_action')
+        key('Return')
+        if activated != [chosen]: raise RuntimeError('Idle Enter did not activate App once: '+repr(activated))
+        report['checks'].append('english_idle_enter_activates_app_once')
         entry.set_text('');type_text('hel');key('Escape');key('Return');expect('hel','english_escape_dismisses_without_changing_prefix')
         entry.set_text('');type_text('h');key('Tab');expect('h','english_tab_without_candidate_commits_raw')
         if not password.has_focus(): raise RuntimeError('Tab without candidate did not move native focus')

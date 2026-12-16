@@ -84,13 +84,14 @@ type inputSourceCheckStep struct {
 }
 
 // inputSourceCheck 是一次安裝之後的檢查結果，存在 update/input-source-check.json。Key 是版本與 App 執行檔的 inode：
-// 同一次安裝只檢查一次，下一次安裝（或回復）換了 App 才再查。
+// 同一次安裝只做一輪修復。若查詢工具失敗，下一次可檢查時從原步驟補查一次。
 type inputSourceCheck struct {
 	Key     string                 `json:"key"`
 	Version string                 `json:"version"`
 	At      time.Time              `json:"at"`
 	Outcome string                 `json:"outcome"` // ok、repaired_register、repaired_menu_agent、failed、query_failed
 	Steps   []inputSourceCheckStep `json:"steps"`
+	Retried bool                   `json:"retried,omitempty"`
 }
 
 // inputSourceRepair 是檢查用到的系統操作，測試時替換。
@@ -104,46 +105,50 @@ type inputSourceRepair struct {
 // inputSourceSettle：重新登記、重啟 TextInputMenuAgent 之後等多久再查。換掉 App 後系統要幾秒才重新掃描完（InputSourceApproval.settle）。
 const inputSourceSettle = 3 * time.Second
 
-// run 依序查詢、重新登記、重啟 TextInputMenuAgent，回傳結果與每一步。第一次就查不到（工具失敗、逾時）時不修：
-// 不知道狀態就不動使用者的輸入來源。
-func (r inputSourceRepair) run() (string, []inputSourceCheckStep) {
-	var steps []inputSourceCheckStep
-	query := func() (bool, error) {
+// 每次都先查證。補查時保留上次的步驟，不再送已送過的啟用要求或重啟已重啟過的選單。
+func (r inputSourceRepair) run(previous []inputSourceCheckStep) (string, []inputSourceCheckStep) {
+	steps := append([]inputSourceCheckStep(nil), previous...)
+	result := "ok"
+	for _, step := range steps {
+		switch step.Step {
+		case "register":
+			result = "repaired_register"
+		case "restart_menu_agent":
+			result = "repaired_menu_agent"
+		}
+	}
+	for {
 		h, err := r.inspect()
 		if err != nil {
 			steps = append(steps, inputSourceCheckStep{Step: "query", Detail: err.Error()})
-			return false, err
+			return "query_failed", steps
 		}
 		bad := h.problem()
 		steps = append(steps, inputSourceCheckStep{Step: "query", OK: bad == "", Detail: bad})
-		return bad == "", nil
+		if bad == "" {
+			return result, steps
+		}
+
+		var step inputSourceCheckStep
+		switch result {
+		case "ok":
+			step.Step = "register"
+			err = r.register()
+			result = "repaired_register"
+		case "repaired_register":
+			step.Step = "restart_menu_agent"
+			err = r.restartMenu()
+			result = "repaired_menu_agent"
+		default:
+			return "failed", steps
+		}
+		step.OK = err == nil
+		if err != nil {
+			step.Detail = err.Error()
+		}
+		steps = append(steps, step)
+		r.wait(inputSourceSettle)
 	}
-	ok, err := query()
-	if err != nil {
-		return "query_failed", steps
-	}
-	if ok {
-		return "ok", steps
-	}
-	if err := r.register(); err != nil {
-		steps = append(steps, inputSourceCheckStep{Step: "register", Detail: err.Error()})
-	} else {
-		steps = append(steps, inputSourceCheckStep{Step: "register", OK: true})
-	}
-	r.wait(inputSourceSettle)
-	if ok, _ := query(); ok {
-		return "repaired_register", steps
-	}
-	if err := r.restartMenu(); err != nil {
-		steps = append(steps, inputSourceCheckStep{Step: "restart_menu_agent", Detail: err.Error()})
-	} else {
-		steps = append(steps, inputSourceCheckStep{Step: "restart_menu_agent", OK: true})
-	}
-	r.wait(inputSourceSettle)
-	if ok, _ := query(); ok {
-		return "repaired_menu_agent", steps
-	}
-	return "failed", steps
 }
 
 // inspectSince：App 內附的 0c 從這一版起有 --inspect-input-source。更早的 0c 不認得的參數會當成輸入法程式啟動，不能呼叫。
@@ -194,9 +199,23 @@ type inputSourceCheckGate struct {
 // inputSourceCheckMinAge：安裝後至少隔這麼久才查，避開系統重新掃描 App 的那幾秒。
 const inputSourceCheckMinAge = 30 * time.Second
 
+func (g inputSourceCheckGate) retry() bool {
+	return g.Last != nil && g.Last.Key == g.Key && g.Last.Outcome == "query_failed" && !g.Last.Retried
+}
+
+func (g inputSourceCheckGate) check(r inputSourceRepair, version string) inputSourceCheck {
+	c := inputSourceCheck{Key: g.Key, Version: version, Retried: g.retry()}
+	if c.Retried {
+		c.Steps = g.Last.Steps
+	}
+	c.Outcome, c.Steps = r.run(c.Steps)
+	c.At = time.Now().UTC()
+	return c
+}
+
 func (g inputSourceCheckGate) wait() string {
 	switch {
-	case g.Last != nil && g.Last.Key == g.Key:
+	case g.Last != nil && g.Last.Key == g.Key && !g.retry():
 		return "checked"
 	case !inspectInputSourceSupported(g.Version):
 		return "unsupported"

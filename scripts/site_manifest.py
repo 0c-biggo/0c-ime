@@ -20,12 +20,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-PLATFORMS = {("windows", "amd64"): "windows-amd64", ("linux", "amd64"): "linux-amd64", ("darwin", "arm64"): "macos-arm64",
-             ("darwin", "amd64"): "macos-amd64"}  # 官網顯示順序
+PLATFORMS = {  # 官網顯示順序
+    ("windows", "amd64"): "windows-amd64",
+    ("linux", "amd64"): "linux-amd64",
+    ("linux", "arm64"): "linux-arm64",
+    ("darwin", "arm64"): "macos-arm64",
+    ("darwin", "amd64"): "macos-amd64",
+}
 RELEASED_STAGES = ("public-beta", "stable")
 SUMMARY = "### 公開摘要"
 HEADING = re.compile(r"^## (\S+)（(\d{4}-\d{2}-\d{2})，([a-z-]+)）$")
-FILE = re.compile(r"^0c-(?P<version>.+)-(?P<platform>linux-amd64|windows-amd64|macos-arm64|macos-amd64)(?P<setup>-setup)?\.(?P<ext>tar\.gz|zip|exe|pkg)$")
+PLATFORM_PATTERN = "|".join(map(re.escape, PLATFORMS.values()))
+FILE = re.compile(rf"^0c-(?P<version>.+)-(?P<platform>{PLATFORM_PATTERN})(?P<setup>-setup)?\.(?P<ext>tar\.gz|zip|exe|pkg)$")
 LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 ROLES = ("installer", "archive")
@@ -125,7 +131,7 @@ def classify(name, version):
     if not m or m["version"] != version:
         return None
     platform, ext = m["platform"], m["ext"]
-    if platform == "linux-amd64" and ext == "tar.gz" and not m["setup"]:
+    if platform.startswith("linux-") and ext == "tar.gz" and not m["setup"]:
         return platform, "installer"
     if platform == "windows-amd64" and ext == "exe" and m["setup"]:
         return platform, "installer"
@@ -215,7 +221,7 @@ def build(feed, uploads, changelog, published, withdrawn_reason=None, history=No
             raise ValueError(f"官網清單不支援的平台：{asset['os']}/{asset['arch']}")
         signed[platform] = {"url": asset["url"], "size": int(asset["size"]), "sha256": asset["sha256"]}
     for platform, entry in signed.items():
-        role = "installer" if platform == "linux-amd64" else "archive"
+        role = "installer" if platform.startswith("linux-") else "archive"
         if platforms.get(platform, {}).get(role) != entry:
             raise ValueError(f"{platform} 的 {role} 與已簽章索引的資產不一致")
     for platform, roles in platforms.items():

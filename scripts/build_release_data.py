@@ -102,6 +102,9 @@ def main():
                 else:
                     (src / name).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, src / name)
+        # 舊版沒有數字搭配表，也沒有對應的編譯選項。
+        if (src / "data/lm/number-context.tsv").is_file():
+            compile_args.append("-number-context=data/lm/number-context.tsv")
         lock = release_inputs.read_lock(src)
         bigram_dir = a.bigram_dir or ROOT / release_inputs.DIRECTORY
         release_inputs.check(bigram_dir, lock)

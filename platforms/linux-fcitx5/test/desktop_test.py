@@ -95,6 +95,9 @@ def inside(menu=False, shell_update=False, shell_manual=False, shell_recover=Fal
             subprocess.run([str(home / '.local/bin/0c-update'), 'set', 'punctuation', 'on'],
                            env=env, check=True)
         if english_autocomplete:
+            # 內建輸入習慣固定了英文補字設定，只在隔離家目錄切到自訂副本。
+            subprocess.run([str(home / '.local/bin/0c-update'), 'profile', 'copy', '0c', '--name', 'GTKTest'],
+                           env=env, check=True)
             subprocess.run([str(home / '.local/bin/0c-update'), 'set', 'english-autocomplete', 'on'], env=env, check=True)
         if icons:
             for name in ('classicui.conf', 'kimpanel.conf'):

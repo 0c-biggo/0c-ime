@@ -73,6 +73,28 @@ func TestCommandNamesTheFailedAction(t *testing.T) {
 	}
 }
 
+// #124：Ubuntu ARM64 只有 IBus。模擬 uname 及外部程式，在隔離家目錄執行安裝命令。
+func TestLinuxArm64InstallsIBusBundleAndRejectsAmd64(t *testing.T) {
+	f := newFixture(t)
+	machine = func() string { return "aarch64" }
+	stubRuntimeCheck(f)
+	lookPath = pcWhichOnly("ibus-daemon")
+	f.put("bin/0c-ibus", "arm64 ibus")
+	f.env["ZC_UPDATER"] = "1"
+	f.env["ZC_INPUT_SETUP"] = "1"
+	install := func() int {
+		return Command([]string{"install", "--home", f.home, "--bundle", f.bundle}, f.bundle, "0c-update bundle", &f.out, &f.errOut)
+	}
+	if code := install(); code != 0 || f.read(".local/bin/0c-ibus") != "arm64 ibus" || !f.exists(".local/bin/0c-update") {
+		t.Fatalf("ARM64 IBus 安裝失敗：%d %s", code, f.errOut.String())
+	}
+	f.release.Machine = "x86_64"
+	f.put("bin/0c-ibus", "amd64 ibus")
+	if code := install(); code == 0 || !strings.Contains(f.errOut.String(), "x86_64") || f.read(".local/bin/0c-ibus") != "arm64 ibus" {
+		t.Fatalf("不同架構的套件不可取代既有安裝：%d %s", code, f.errOut.String())
+	}
+}
+
 // check、install、rollback、restore-user、uninstall 的輸出；「重新登入後生效。」與更新器代為執行時的說明是舊更新器
 // 會辨認、改寫的句子，一字不能改。
 func TestCommandMessagesMatchTheOldInstaller(t *testing.T) {

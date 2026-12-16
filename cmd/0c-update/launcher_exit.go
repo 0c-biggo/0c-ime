@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/update"
 	"github.com/0c-biggo/0c-ime/internal/updatew"
 )
 
@@ -17,8 +18,9 @@ func exitCodeFor(args []string, err error) int {
 	switch {
 	case err == nil:
 		return 0
-	case errors.Is(err, errOtherAccount):
-		return otherAccountExit // 安裝程式靠這個結束碼擋下安裝（#199）
+	case errors.Is(err, errOtherAccount),
+		len(args) > 0 && args[0] == "check-account" && errors.Is(err, update.ErrWindowsInstallConflict):
+		return otherAccountExit // 精靈在寫入前擋下帳號或註冊衝突（#199、#413）
 	case len(args) > 0 && updatew.Verb(args[0]) && temporaryFailure(err):
 		return updatew.ExitTemporary
 	}

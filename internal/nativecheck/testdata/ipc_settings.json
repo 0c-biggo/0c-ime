@@ -21,6 +21,7 @@
     "protocol": "0",
     "punctuation": "false",
     "punctuation_state": "disabled_by_setting",
+    "right_accepts_rewrite": "false",
     "sessions": "0",
     "settings_deferred_apply": "true",
     "space_selects": "true",

@@ -2,12 +2,51 @@
 
 每個版本的「公開摘要」與 [官網更新紀錄](https://0c.biggo.com/updates/) 相同；「原始碼套件」記錄 Release 完整 tarball 的內容變化。
 
-## 未發布
+## 0.9.1（2026-12-17，public-beta）
+
+### 公開摘要
+
+- 設定程式的「選字」頁新增「→ 也接受改字建議」，預設關閉。開啟後，游標在句尾時，按 → 和按 Tab 一樣能接受「在做 → 再做」這類會改字的建議。感謝 KuwaLee 貢獻這項功能。
+- 開啟中英混打時，單一大寫字母後面可以直接打「的」「到」等注音以數字鍵開頭的字。「我的衣服是L的」不再變成「我的衣服是L2k7」。
+- 阿拉伯數字前後的選字會參考數字位數和前文。輸入門牌「216 巷」時，會優先選「巷」，「共 3 項」「第 2 項」仍優先選「項」。停在量詞時可打出「3 筆」「100 枚」，接著輸入比分時會改選「3 比 2」。
+- 桌面輸入引擎改用 C，減少同音詞重複計算，改善輸入「會議室」「便利性」等詞時最後一鍵的延遲。下載和自動更新仍由 Go 處理。
+- 支援 AVX2 和 FMA 的電腦在候選較多時，神經選字推論更快。這項最佳化由 irisgameparadise 貢獻。
+- Windows：修正部分 WPF 程式的輸入欄位失去焦點後，組字底線仍留在畫面上的問題。
+- Windows：修正應用程式已清空或替換組字後，離開輸入欄位時靈犀又把原文填回去的問題。
+- Windows：如果電腦上已有其他帳號安裝的靈犀注音，安裝精靈會在變更檔案前用中文說明。安裝失敗時會保留開始功能表原有的「使用說明」和「解除安裝」捷徑。
+- macOS：改在背景寫入診斷紀錄，減少打字時等待磁碟寫入的時間。
+- Linux：新增 ARM64 套件，一行安裝和自動更新會依電腦架構選擇套件。
+- Linux：修正 Ubuntu 22.04 內建的 Fcitx5 5.0.14 無法載入輸入法的問題。系統函式庫太舊時，安裝程式會列出缺少的版本。也修正了 32 位元系統從原始碼編譯時的整數溢位。
 
 ### 原始碼套件
 
-- 修正 `scripts/build_release_data.py`：0.9.0 的建置來源漏了 `scripts/native_zhconv_table.py`，建置 C 引擎時會停在「No rule to make target」，無法重建字典。內附的現成字典不受影響。
+- 數字前後的選字（#108）：`data/lm/number-context.tsv` 記錄阿拉伯整數前後的用字次數，分成位數、同位數的單字結尾、跨數字的左字。`0c-compile -number-context` 把它存進 `lm.bin` 的詞對區，C 引擎選字時查表。`0c-corpus -number-context` 可從語料重算。舊字典沒有這份統計時照舊用中文數詞的平均機率。
+- 字典重建：`lm.bin` 增加上述統計，`lexicon.bin` 不變，字典 manifest 為 `9fe413b3…`。`data/dictionary.lock.json` 與 `models/pairing.lock.json` 一併更新，模型權重不變。
+- `right-accepts-rewrite`（`settings.json` 的 `right_accepts_rewrite`，0c-ime PR #121，KuwaLee）：在 C 引擎重做 0.2.21 的同一個設定。`release/0.2` 分支已併回 `main`，保留原本的 commit。
+- #120：C 引擎也切開單一大寫字母後面由數字鍵開始的注音（`L2k7` → L的），型號與代號照字面。
+- `0c-neural` 的 AVX2 矩陣核心一次處理兩塊活化值（0c-ime PR #129，irisgameparadise），輸出逐位元相同。
+- #124：打包、一行安裝與官網清單工具支援 linux-arm64。
+- #117：Fcitx5 外殼的最低版本改為 5.0.14（Ubuntu 22.04）。`0c-update bundle check|install` 在系統太舊時列出缺少的 glibc 與 GLIBCXX 版本。
+- Windows TSF（#119）：失焦時，若應用程式已清空或替換組字範圍，保留應用程式的內容。
+- macOS：更新後查詢輸入來源失敗時由背景排程補查一次，查詢逾時不再觸發選單重啟。狀態摘要另附當下的輸入來源狀態。
+- 修正 `scripts/build_release_data.py`：0.9.0 的建置來源漏了 `scripts/native_zhconv_table.py`，建置 C 引擎時會停在「No rule to make target」，無法重建字典。
 - `internal/updatew` 的測試改成在 32 位元平台也能編譯。
+
+## 0.2.21（2026-12-16，source-only）
+
+這一版只發布原始碼，從 `release/0.2` 分支發出，是最後一個用 Go 語言寫輸入引擎的版本。官網下載與桌面更新維持 0.2.20，之後由 C 引擎的 0.9.1 接續。
+
+### 公開摘要
+
+- 設定程式「選字」頁多了「→ 也接受改字建議」（預設關閉）。打開後，游標在句尾時按 → 也能接受會改字的建議，例如「在做 → 再做」，跟 Tab 一樣。由 KuwaLee 貢獻。
+- 開著中英混打時，單一個大寫字母後面可以直接接「的」「到」這類注音以數字鍵開頭的字：打「我的衣服是L的」不再變成「L2k7」。
+- Linux：系統版本太舊、裝不了官網套件時（例如 Ubuntu 22.04），安裝程式會直接說明需要的版本，不再只列出一長串函式庫訊息。
+
+### 原始碼套件
+
+- `right-accepts-rewrite`（`settings.json` 的 `right_accepts_rewrite`）：0c-ime PR #121（KuwaLee）。另補注音拼字修正的測試。
+- #120：`mixedAfterLetter` 也切開單一個大寫字母後面由數字鍵開始的注音（`L2k7` → L的、`M2l4` → M到）。後段要含字母、組成常用字（`mixedUnknownWordFloor`），型號與代號（`F104`、`C2d4`）照字面。
+- #117：`0c-update bundle check|install` 從 `ldd -r` 的輸出找出缺少的最高 glibc 與 GLIBCXX 版本，寫進錯誤訊息。
 
 ## 0.9.0（2026-12-16，source-only）
 
@@ -32,7 +71,7 @@
 ### 原始碼套件
 
 - Windows TSF（#416）：游標所在的字只在 Excel（`EXCEL.EXE`）標成 `TF_ATTR_TARGET_CONVERTED`，其他宿主回到 0.2.16 以前全標 `TF_ATTR_INPUT`，分段照舊（`displayattr::marks_target`）。Qt 5／6 程式（例如 LINE）不再把游標前的字畫成反白、看不到游標。
-- 0.2.20 沒有單獨的 GitHub Release，內容併入 0.9.0。
+- 0.2.20 沒有單獨的 GitHub Release，內容併入 0.2.21 與 0.9.0。
 
 ## 0.2.19（2026-12-13，public-beta）
 

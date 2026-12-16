@@ -61,6 +61,8 @@ static bool word_floors(zc_lm *l) {
     uint32_t count[N]={0}, rank[N]={0}, bits[N]={0};
     for (size_t i=0; i<n; ++i) {
         size_t a=u32(l->off.data+4*i), b=u32(l->off.data+4*(i+1)), len=0;
+        // 數字搭配的條件不是詞，排除於自訂詞的字數分位。
+        if (b-a>=2 && !memcmp(l->words.data+a,"<#",2)) { lengths[i]=0; continue; }
         for (; a<b && len<N; ++a) len+=(l->words.data[a]&0xc0)!=0x80;
         lengths[i]=len<N ? (uint8_t)len : 0;
         ++count[lengths[i]];

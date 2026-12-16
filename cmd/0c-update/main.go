@@ -86,6 +86,7 @@ func listSettings(w io.Writer, r settings.Report, path string) {
 	fmt.Fprintf(w, "mixed-input=%s（中英混打，試用；off 使用手動中英切換）\n", onOff(s.MixedInput))
 	fmt.Fprintf(w, "candidate-cursor=%s（修改游標前方／後方字詞）\n", s.CandidateCursor)
 	fmt.Fprintf(w, "advance-after-select=%s（選字後游標移到下一個字）\n", onOff(s.AdvanceAfterSelect))
+	fmt.Fprintf(w, "right-accepts-rewrite=%s（游標在組字最後時 → 也接受會改已打文字的建議，同 Tab；off 只有 Tab 能接受）\n", onOff(s.RightAcceptsRewrite))
 	fmt.Fprintf(w, "candidate-layout=%s（選字排列）\nemoji-shortcut=%s（表情自選快捷鍵）\n", s.CandidateLayout, s.EmojiShortcut)
 	fmt.Fprintf(w, "emoji-equals-first=%s（將 = 放在 Emoji 第一項）\n", onOff(s.EmojiEqualsFirst))
 	fmt.Fprintf(w, "output-simplified=%s（輸出簡體字：組字和候選仍是繁體，送出時轉成簡體）\n", onOff(s.OutputSimplified))
@@ -266,12 +267,14 @@ func run(args []string) error {
 		}
 		return deployTSF()
 	case "check-account":
-		// 內部用：Windows 安裝程式開始安裝前呼叫（#199），系統管理員權限由另一個帳號確認時以 otherAccountExit 結束並說明，
-		// 不列在用法裡。
+		// 安裝精靈寫入前先確認提權帳號（#199），再核對既有註冊（#413）。
 		if len(args) != 1 {
 			return fmt.Errorf("check-account 不接受參數")
 		}
-		return refuseOtherAccount()
+		if err := refuseOtherAccount(); err != nil {
+			return err
+		}
+		return checkInstallRegistration()
 	case "after-install":
 		// 內部用：使用者直接執行套件的安裝工具（bundle install，或舊版的 install.py install）時，由它在裝好後呼叫（#276）。那條路不經過 afterInstall，
 		// 沒有自動更新排程，應用程式選單也一直沒有「靈犀注音設定」；這裡補做一行安裝裝完後的同一組步驟。不列在用法裡。

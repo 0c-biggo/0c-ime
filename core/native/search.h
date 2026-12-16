@@ -73,7 +73,8 @@ struct zc_decoder {
     zc_entry document;
     double document_weight;
     uint32_t document_id;
-    bool after_number; // 字面數字後的第一個詞使用數詞平均機率
+    bool after_number, before_number;
+    uint32_t number_width, number_left, number_end; // 位數、跨數字左字、同位數單字結尾
     struct zc_charfreq *chars;
     zc_syllable lone;
     const zc_syllable *lone_bases;

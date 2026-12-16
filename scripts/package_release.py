@@ -275,6 +275,14 @@ def server_version(args, binary):
 ELF_MACHINE = {"x86_64": 62, "aarch64": 183}
 
 
+def check_linux_elf(program, machine):
+    # 建置機的 GOARCH 或交叉編譯器設定不應讓其他架構的程式混進套件。
+    with regular(program).open("rb") as stream:
+        header = stream.read(20)
+    if len(header) != 20 or header[:4] != b"\x7fELF" or int.from_bytes(header[18:20], "little") != ELF_MACHINE.get(machine):
+        raise ValueError(f"不是 {machine} 的 Linux 執行檔：{program}")
+
+
 def add_settings(stage, directory, machine=None):
     """附上預先建好的設定程式（scripts/build_settings_linux.py 的輸出：0c-settings 與 NOTICES.txt）。
 
@@ -286,9 +294,7 @@ def add_settings(stage, directory, machine=None):
     notices = regular(Path(directory) / "NOTICES.txt").read_text(encoding="utf-8")
     if not notices.strip():
         raise ValueError("設定程式缺少第三方授權聲明")
-    header = program.read_bytes()[:20]
-    if len(header) < 20 or header[:4] != b"\x7fELF" or int.from_bytes(header[18:20], "little") != ELF_MACHINE.get(machine):
-        raise ValueError(f"設定程式不是 {machine} 的 Linux 執行檔：{program}")
+    check_linux_elf(program, machine)
     target = stage / "bin/0c-settings"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(program, target)
@@ -313,7 +319,8 @@ def build(args):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip())
     args.out.mkdir(parents=True, exist_ok=True)
-    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+    machine = platform.machine()
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine)
     if not arch:
         raise ValueError("目前只支援 Linux amd64 與 arm64 原生建置")
     name = f"0c-{args.version}-linux-{arch}" + ("-preview" if args.preview else "")
@@ -345,7 +352,9 @@ def build(args):
             subprocess.run([args.go, "build", "-trimpath", *tags, "-ldflags", f"-X main.buildVersion={server_version(args, binary)}", "-o", str(target),
                             f"./cmd/{binary}"], cwd=ROOT, env=env, check=True)
         copy(addon / "lib0c.so", "lib/lib0c.so")
-        settings_notices = add_settings(stage, args.settings) if args.settings else ""
+        for program in [*sorted((stage / "bin").iterdir()), stage / "lib/lib0c.so"]:
+            check_linux_elf(program, machine)
+        settings_notices = add_settings(stage, args.settings, machine) if args.settings else ""
         for filename in ("0c-addon.conf", "0c-im.conf"):
             copy(PLATFORM / filename, "config/" + filename)
         copy(PLATFORM / "kimpanel-spacing.js", "config/kimpanel-spacing.js")
@@ -356,9 +365,7 @@ def build(args):
         copy_english(data, stage / "data", args.go)
         if args.neural:
             copy_neural(args.neural, stage)
-            worker = regular(stage / "neural/0c-neural").read_bytes()[:20]
-            if worker[:4] != b"\x7fELF" or int.from_bytes(worker[18:20], "little") != ELF_MACHINE.get(platform.machine()):
-                raise ValueError(f"neural/0c-neural 不是 {platform.machine()} 的 Linux 執行檔；請以 prepare_neural.py --platform linux-{arch} 重建")
+            check_linux_elf(stage / "neural/0c-neural", machine)
         seal_data(stage, args.go, public=public)
         if args.neural:  # #180：出貨字典的模型配對清單（官網套件內建模型，用不到下載；每個出貨字典都有一份）
             if public:  # 公開包內建 Hugging Face 公開版，配對結果就是這份 pairing.lock
@@ -368,7 +375,7 @@ def build(args):
         copy_release_docs(release_docs, stage)
         copy_licenses(stage)
         (stage / "THIRD_PARTY_NOTICES.txt").write_text(
-            collect("linux-amd64", stage / "neural" if args.neural else None, go=args.go) + ("\n" + settings_notices if settings_notices else ""),
+            collect(f"linux-{arch}", stage / "neural" if args.neural else None, go=args.go) + ("\n" + settings_notices if settings_notices else ""),
             encoding="utf-8")
         if not public:
             (stage / "PREVIEW.txt").write_text("內部驗證包，非公開發行版。\n")
@@ -379,7 +386,7 @@ def build(args):
                        cwd=ROOT, input="", text=True, stdout=subprocess.DEVNULL, check=True)
         release = {"schema": 1, "product": "0c", "name": "靈犀注音", "version": args.version,
                    "channel": "internal-preview" if args.preview else "public-beta",
-                   "revision": revision, "dirty": dirty, "machine": platform.machine(),
+                   "revision": revision, "dirty": dirty, "machine": machine,
                    "os": "linux", "arch": arch,
                    "build_platform": platform.platform(), "libc": list(platform.libc_ver()),
                    "data_format": manifest["format"], "data_manifest_sha256": digest(stage / "data/manifest.json"),

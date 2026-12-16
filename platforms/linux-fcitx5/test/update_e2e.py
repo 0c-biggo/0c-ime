@@ -622,7 +622,7 @@ class Case:
         shutil.copy2(boot, self.work / 'feed/releases/0c-update')
         run('/usr/bin/python3', self.args.installer, '--out', self.work / 'feed/feeds', '--base-url', f'{base}/feeds',
             '--feed', FEED, '--channel', feed['channel'], '--cacert', self.args.tools / 'test-ca.pem',
-            '--bootstrap', f'linux_amd64={boot}={base}/releases/0c-update')
+            '--bootstrap', f"linux_{feed['assets'][0]['arch']}={boot}={base}/releases/0c-update")
         self.check(not (BASE / 'install-receipt.json').exists(), 'clean_account')
         cmd = f"curl --cacert {self.args.tools / 'test-ca.pem'} -fsSL {base}/feeds/install.sh | sh"
         out = subprocess.run(['/bin/sh', '-c', cmd], text=True, capture_output=True, timeout=1800,
