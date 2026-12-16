@@ -2,6 +2,21 @@
 
 每個版本的「公開摘要」與 [官網更新紀錄](https://0c.biggo.com/updates/) 相同；「原始碼套件」記錄 Release 完整 tarball 的內容變化。
 
+## 0.2.21（未發布）
+
+### 公開摘要
+
+- 設定程式「選字」頁多了「→ 也接受改字建議」（預設關閉）。打開後，游標在句尾時按 → 也能接受會改字的建議，例如「在做 → 再做」，跟 Tab 一樣。由 KuwaLee 貢獻。
+- 開著中英混打時，單一個大寫字母後面可以直接接「的」「到」這類注音以數字鍵開頭的字：打「我的衣服是L的」不再變成「L2k7」。
+- Linux：系統版本太舊、裝不了官網套件時（例如 Ubuntu 22.04），安裝程式會直接說明需要的版本，不再只列出一長串函式庫訊息。
+- 這是最後一個用 Go 語言寫輸入引擎的版本，下一版起改用 C 語言。
+
+### 原始碼套件
+
+- `right-accepts-rewrite`（`settings.json` 的 `right_accepts_rewrite`）：0c-ime PR #121（KuwaLee）。另補注音拼字修正的測試。
+- #120：`mixedAfterLetter` 也切開單一個大寫字母後面由數字鍵開始的注音（`L2k7` → L的、`M2l4` → M到）。後段要含字母、組成常用字（`mixedUnknownWordFloor`），型號與代號（`F104`、`C2d4`）照字面。
+- #117：`0c-update bundle check|install` 從 `ldd -r` 的輸出找出缺少的最高 glibc 與 GLIBCXX 版本，寫進錯誤訊息。
+
 ## 0.2.20（2026-12-15，public-beta）
 
 ### 公開摘要
