@@ -12,12 +12,13 @@ import (
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
+	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
 // 只供 testdata/ipc.c 使用。空字串保留被移除字元的索引。
 const rankChars = "會回議憶意我井景1，想好你泥逆妮號豪先現西安在們門要恩嗯怨什甚麼蛇為時候是拾米買咪奶粉馬碼嗎嘛八巴搭耷媽抹發罰他塌臉斂上尚𠄞" +
-	"這個法髮型禿突然位5 必壁檢剪風（）計畫土著吃真窩兒知識之後資爸飯送給她因嬴應該\u6000\u6001\u6002"
+	"這個法髮型禿突然位5 必壁檢剪風（）計畫土著吃真窩兒知識之後資爸飯送給她因嬴應該\u6000\u6001\u6002比筆3"
 const rankBases = "ㄏㄨㄟ ㄧ ㄨㄛ ㄐㄧㄥ ㄒㄧㄤ ㄏㄠ ㄋㄧ ㄒㄧㄢ ㄒㄧ ㄢ ㄗㄞ ㄇㄣ ㄧㄠ ㄣ ㄩㄢ ㄕㄜ ㄇㄜ ㄨㄟ ㄕ ㄏㄡ ㄇㄧ ㄇㄞ ㄋㄞ ㄈㄣ ㄇㄚ ㄅㄚ ㄉㄚ ㄈㄚ ㄊㄚ ㄌㄧㄢ ㄕㄤ ㄨ ㄇ ㄏ " +
 	"ㄓㄜ ㄍㄜ ㄒㄧㄥ ㄊㄨ ㄖㄢ ㄅㄧ ㄐㄧㄢ ㄈㄥ ㄐㄧ ㄏㄨㄚ ㄓㄨ ㄔ ㄓㄣ ㄦ ㄗ ㄓ ㄘ ㄈㄢ ㄙㄨㄥ ㄕㄨㄥ ㄍㄟ ㄧㄣ ㄧㄥ ㄍㄞ"
 
@@ -45,6 +46,11 @@ type rankModel struct {
 
 func modelBox(t *testing.T, words sessionWords, flags int, m rankModel) *sessionBox {
 	t.Helper()
+	return styledModelBox(t, words, flags, m, basicStyle())
+}
+
+func styledModelBox(t *testing.T, words sessionWords, flags int, m rankModel, p inputstyle.Preset) *sessionBox {
+	t.Helper()
 	vocab := struct {
 		rankModel
 		Characters []string `json:"characters"`
@@ -66,7 +72,6 @@ func modelBox(t *testing.T, words sessionWords, flags int, m rankModel) *session
 	if err := os.WriteFile(user+".rank", b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p := basicStyle()
 	if m.BeforeCursor {
 		p.Behavior.CandidateCursor = "before"
 	}

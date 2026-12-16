@@ -71,7 +71,7 @@ func TestMixedKnownAlnumThenDigitKeys(t *testing.T) {
 func TestMixedKnownAlnumThenDigitKeysKeeps(t *testing.T) {
 	checkKnownAlnum(t, []struct{ keys, want string }{
 		{"DDR55600", "DDR55600"}, {"F12 ", "F12 "}, {"RX104", "RX辦"},
-		{"SATA2k7", "SATA的"}, {"PS2u04", "PS電"}, {"Q2k7", "Q2k7"},
+		{"SATA2k7", "SATA的"}, {"PS2u04", "PS電"}, {"Q2k7", "Q的"},
 	})
 	for _, keys := range []string{"B504", "Q187"} {
 		s := openMixed(t, knownAlnumData)

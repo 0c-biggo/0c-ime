@@ -129,6 +129,7 @@ struct State {
     /// 攔下重排的快捷鍵，等它從訊息佇列回來（#66）。
     pending_repost: Option<PendingRepost>,
     composing: bool,
+    preedit_applied: bool,
     attr_atoms: [u32; KINDS.len()],
     eaten: HashSet<u32>, // 吃掉了 key-down 的虛擬鍵，key-up 也要吃掉
     ui: UiClient,
@@ -374,6 +375,7 @@ impl TextService {
                 completing: None,
                 pending_repost: None,
                 composing: false,
+                preedit_applied: false,
                 attr_atoms: [0; KINDS.len()],
                 eaten: HashSet::new(),
                 ui: UiClient::new(),
@@ -425,7 +427,11 @@ impl TextService_Impl {
 
     /// 把快照套用到 context：更新組字區／提交。回傳是否吞掉按鍵。
     fn present(&self, ctx: Option<&ITfContext>, snapshot: &Snapshot) -> bool {
-        let eaten = self.present_in_edit(ctx, snapshot, None);
+        self.present_with(ctx, snapshot, edit::Request::New)
+    }
+
+    fn present_with(&self, ctx: Option<&ITfContext>, snapshot: &Snapshot, request: edit::Request) -> bool {
+        let eaten = self.present_in_edit(ctx, snapshot, request);
         self.sync_langbar();
         if snapshot.bell {
             bell();
@@ -559,7 +565,7 @@ impl TextService_Impl {
         &self,
         ctx: Option<&ITfContext>,
         snapshot: &Snapshot,
-        cookie: Option<u32>,
+        request: edit::Request,
     ) -> bool {
         if !snapshot.ok {
             return false;
@@ -592,7 +598,7 @@ impl TextService_Impl {
                     self.composition_sink(),
                     snapshot,
                     atom,
-                    cookie,
+                    request,
                     ending,
                     show,
                 )
@@ -602,6 +608,7 @@ impl TextService_Impl {
                     zlog!("沒有 context 可提交，提交文字遺失");
                 }
                 edit::Applied {
+                    finished: false,
                     composition: None,
                     caret: Err(edit::Miss::NoContext),
                 }
@@ -673,6 +680,7 @@ impl TextService_Impl {
             let mut st = self.state.borrow_mut();
             // 核心已經是快照的狀態；文件端沒套用成功時（只是更新組字）保留原組字物件，下一鍵再同步。
             st.composing = snapshot.composing();
+            st.preedit_applied = applied.finished;
             st.composition = applied.composition;
             st.ui.present(&message, owner, document.clone());
             if !st.composing {
@@ -916,7 +924,7 @@ impl TextService_Impl {
             .borrow_mut()
             .session
             .handle(json!({"type": "select", "index": id}));
-        self.present_in_edit(Some(&ctx), &snapshot, Some(ec));
+        self.present_in_edit(Some(&ctx), &snapshot, edit::Request::InEdit(ec));
     }
 
     /// 新組字的第一鍵之前：游標仍緊接著剛提交的文字，才讓引擎以它作為前文。
@@ -1019,6 +1027,43 @@ impl TextService_Impl {
             self.state.borrow_mut().eaten.insert(vk);
         }
         eaten
+    }
+
+    /// 失焦、停用時宿主可能已改掉組字，卻還沒送 OnCompositionTerminated（#119）。
+    /// 能同步確認就照宿主終止時的規則放棄舊組字。等寫入時仍要防止覆蓋排隊期間的修改。
+    fn finish_on_blur(&self, ctx: Option<&ITfContext>) {
+        let (composition, client, ending, shown) = {
+            let st = self.state.borrow();
+            if !st.composing || st.completing.is_some() {
+                return;
+            }
+            // 上一鍵未成功寫入，文件可能還留著上一版組字。此時無從判定外部修改，照原本快照提交。
+            let comp = st.composition.clone().filter(|_| st.preedit_applied);
+            (comp, st.client_id, st.ending_composition.clone(), st.session.english_state.text())
+        };
+        let (Some(ctx), Some(comp)) = (ctx, composition) else {
+            return self.finish(ctx, "commit");
+        };
+        let shown: Rc<[u16]> = shown.encode_utf16().collect();
+        let changed = {
+            let _applying = Applying::enter(&self.applying, &self.layout_missed);
+            edit::host_changed(ctx, client, comp.clone(), shown.clone())
+        };
+        // RequestEditSession 裡宿主也可能已經終止這個組字。
+        if self.state.borrow().composition.as_ref() != Some(&comp) {
+            return;
+        }
+        if changed {
+            let _ = self.state.borrow_mut().session.handle(json!({"type": "cancel"}));
+            {
+                let _applying = Applying::enter(&self.applying, &self.layout_missed);
+                edit::end_in_place(ctx, client, comp, ending);
+            }
+            self.present(None, &Snapshot { ok: true, ..Default::default() });
+        } else {
+            let snapshot = self.state.borrow_mut().session.handle(json!({"type": "commit"}));
+            self.present_with(Some(ctx), &snapshot, edit::Request::OnBlur(shown));
+        }
     }
 
     /// 結束目前組字（失焦、停用、交給 App 的快捷鍵前）：送 commit 或其他結束請求。應用程式自行終止組字見 settle_terminated。
@@ -1157,7 +1202,7 @@ impl TextService_Impl {
 
     /// 換欄位：把進行中的組字提交到原欄位（與 Fcitx 5 外殼的 deactivate 相同），清掉候選與這個欄位的狀態。
     fn leave_document(&self, previous: Option<&ITfContext>, focused: bool) {
-        self.finish(previous, "commit");
+        self.finish_on_blur(previous);
         self.forget_candidates();
         let changed = {
             let mut st = self.state.borrow_mut();
@@ -1614,7 +1659,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
     fn Deactivate(&self) -> windows_core::Result<()> {
         crate::guarded("Deactivate", || {
             let ctx = self.focused_context();
-            self.finish(ctx.as_ref(), "commit");
+            self.finish_on_blur(ctx.as_ref());
             self.forget_candidates();
             click::forget(self);
             let (tm, tid, cookie) = {

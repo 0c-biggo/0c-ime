@@ -48,18 +48,19 @@ def main():
     parser.add_argument("--rust", default="1.99.0")
     parser.add_argument("--go", default="go")
     parser.add_argument("--cpus", help="限制容器可用的 CPU（例如 0.5），重現慢機器上的時序問題（#366）；平常不用")
-    parser.add_argument("--only", choices=["vocab", "models", "styles", "scroll", "personal", "update", "help", "search"], help="只跑一部分（vocab：我的詞彙；models：模型；scroll：捲動位置；personal：清除學習紀錄；update：更新方式下拉選單；help：選項提示與說明連結；search：設定搜尋）")
+    parser.add_argument("--only", choices=["main", "vocab", "models", "styles", "scroll", "personal", "update", "help", "search"], help="只跑一部分（main：主要設定頁；vocab：我的詞彙；models：模型；scroll：捲動位置；personal：清除學習紀錄；update：更新方式下拉選單；help：選項提示與說明連結；search：設定搜尋）")
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     lock = lock_out(out)  # noqa: F841 —— 持有到行程結束
     bin_dir = out / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("0c-update", "0c-server"):
-        # 引擎回報固定版本：總覽比對執行中的引擎與收據／核心指標的場景要用（smoke.sh 的 ENGINE_VERSION）。
-        ldflags = [f"-ldflags=-X main.buildVersion={ENGINE_VERSION}"] if name == "0c-server" else []
-        subprocess.run([args.go, "build", "-trimpath", *ldflags, "-o", str(bin_dir / name), f"./cmd/{name}"], cwd=ROOT, check=True,
-                       env=dict(os.environ, CGO_ENABLED="0", GOOS="linux"))
+    subprocess.run([args.go, "build", "-trimpath", "-o", bin_dir / "0c-update", "./cmd/0c-update"],
+                   cwd=ROOT, check=True, env=dict(os.environ, CGO_ENABLED="0", GOOS="linux"))
+    # 總覽會比對引擎、收據與核心指標。固定 C 服務的版本，並將測試用 TSV 編成它能讀的資料包。
+    subprocess.run(["make", "native-server", f"NATIVE_OUT={bin_dir}", f"NATIVE_VERSION={ENGINE_VERSION}"],
+                   cwd=ROOT, check=True)
+    subprocess.run([args.go, "run", "scripts/native_toy.go", bin_dir / "toy"], cwd=ROOT, check=True)
     image = ensure_image(args.rust)
     shots = out / "shots"
     shots.mkdir(exist_ok=True)
@@ -67,7 +68,7 @@ def main():
     shutil.rmtree(shots / "failures", ignore_errors=True)
     (shots / "xdotool-errors.log").unlink(missing_ok=True)
     env = {"SETTINGS_BIN": "/in/0c-settings", "UPDATE_BIN": "/bin-dir/0c-update", "SERVER_BIN": "/bin-dir/0c-server",
-           "DATA": "/src/testdata/toy", "OUT": "/shots", "HOME": "/tmp/h", "SMOKE_ONLY": args.only or "",
+           "DATA": "/bin-dir/toy", "OUT": "/shots", "HOME": "/tmp/h", "SMOKE_ONLY": args.only or "",
            "ENGINE_VERSION": ENGINE_VERSION}
     # 容器名稱帶行程編號：中斷（Ctrl+C、上層逾時）時用它收掉容器，docker run --rm 自己不會因為用戶端結束而停。
     container = f"zc-settings-ui-{os.getpid()}"

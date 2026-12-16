@@ -9,7 +9,7 @@ use windows::Win32::System::Variant::{VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0
 use windows::Win32::UI::TextServices::{
     ITfComposition, ITfCompositionSink, ITfContext, ITfContextComposition, ITfEditSession,
     ITfEditSession_Impl, ITfInsertAtSelection, ITfRange, GUID_PROP_ATTRIBUTE, TF_AE_NONE,
-    TF_ANCHOR_END, TF_ANCHOR_START, TF_DEFAULT_SELECTION, TF_ES_ASYNCDONTCARE, TF_ES_READWRITE,
+    TF_ANCHOR_END, TF_ANCHOR_START, TF_DEFAULT_SELECTION, TF_ES_ASYNCDONTCARE, TF_ES_READ, TF_ES_READWRITE,
     TF_ES_SYNC, TF_IAS_QUERYONLY, TF_SELECTION, TF_SELECTIONSTYLE,
 };
 use windows_core::{implement, ComObject, Interface, HRESULT};
@@ -32,6 +32,7 @@ pub struct Apply {
     ctx: ITfContext,
     sink: ITfCompositionSink,
     composition: RefCell<Option<ITfComposition>>,
+    on_blur: Option<Rc<[u16]>>,
     commit: Vec<u16>,
     preedit: Vec<u16>,
     cursor: usize, // UTF-16 單位
@@ -61,6 +62,8 @@ pub struct Applied {
     /// 提交文字已寫入後才失敗則是當時剩下的組字（不重排）。
     pub composition: Option<ITfComposition>,
     pub caret: Located,
+    /// 宿主確實跑完了這次編輯。組字未更新時，不能把和快照不符當成宿主主動修改。
+    pub finished: bool,
 }
 
 /// 宿主為什麼給不出游標矩形（記進 tsf.log，不含文字）。
@@ -311,6 +314,49 @@ pub(crate) fn end_in_place(ctx: &ITfContext, client_id: u32, composition: ITfCom
     }
 }
 
+/// #119：送 commit 給引擎前先唯讀核對，避免學習已被宿主刪除的文字。
+#[implement(ITfEditSession)]
+struct CheckComposition {
+    composition: ITfComposition,
+    shown: Rc<[u16]>,
+    changed: Cell<bool>,
+}
+
+impl Drop for CheckComposition {
+    fn drop(&mut self) {
+        crate::object_destroyed();
+    }
+}
+
+impl ITfEditSession_Impl for CheckComposition_Impl {
+    fn DoEditSession(&self, ec: u32) -> windows_core::Result<()> {
+        crate::guarded("CheckComposition", || unsafe {
+            self.changed.set(changed(ec, &self.composition, &self.shown));
+            Ok(())
+        })
+    }
+}
+
+/// 只在讀到不同的內容時放棄失焦提交。不能讀取範圍的宿主保留原來的提交行為。
+unsafe fn changed(ec: u32, composition: &ITfComposition, shown: &[u16]) -> bool {
+    matches!(composition.GetRange().and_then(|r| holds(ec, &r, shown)), Ok(false))
+}
+
+pub(crate) fn host_changed(ctx: &ITfContext, client: u32, composition: ITfComposition, shown: Rc<[u16]>) -> bool {
+    crate::object_created();
+    let obj = ComObject::new(CheckComposition { composition, shown, changed: Cell::new(false) });
+    let es: ITfEditSession = obj.to_interface();
+    let _ = unsafe { ctx.RequestEditSession(client, &es, TF_ES_SYNC | TF_ES_READ) };
+    obj.changed.get()
+}
+
+/// 套用快照時要申請新的編輯、沿用既有的寫入 cookie，或在失焦時再核對一次組字。
+pub(crate) enum Request {
+    New,
+    InEdit(u32),
+    OnBlur(Rc<[u16]>),
+}
+
 /// 以同步的讀寫 edit session 套用快照；回傳套用後仍在進行的組字（沒有就是 None）與游標矩形。
 /// 有組字時每一鍵都查游標矩形（同一次組字的位置退路要跟著游標走）；沒有組字時只有 `want_caret`
 /// （這一鍵要顯示候選窗或提示，例如空組字的 Emoji 選單、提交後的提示）才查選取的插入點。
@@ -324,12 +370,18 @@ pub fn apply(
     sink: ITfCompositionSink,
     snapshot: &Snapshot,
     attr_atoms: [u32; KINDS.len()],
-    cookie: Option<u32>,
+    request: Request,
     ending: Rc<Cell<bool>>,
     want_caret: bool,
 ) -> Applied {
+    let (cookie, on_blur) = match request {
+        Request::New => (None, None),
+        Request::InEdit(ec) => (Some(ec), None),
+        Request::OnBlur(shown) => (None, Some(shown)),
+    };
     crate::object_created();
     let obj = ComObject::new(Apply {
+        on_blur,
         ctx: ctx.clone(),
         sink,
         composition: RefCell::new(composition),
@@ -372,7 +424,7 @@ pub fn apply(
     if ok {
         let composition = obj.composition.borrow().clone();
         let caret = *obj.caret.borrow();
-        return Applied { composition, caret };
+        return Applied { composition, caret, finished: obj.done.get() };
     }
     if obj.committed.get() {
         // 提交文字已寫進文件後才失敗（游標、結束組字或接著的新組字）：寧可少做後續，也不能重排
@@ -380,6 +432,7 @@ pub fn apply(
         zlog!("提交後 edit session 失敗（步驟 {}），不再重寫提交文字", obj.step.get());
         let composition = obj.composition.borrow().clone();
         return Applied {
+            finished: false,
             composition,
             caret: Err(Miss::NotRun),
         };
@@ -387,6 +440,7 @@ pub fn apply(
     if snapshot.commit.is_empty() && !snapshot.preedit.is_empty() {
         let composition = obj.composition.borrow().clone();
         return Applied {
+            finished: false,
             composition,
             caret: Err(Miss::NotRun),
         };
@@ -399,6 +453,7 @@ pub fn apply(
         Err(e) => zlog!("非同步 RequestEditSession 失敗：{}，提交文字可能遺失", e),
     }
     Applied {
+        finished: false,
         composition: None,
         caret: Err(Miss::NotRun),
     }
@@ -497,6 +552,15 @@ impl ITfEditSession_Impl for Apply_Impl {
 
 impl Apply {
     unsafe fn run(&self, ec: u32) -> windows_core::Result<()> {
+        // #119：失焦到真正取得寫入權限可能隔了一段時間（非同步重排）。若宿主已更動組字，
+        // 不寫回舊字、不清掉宿主換上的字，也不移動插入點。
+        if let Some(shown) = &self.on_blur {
+            let existing = self.composition.borrow().clone();
+            if let Some(comp) = existing.filter(|c| changed(ec, c, shown)) {
+                let _ = self.end(ec, &comp);
+                return Ok(());
+            }
+        }
         if !self.commit.is_empty() && !self.committed.get() {
             self.step.set("commit.start");
             let comp = self.ensure(ec)?;
@@ -649,7 +713,7 @@ pub(crate) mod tests {
     pub(crate) struct Doc {
         text: RefCell<Vec<u16>>,
         caret: Cell<usize>,
-        sync: Cell<Sync>,
+        pub(crate) sync: Cell<Sync>,
         fail_end: Cell<bool>,
         fail_select: Cell<bool>,
         fail_set_text: Cell<Option<SetTextFailure>>,
@@ -1174,11 +1238,12 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let sink: ITfCompositionSink = ComObject::new(NullSink).into_interface();
-        apply(ctx, 1, None, sink, &snapshot, [0; KINDS.len()], cookie, Rc::new(Cell::new(false)), want_caret)
+        let request = cookie.map_or(Request::New, Request::InEdit);
+        apply(ctx, 1, None, sink, &snapshot, [0; KINDS.len()], request, Rc::new(Cell::new(false)), want_caret)
     }
 
     /// 執行排隊的非同步 edit session（宿主稍後才給寫入權限）。
-    fn drain(doc: &Doc) {
+    pub(crate) fn drain(doc: &Doc) {
         loop {
             let next = doc.queued.borrow_mut().pop_front();
             let Some(session) = next else { break };
@@ -1205,7 +1270,7 @@ pub(crate) mod tests {
             sink,
             &cleared,
             [0; KINDS.len()],
-            None,
+            Request::New,
             Rc::new(Cell::new(false)),
             false,
         );
@@ -1324,7 +1389,7 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let sink: ITfCompositionSink = ComObject::new(NullSink).into_interface();
-        let applied = apply(&ctx, 1, None, sink, &snapshot, [0; KINDS.len()], None, Rc::new(Cell::new(false)), false);
+        let applied = apply(&ctx, 1, None, sink, &snapshot, [0; KINDS.len()], Request::New, Rc::new(Cell::new(false)), false);
         drain(&doc);
         assert_eq!(text(&doc), "前你好ㄇ");
         assert!(applied.composition.is_some());
@@ -1340,7 +1405,7 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let sink: ITfCompositionSink = ComObject::new(NullSink).into_interface();
-        apply(ctx, 1, None, sink, &snapshot, [0; KINDS.len()], None, Rc::new(Cell::new(false)), false)
+        apply(ctx, 1, None, sink, &snapshot, [0; KINDS.len()], Request::New, Rc::new(Cell::new(false)), false)
     }
 
     #[test]

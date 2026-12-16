@@ -147,6 +147,9 @@ func TestExitCodeForLauncherContract(t *testing.T) {
 		// 啟動器不執行的命令維持原本的結束碼。
 		{[]string{"apply"}, autoupdate.ErrLocked, 1},
 		{[]string{"check-account"}, errOtherAccount, otherAccountExit},
+		{[]string{"check-account"}, fmt.Errorf("%w：衝突", update.ErrWindowsInstallConflict), otherAccountExit},
+		{[]string{"check-account"}, os.ErrPermission, 1},
+		{[]string{"apply"}, update.ErrWindowsInstallConflict, 1},
 	} {
 		if got := exitCodeFor(c.args, c.err); got != c.want {
 			t.Errorf("exitCodeFor(%v, %v) = %d, want %d", c.args, c.err, got, c.want)

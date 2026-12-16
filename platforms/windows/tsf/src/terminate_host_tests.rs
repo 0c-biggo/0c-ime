@@ -165,12 +165,72 @@ fn enter_still_commits_the_unfinished_syllable_as_shown() {
 }
 
 #[test]
+fn focus_loss_preserves_host_edits_before_termination() {
+    // #119：宿主先清掉關鍵字或換字，尚未通知終止組字就失焦。不能再把原來的字寫回去。
+    for flags in [0, TS_SS_TRANSITORY] {
+        for replacement in ["", "別字"] {
+            let Some(h) = open(flags) else { return };
+            h.keys("yl30 ");
+            assert_eq!(h.doc.composing_text(), "早安");
+            if replacement.is_empty() {
+                h.doc.host_backspace();
+                h.doc.host_backspace();
+            } else {
+                h.doc.overwrite_composing(replacement);
+            }
+            let writes = h.doc.text_writes();
+            h.service.leave_document(Some(&h.ctx), false);
+            assert_eq!(h.doc.committed(), format!("前{replacement}"), "flags={flags:#x}");
+            assert_eq!(h.doc.text_writes(), writes);
+            assert!(!h.composing() && !h.doc.composing());
+            assert_eq!(h.sent().last().map(String::as_str), Some("cancel"));
+            h.keys("u");
+            assert_eq!(h.doc.composing_text(), "ㄧ");
+            assert_eq!(h.doc.committed(), format!("前{replacement}"));
+        }
+    }
+}
+
+#[test]
+fn focus_loss_after_a_failed_preedit_still_commits_the_latest_text() {
+    // 宿主拒絕了最後一鍵的 SetText，這時文件和引擎不同，但沒有外部修改。
+    let Some(h) = open(0) else { return };
+    h.keys("yl30");
+    let previous = h.doc.composing_text();
+    h.doc.drop_next_set_text();
+    h.keys(" ");
+    assert_eq!(h.doc.composing_text(), previous);
+    assert_ne!(previous, "早安");
+    h.service.leave_document(Some(&h.ctx), false);
+    assert_eq!(h.doc.committed(), "前早安");
+    assert_eq!(h.sent().last().map(String::as_str), Some("commit"));
+}
+
+#[test]
+fn queued_focus_loss_does_not_restore_a_deleted_keyword() {
+    // 失焦時不給同步編輯，宿主在外殼排隊到拿到寫入權限之間清空組字。
+    let Some(h) = open(0) else { return };
+    h.keys("yl30 ");
+    assert_eq!(h.doc.composing_text(), "早安");
+    h.doc.sync.set(Sync::Refuse);
+    h.service.leave_document(Some(&h.ctx), false);
+    assert!(h.doc.composing());
+    h.doc.host_backspace();
+    h.doc.host_backspace();
+    let writes = h.doc.text_writes();
+    crate::edit::tests::drain(&h.doc);
+    assert_eq!(h.doc.committed(), "前");
+    assert_eq!(h.doc.text_writes(), writes);
+    assert!(!h.composing() && !h.doc.composing());
+}
+
+#[test]
 fn shell_commit_on_focus_loss_is_unchanged() {
     // 不終止組字的宿主（Excel 等）：焦點離開時外殼自己 commit（leave_document），結果同 #322 的核心修正。
     let Some(h) = open(0) else { return };
     h.keys("su3cl3g");
     let composed = composed_before_pending(&h);
-    h.service.finish(Some(&h.ctx), "commit");
+    h.service.leave_document(Some(&h.ctx), false);
     assert_eq!(h.doc.committed(), format!("前{composed}"));
     assert!(!h.composing() && !h.doc.composing());
 }

@@ -599,7 +599,7 @@
       // zhuyin-error-hint（#300，打錯注音時提示）跟不打聲調一樣是按聲調時的規則，接在它後面。
       // personal-learning（#297，記住我選的字詞）是個人偏好，排在選字項目最後、輸入習慣的規則之前。
       // candidate-size（#396，候選字大小，只有 macOS、Windows）也是候選窗的外觀，接在選字排列下面。
-      keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'candidate-layout', 'candidate-size', 'selection-keys', 'esc-clear', 'toneless', 'zhuyin-error-hint', 'personal-learning', 'style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-page-size', 'style-candidate-navigation'],
+      keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'right-accepts-rewrite', 'candidate-layout', 'candidate-size', 'selection-keys', 'esc-clear', 'toneless', 'zhuyin-error-hint', 'personal-learning', 'style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-page-size', 'style-candidate-navigation'],
     },
     keyboard: {
       title: '鍵盤與符號', lead: '注音的鍵盤排列，以及標點符號和 Emoji 怎麼打。',

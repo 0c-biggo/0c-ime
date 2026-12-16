@@ -49,6 +49,11 @@ Copyright: 2026 Funmula Co., Limited
 License: CC-BY-SA-4.0 and CC-BY-4.0 and Expat
 Comment: 各欄是一個來源的詞頻，來源見 data/sources/ledger.tsv。
 
+Files: data/lm/number-context.tsv
+Copyright: 2026 Funmula Co., Limited
+License: CC-BY-SA-4.0
+Comment: 0c 自行統計的數字前後用字次數。
+
 Files: assets/data/lexicon.bin
        assets/data/lm.bin
        assets/data/manifest.json

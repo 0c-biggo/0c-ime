@@ -292,6 +292,9 @@ func TestWindowsMigratesLegacyInstallation(t *testing.T) {
 		os.WriteFile(filepath.Join(base, name), []byte("old "+name), 0600)
 	}
 	r := &fakeRegistrar{path: filepath.Join(base, "zuin_tsf.dll")}
+	if err := CheckWindowsInstall(base, r); err != nil {
+		t.Fatalf("preflight blocked legacy migration: %v", err)
+	}
 	if _, _, err := InstallWindows(bundleFixture(t, "0.1.0-dev.1"), base, "amd64", r); err != nil {
 		t.Fatal(err)
 	}
@@ -828,6 +831,47 @@ func TestWindowsRegistrationMismatchWithOwnVersion(t *testing.T) {
 	if r.path != "" || !slices.Equal(r.calls, []string{"unregister " + stale}) {
 		t.Fatalf("must unregister what is actually registered: %v", r.calls)
 	}
+}
+
+func TestWindowsInstallPreflight(t *testing.T) {
+	base := t.TempDir()
+	foreign := filepath.Join(t.TempDir(), "other", "0c_tsf.dll")
+	r := &fakeRegistrar{}
+	check := func(path, want string) {
+		t.Helper()
+		r.path, r.calls = path, nil
+		receipt := filepath.Join(base, "install-receipt.json")
+		before, beforeErr := os.ReadFile(receipt)
+		err := CheckWindowsInstall(base, r)
+		if want == "" {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if !errors.Is(err, ErrWindowsInstallConflict) || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), path) {
+			t.Fatalf("check %q: got %v, want conflict containing %q", path, err, want)
+		}
+		after, afterErr := os.ReadFile(receipt)
+		if len(r.calls) != 0 || r.path != path || !bytes.Equal(before, after) || os.IsNotExist(beforeErr) != os.IsNotExist(afterErr) {
+			t.Fatal("preflight changed registration or receipt")
+		}
+	}
+	check("", "")
+	check(foreign, "其他 Windows 帳號")
+	check(filepath.Join(base, "0c_tsf.dll"), "找不到這個帳號的安裝紀錄")
+	check("", "")
+	// 開啟精靈後，別的安裝才取得註冊。鎖內必須再次拒絕。
+	r.path = foreign
+	bundle := bundleFixture(t, "0.1.0-dev.1")
+	if _, _, err := InstallWindows(bundle, base, "amd64", r); !errors.Is(err, ErrWindowsInstallConflict) || len(r.calls) != 0 {
+		t.Fatalf("late conflict: %v, calls %v", err, r.calls)
+	}
+	r.path = ""
+	if _, _, err := InstallWindows(bundle, base, "amd64", r); err != nil {
+		t.Fatal(err)
+	}
+	check(r.path, "")
+	check(filepath.Join(base, "versions", "old", "0c_tsf.dll"), "")
+	check(foreign, "其他 Windows 帳號")
 }
 
 func TestWindowsRegistrationMissingOrForeign(t *testing.T) {

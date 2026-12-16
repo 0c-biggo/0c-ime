@@ -47,6 +47,7 @@ type Options struct {
 	// CuratedBigram 是人工 bigram 檔（如 data/lm/curated-bigram.tsv，格式見檔頭）：各來源線性混合之後、
 	// 剪枝之前與混合值取最大值，而且不剪枝。只當逐案補丁；空字串為不用（manifest 也不記）。
 	CuratedBigram string `json:",omitempty"`
+	NumberContext string `json:",omitempty"` // 阿拉伯數字兩側搭配的計數檔
 	// PruneMu 是剪枝時假設的執行期內插權重 μ（見 personal.Params.Mu）。
 	PruneMu float64
 	// PruneBy 是剪枝的排序標準："entropy"（預設，見 pruneBigrams）、"joint"（只看 P(l,w)）、
@@ -453,6 +454,17 @@ func Build(d *Data, o Options) *Result {
 			fail("lm", "%v", err)
 			return res
 		}
+	}
+	if o.NumberContext != "" {
+		checkOrigins("lm", []string{"0c_collect"})
+		if bi == nil {
+			bi = make(map[[2]string]float64)
+		}
+		if err := addNumberContext(o.NumberContext, uni, bi); err != nil {
+			fail("lm", "數字搭配：%v", err)
+			return res
+		}
+		res.Report.Bigrams = len(bi)
 	}
 	model, err := lm.BuildCompact(uni, bi)
 	if err != nil {

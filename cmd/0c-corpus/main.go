@@ -40,7 +40,8 @@ func main() {
 	exclude := flag.String("exclude", "data/raw/cv/*.txt", "評測句子（glob）：語料中與其片段相同者剔除")
 	origin := flag.String("origin", "zhwiki", "輸出的來源 ID")
 	out := flag.String("data", "data", "輸出目錄")
-	minCount := flag.Int("min-count", 2, "bigram 次數下限")
+	numbers := flag.String("number-context", "", "只統計阿拉伯數字兩側漢字，寫入指定 TSV")
+	minCount := flag.Int("min-count", 2, "bigram 或數字搭配次數下限")
 	splitSingle := flag.Bool("split-single", false, "bigram 分成兩份：<origin>-ns.tsv（至少一邊是多字詞）與 <origin>-ss.tsv（兩邊都是單字），讓編譯時分開給權重（docs/49 第 6 步）")
 	maxPages := flag.Int("max-pages", 0, "只處理前 N 條條目（0 為全部）")
 	workers := flag.Int("workers", runtime.NumCPU()-1, "平行處理的執行緒數")
@@ -55,11 +56,16 @@ func main() {
 		conv, err = corpus.S2TWP(*occ)
 		check(err)
 	}
-	lex, sys, err := datapack.OpenCompact(*pack)
-	check(err)
-	prob := map[string]float64{}
-	lex.All(func(e lexicon.Entry) { prob[e.Surface] = sys.Uni(e.Surface) })
-	vocab := corpus.NewVocab(prob)
+	var vocab *corpus.Vocab
+	if *numbers == "" {
+		lex, sys, err := datapack.OpenCompact(*pack)
+		check(err)
+		prob := map[string]float64{}
+		lex.All(func(e lexicon.Entry) { prob[e.Surface] = sys.Uni(e.Surface) })
+		vocab = corpus.NewVocab(prob)
+	} else if *minCount < 1 {
+		check(fmt.Errorf("-min-count 必須為正數"))
+	}
 
 	var filter *corpus.ScriptFilter
 	if *taiwanOnly {
@@ -123,16 +129,37 @@ func main() {
 		corpus.Pages(bufio.NewReaderSize(stdout, 1<<20), emit)
 	}()
 	var wg sync.WaitGroup
+	var mu sync.Mutex
+	totalNumbers := make(corpus.NumberCounts)
 	for w := 0; w < *workers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			numbersSeen := make(corpus.NumberCounts)
+			if *numbers != "" {
+				defer func() { mu.Lock(); totalNumbers.Merge(numbersSeen); mu.Unlock() }()
+			}
 			for t := range texts {
 				var b batch
 				if *jsonl == "" {
 					t = conv.Convert(corpus.Clean(t))
 				}
 				count := func(t string) {
+					if *numbers != "" {
+						if !strings.ContainsAny(t, "0123456789") {
+							return
+						}
+						skip := false
+						corpus.HanChunks(t, 5, func(c string) {
+							if banned[c] {
+								skip = true
+							}
+						})
+						if !skip {
+							numbersSeen.Add(t)
+						}
+						return
+					}
 					corpus.HanChunks(t, 1, func(c string) {
 						chunks.Add(1)
 						if banned[c] {
@@ -154,7 +181,9 @@ func main() {
 						count(sentence)
 					})
 				}
-				batches <- b
+				if *numbers == "" {
+					batches <- b
+				}
 				pages.Add(1)
 			}
 		}()
@@ -180,6 +209,19 @@ func main() {
 		}
 	}
 
+	if *numbers != "" {
+		if len(totalNumbers) == 0 {
+			check(fmt.Errorf("沒有數字搭配資料"))
+		}
+		f, err := os.Create(*numbers)
+		check(err)
+		w := bufio.NewWriter(f)
+		check(totalNumbers.Write(w, uint64(*minCount)))
+		check(w.Flush())
+		check(f.Close())
+		fmt.Printf("條目 %d；耗時 %v\n", pages.Load(), time.Since(start).Round(time.Second))
+		return
+	}
 	// unigram 次數
 	var ids []uint32
 	var tokens uint64

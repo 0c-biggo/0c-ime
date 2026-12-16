@@ -78,9 +78,21 @@ func shellDiagnostics() map[string]any {
 	}
 	out["input_method_processes"] = processes
 	asid, _ := macAquaSession(ctx)
-	if r, err := readMacReceiptVersion(); err == nil {
-		ready, _ := macShellBoundary(receiptPath(), r, asid, macBootTime())
+	if r, err := readMacReceiptFile(receiptPath()); err == nil && r != nil {
+		ready, _ := macShellBoundary(receiptPath(), r.Version, asid, macBootTime())
 		out["new_login_since_install"] = ready
+		// #417：排程紀錄可能還是上一版。只在匯出時查當下狀態，沿用診斷的時限，
+		// 不執行收據以外、已被改動或不認得 --inspect-input-source 的程式。
+		if r.Active && r.App == update.MacApp && out["app_check"] == nil &&
+			inspectInputSourceSupported(r.Version) && bundleBuildVersion(ctx, installedApp()) == r.Version {
+			live := map[string]any{"version": r.Version}
+			if h, err := inspectInputSourceContext(ctx, installed, installedApp()); err == nil {
+				live["sources"] = h.Sources
+			} else {
+				live["error"] = "query_failed"
+			}
+			out["input_source_live"] = live
+		}
 	}
 	// 安裝時沒啟用成功、還在等排程補做（或已停止補做）的輸入來源（#195）。
 	if inputSourcePending(basePath()) {
@@ -107,16 +119,4 @@ func bundleBuildVersion(ctx context.Context, app string) string {
 		}
 	}
 	return ""
-}
-
-func readMacReceiptVersion() (string, error) {
-	b, err := os.ReadFile(receiptPath())
-	if err != nil {
-		return "", err
-	}
-	var r update.MacReceipt
-	if err := json.Unmarshal(b, &r); err != nil {
-		return "", err
-	}
-	return r.Version, nil
 }

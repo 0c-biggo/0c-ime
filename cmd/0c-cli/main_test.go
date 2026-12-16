@@ -103,6 +103,19 @@ func TestNativeCLI(t *testing.T) {
 		args = append(args, "-data", dir)
 		check("領先 19.0 ≥ 門檻 9.0")
 	})
+	t.Run("right-accepts-rewrite", func(t *testing.T) {
+		keys := "recieve\n:k Right\n\n:q\n"
+		if got := run(t, keys, "-mixed-input"); !strings.Contains(got, "提交：recieve") {
+			t.Fatal(got)
+		}
+		record := filepath.Join(t.TempDir(), "rewrite.jsonl")
+		if got := run(t, keys, "-mixed-input", "-right-accepts-rewrite", "-record", record); !strings.Contains(got, "提交：receive") {
+			t.Fatal(got)
+		}
+		if raw, err := os.ReadFile(record); err != nil || !bytes.Contains(raw, []byte("-right-accepts-rewrite")) {
+			t.Fatalf("缺少重播設定 %v\n%s", err, raw)
+		}
+	})
 	t.Run("record-and-save", func(t *testing.T) {
 		dir := t.TempDir()
 		file := filepath.Join(dir, "資料.json")

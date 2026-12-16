@@ -2,6 +2,7 @@ package lm
 
 import (
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -35,6 +36,9 @@ func (m *Mem) UniQuantileByLen() []float64 {
 func quantileByLen(each func(func(string, float64))) []float64 {
 	var byLen [][]float64
 	each(func(w string, p float64) {
+		if strings.HasPrefix(w, "<#") {
+			return
+		} // 數字搭配的條件不算詞
 		n := utf8.RuneCountInString(w)
 		for len(byLen) <= n {
 			byLen = append(byLen, nil)

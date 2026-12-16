@@ -39,6 +39,21 @@ func alnumTokenData(t *testing.T) string {
 	return mixedData(t, lex, sys, words)
 }
 
+// GitHub #120：大寫字母後的數字鍵也可能是注音聲母，須保留型號和代號。
+func TestMixedSingleCapitalThenDigitInitialReading(t *testing.T) {
+	for _, tc := range []struct{ keys, want string }{
+		{"L2k7", "L的"}, {"Q2k7", "Q的"}, {"ji3L2k7", "我L的"},
+		{"Lxk7", "L了"}, {"GTA62k7", "GTA6的"},
+		{"L2k", "L2k"}, {"L2k ", "L2k "}, {"F104", "F104"}, {"T184", "T184"}, {"C2d4", "C2d4"}, {"L286", "L286"},
+	} {
+		s := openMixed(t, alnumTokenData)
+		s.typeKeys(tc.keys)
+		if got := s.key(proto.KeyEnter).Commit; got != tc.want {
+			t.Errorf("%q：%q，要 %q", tc.keys, got, tc.want)
+		}
+	}
+}
+
 // #249：這些按鍵照字面才是使用者要的。順序顛倒（u2 是 ㄧㄉ，ps4 是 ㄣㄋ）、接在字面數字後面單一個字母（4k）或組不成音節（3nm）、
 // 只有罕用字（x86 是 ㄌㄚˊ）、靠輕聲退回一聲才有字（n7）的，真的在打注音時不會這樣打。
 func TestMixedAlnumTokenStaysLiteral(t *testing.T) {

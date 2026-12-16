@@ -308,7 +308,13 @@ static cut token_boundary(mixed_context ctx, const char *raw, char tone) {
         for (size_t i=n-2; i>=2 && n-i<=3; --i)
             if (i<=alpha) try_cut(ctx,raw,i,tone,1e-4,&best);
     }
-    if (!best.at && n>=3 && caps==1 && alpha>=2) try_cut(ctx,raw,1,tone,1.5e-6,&best);
+    if (!best.at && n>=3 && caps==1) {
+        if (alpha>=2) try_cut(ctx,raw,1,tone,1.5e-6,&best);
+        // 單一大寫字母後也可能從數字鍵開始打注音（L2k7 → L的）。
+        // 後段還要有小寫字母且能組成常用字，保留 F104、C2d4 等型號。
+        else if (digit(raw[1]) && strpbrk(raw+2,"abcdefghijklmnopqrstuvwxyz"))
+            try_cut(ctx,raw,1,tone,1e-4,&best);
+    }
     return best;
 }
 

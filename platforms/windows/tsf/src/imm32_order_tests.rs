@@ -874,6 +874,27 @@ fn imm32_focus_move_during_completion_keeps_the_text() {
 }
 
 #[test]
+fn queued_focus_loss_preserves_pending_english_unless_the_host_changed_it() {
+    let Some(pipe) = engine() else { return };
+    plain_keyboard();
+    let _caret = Caret::new();
+    for changed in [false, true] {
+        let mut h = open(&pipe, TS_SS_TRANSITORY);
+        h.letters("abc");
+        assert!(h.pending());
+        h.doc.sync.set(Sync::Refuse);
+        h.service.leave_document(Some(&h.ctx), false);
+        assert!(h.doc.composing());
+        if changed {
+            h.doc.overwrite_composing("xyz");
+        }
+        crate::edit::tests::drain(&h.doc);
+        assert_eq!(h.doc.committed(), if changed { "前xyz" } else { "前abc" });
+        assert!(!h.composing() && !h.doc.composing());
+    }
+}
+
+#[test]
 fn imm32_english_word_is_sent_when_ctrl_goes_down() {
     // 英文補字的單字本來就在 Ctrl 按下時送出（english_key_policy 看 modifier_down），IMM32 程式裡 Ctrl+A 看得到單字。
     let Some(pipe) = engine() else { return };

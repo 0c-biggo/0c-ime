@@ -111,7 +111,7 @@ def collect(platform, neural=None, go="go", cargo=None):
     elif platform in ("macos-arm64", "macos-amd64"):
         parts = go_sections(go, "darwin", packages, platform.removeprefix("macos-"))
     else:
-        parts = go_sections(go, "linux", [*packages, "./cmd/0c-trace", "./cmd/0c-ibus"])
+        parts = go_sections(go, "linux", [*packages, "./cmd/0c-trace", "./cmd/0c-ibus"], platform.removeprefix("linux-"))
         parts.append(section("nlohmann/json 3.11.3（Fcitx5 外殼）", [NLOHMANN_MIT]))
     # neural/ 的 worker（platforms/neural/qsel）是自有程式，沒有第三方元件；模型的授權在 neural/<模型>/LICENSE。
     return header + "\n".join(parts)

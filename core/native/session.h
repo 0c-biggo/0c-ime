@@ -37,6 +37,7 @@ typedef struct {
     zc_layout layout;
     zc_input_style style;
     bool esc_keep_composition, space_inserts_space, advance_after_select;
+    bool right_accepts_rewrite; // 句尾 → 也接受已顯示的改字建議，預設關閉
     bool error_hint, english_autocomplete, caps_lock_english, no_learning;
     bool shift_symbol_halfwidth, all_symbols_halfwidth, ctrl_punct;
     bool disable_emoji, hide_equals; // 預設等號開啟 Emoji，第一項可選回等號

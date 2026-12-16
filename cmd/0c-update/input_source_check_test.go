@@ -105,14 +105,14 @@ func TestInputSourceRepairSteps(t *testing.T) {
 
 	// 正常：只查一次，不登記、不重啟 TextInputMenuAgent。
 	f := &fakeTIS{health: healthy()}
-	outcome, steps := f.repair().run()
+	outcome, steps := f.repair().run(nil)
 	if outcome != "ok" || !reflect.DeepEqual(f.calls, []string{"inspect"}) || len(steps) != 1 || !steps[0].OK {
 		t.Fatalf("正常：%s %v %+v", outcome, f.calls, steps)
 	}
 
 	// 反灰、重新登記後恢復：不重啟 TextInputMenuAgent。
 	f = &fakeTIS{health: broken, repairBy: "register"}
-	outcome, steps = f.repair().run()
+	outcome, steps = f.repair().run(nil)
 	if outcome != "repaired_register" || !reflect.DeepEqual(f.calls, []string{"inspect", "register", "inspect"}) {
 		t.Fatalf("重新登記：%s %v", outcome, f.calls)
 	}
@@ -125,7 +125,7 @@ func TestInputSourceRepairSteps(t *testing.T) {
 
 	// 登記救不回、重啟 TextInputMenuAgent 後恢復。
 	f = &fakeTIS{health: broken, repairBy: "menu"}
-	outcome, steps = f.repair().run()
+	outcome, steps = f.repair().run(nil)
 	if outcome != "repaired_menu_agent" || !reflect.DeepEqual(f.calls, []string{"inspect", "register", "inspect", "menu", "inspect"}) {
 		t.Fatalf("重啟選單：%s %v", outcome, f.calls)
 	}
@@ -135,13 +135,13 @@ func TestInputSourceRepairSteps(t *testing.T) {
 
 	// 都救不回。
 	f = &fakeTIS{health: broken}
-	if outcome, _ = f.repair().run(); outcome != "failed" || len(f.calls) != 5 {
+	if outcome, _ = f.repair().run(nil); outcome != "failed" || len(f.calls) != 5 {
 		t.Fatalf("修不好：%s %v", outcome, f.calls)
 	}
 
 	// 查不到（工具失敗、逾時）：不修，不知道狀態就不動使用者的輸入來源。
 	f = &fakeTIS{err: errors.New("timeout")}
-	outcome, steps = f.repair().run()
+	outcome, steps = f.repair().run(nil)
 	if outcome != "query_failed" || !reflect.DeepEqual(f.calls, []string{"inspect"}) || steps[0].Detail != "timeout" {
 		t.Fatalf("查不到：%s %v %+v", outcome, f.calls, steps)
 	}
@@ -151,9 +151,75 @@ func TestInputSourceRepairSteps(t *testing.T) {
 	r := f.repair()
 	register := r.register
 	r.register = func() error { _ = register(); return errors.New("pending") }
-	outcome, steps = r.run()
+	outcome, steps = r.run(nil)
 	if outcome != "repaired_menu_agent" || steps[1].OK || steps[1].Detail != "pending" {
 		t.Fatalf("%s %+v", outcome, steps)
+	}
+}
+
+func TestInputSourceCheckAfterTimeout(t *testing.T) {
+	base := t.TempDir()
+	f := &fakeTIS{err: errors.New("timeout")}
+	outcome, steps := f.repair().run(nil)
+	last := inputSourceCheck{Key: "0.2.20/42", Version: "0.2.20", Outcome: outcome, Steps: steps}
+	saveInputSourceCheck(base, last)
+	g := inputSourceCheckGate{Key: last.Key, Version: last.Version, Last: loadInputSourceCheck(base), SinceInstall: time.Minute}
+	if got := g.wait(); got != "" {
+		t.Fatalf("首次查詢逾時，下一次背景喚起應補查，得到 %q", got)
+	}
+	g.SecureInput = true
+	if got := g.wait(); got != "secure_input" {
+		t.Fatalf("安全輸入時仍應等候，得到 %q", got)
+	}
+	g.SecureInput = false
+	again := g.check(f.repair(), g.Version)
+	saveInputSourceCheck(base, again)
+	g.Last = loadInputSourceCheck(base)
+	if g.wait() != "checked" || again.Outcome != "query_failed" || !reflect.DeepEqual(f.calls, []string{"inspect", "inspect"}) {
+		t.Fatalf("持續逾時只補查一次：%v %+v", f.calls, again)
+	}
+	g.Key = "0.2.20/43"
+	if g.wait() != "" || g.retry() {
+		t.Fatal("換過 App 後必須獨立判斷")
+	}
+}
+
+func TestInputSourceRepairVerificationTimeout(t *testing.T) {
+	f := &fakeTIS{health: healthy()}
+	f.health.Sources[1].SelectCapable = false
+	r := f.repair()
+	r.wait = func(time.Duration) { f.err = errors.New("timeout") }
+	outcome, steps := r.run(nil)
+	if outcome != "query_failed" || !reflect.DeepEqual(f.calls, []string{"inspect", "register", "inspect"}) {
+		t.Fatalf("重新登記後無法確認，不能因此重啟選單：%s %v %+v", outcome, f.calls, steps)
+	}
+	g := inputSourceCheckGate{Key: "0.2.20/42", Version: "0.2.20", SinceInstall: time.Minute,
+		Last: &inputSourceCheck{Key: "0.2.20/42", Outcome: outcome, Steps: steps}}
+	f.err, f.health = nil, healthy()
+	c := g.check(f.repair(), g.Version)
+	if c.Outcome != "repaired_register" || !reflect.DeepEqual(f.calls, []string{"inspect", "register", "inspect", "inspect"}) {
+		t.Fatalf("補查已正常，不可重複登記：%v %+v", f.calls, c)
+	}
+	f.health.Sources[1].SelectCapable = false
+	f.repairBy, f.calls = "menu", nil
+	c = g.check(f.repair(), g.Version)
+	if c.Outcome != "repaired_menu_agent" || !reflect.DeepEqual(f.calls, []string{"inspect", "menu", "inspect"}) {
+		t.Fatalf("確認仍反灰後才重啟選單：%v %+v", f.calls, c)
+	}
+}
+
+func TestInputSourceMenuVerificationTimeout(t *testing.T) {
+	f := &fakeTIS{health: healthy()}
+	f.health.Sources[1].Enabled = false
+	r := f.repair()
+	r.restartMenu = func() error { f.err = errors.New("timeout"); return nil }
+	outcome, steps := r.run(nil)
+	if outcome != "query_failed" {
+		t.Fatalf("選單重啟後查不到不能判為需要登入補做：%s %+v", outcome, steps)
+	}
+	f.err, f.calls = nil, nil
+	if outcome, _ := f.repair().run(steps); outcome != "failed" || !reflect.DeepEqual(f.calls, []string{"inspect"}) {
+		t.Fatalf("補查仍異常，不再重複登記或重啟：%s %v", outcome, f.calls)
 	}
 }
 

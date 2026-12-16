@@ -2,7 +2,17 @@
 
 package main
 
-import "golang.org/x/sys/windows"
+import (
+	"github.com/0c-biggo/0c-ime/internal/update"
+	"golang.org/x/sys/windows"
+)
+
+func checkInstallRegistration() error {
+	if err := preflightPlatform(); err != nil {
+		return err
+	}
+	return update.CheckWindowsInstall(basePath(), registrar{})
+}
 
 // refuseOtherAccount：提權的安裝其實會裝在另一個帳號時（見 installsForOtherAccount）回傳 otherAccountError，否則 nil。
 // 查不到身分時不擋（照舊安裝）。安裝程式在開始安裝前以 `check-account` 呼叫；apply 與 install 安裝前也再查一次，

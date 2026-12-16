@@ -166,6 +166,20 @@ func notePreviousChanged(r *Receipt, bad error) {
 // ErrForeignRegistration：輸入法註冊屬於別的安裝（例如其他 Windows 帳號），解除安裝沒有變更它。
 var ErrForeignRegistration = errors.New("輸入法註冊屬於其他安裝，未變更")
 
+// ErrWindowsInstallConflict 讓安裝精靈在寫入捷徑和解除安裝資訊之前辨認註冊衝突（#413）。
+var ErrWindowsInstallConflict = errors.New("這台電腦已註冊靈犀注音")
+
+func foreignInstallError(current string) error {
+	return fmt.Errorf("%w，可能是由其他 Windows 帳號安裝的。請用原來的帳號更新，或在該帳號解除安裝後再試。\n\n目前的註冊位置：%s", ErrWindowsInstallConflict, current)
+}
+
+// CheckWindowsInstall 只讀取既有註冊與收據。精靈開啟後狀態仍可能改變，
+// InstallWindows 在取得安裝鎖後會再次核對。
+func CheckWindowsInstall(base string, reg Registrar) error {
+	_, err := installed(base, reg)
+	return err
+}
+
 // withinBase：路徑在這個帳號的安裝目錄（%LOCALAPPDATA%\Zuin）之下，也就是自己的某個版本。
 func withinBase(base, p string) bool {
 	rel, err := filepath.Rel(base, filepath.Clean(p))
@@ -207,7 +221,7 @@ func installed(base string, reg Registrar, foreignOK ...bool) (*Receipt, error) 
 			none := ""
 			receipt.registered, receipt.foreign = &none, current
 		default:
-			return nil, fmt.Errorf("輸入法目前註冊在 %s，不是這個帳號的安裝（可能是其他 Windows 帳號安裝的）；請先在那個帳號移除靈犀注音再試", current)
+			return nil, foreignInstallError(current)
 		}
 		return receipt, nil
 	}
@@ -220,7 +234,10 @@ func installed(base string, reg Registrar, foreignOK ...bool) (*Receipt, error) 
 	// Migrate the original fixed-location development installation without moving its files.
 	// That layout predates the 0c program names.
 	if !strings.EqualFold(filepath.Clean(current), filepath.Join(base, windowsLegacy.DLL)) {
-		return nil, fmt.Errorf("existing registration belongs to a different installation: %s", current)
+		if withinBase(base, current) {
+			return nil, fmt.Errorf("%w，但找不到這個帳號的安裝紀錄。為避免覆蓋原有安裝，已停止操作。請將這個畫面提供給靈犀注音協助處理。\n\n目前的註冊位置：%s", ErrWindowsInstallConflict, current)
+		}
+		return nil, foreignInstallError(current)
 	}
 	r := &Receipt{Schema: 1, Product: "0c", Version: "legacy", Directory: ".", Active: true, Files: map[string]string{}}
 	for _, name := range windowsLegacy.names() {

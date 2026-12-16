@@ -278,6 +278,17 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "一般檔案"):
             packager.add_settings(self.root / "missing", self.root / "does-not-exist", machine="x86_64")
 
+    def test_linux_packaging_matches_arm64_tools_to_the_bundle(self):
+        import collect_notices
+        with patch.object(collect_notices, "go_sections", return_value=[]) as deps:
+            collect_notices.collect("linux-arm64")
+            self.assertEqual(deps.call_args.args[-1], "arm64")
+
+        program = self.root / "0c-update"
+        program.write_bytes(b"\x7fELF" + bytes(14) + (62).to_bytes(2, "little"))
+        with self.assertRaisesRegex(ValueError, "aarch64.*0c-update"):
+            packager.check_linux_elf(program, "aarch64")
+
     def test_windows_packaging_checks_the_prebuilt_settings_program(self):
         def pe(machine=b"\x64\x86"):
             return b"MZ" + bytes(0x3a) + (0x40).to_bytes(4, "little") + b"PE\0\0" + machine + bytes(40)
@@ -802,6 +813,22 @@ Successfully verified: 0c-update.exe
             "archive": {"url": self.BASE + "0c-0.1.0-dev.39-macos-amd64.tar.gz", "size": 11, "sha256": "c" * 64}})
         with self.assertRaisesRegex(ValueError, "macos-amd64"):  # Intel 版沒有 pkg
             site_manifest.build(feed, uploads[:-1], site_manifest.parse_changelog(self.CHANGELOG), "t")
+
+    def test_site_linux_arm64_is_a_separate_installer_and_optional_in_history(self):
+        feed = self.site_feed()
+        arm = {"os": "linux", "arch": "arm64", "url": self.BASE + "0c-0.1.0-dev.39-linux-arm64.tar.gz",
+               "sha256": "a" * 64, "size": 45}
+        feed["assets"].append(arm)
+        uploads = self.site_uploads(feed)
+        log = site_manifest.parse_changelog(self.CHANGELOG)
+        old = {"version": "0.1.0-dev.38", "platforms": self.old_platforms()}
+        site = site_manifest.build(feed, uploads, log, "t", history=old)
+        self.assertEqual(list(site["platforms"]), ["windows-amd64", "linux-amd64", "linux-arm64", "macos-arm64"])
+        self.assertEqual(site["platforms"]["linux-arm64"], {"installer": {k: arm[k] for k in ("url", "size", "sha256")}})
+        self.assertEqual(site["changelog"][1]["platforms"], old["platforms"])
+        arm["url"] = feed["assets"][0]["url"]
+        with self.assertRaisesRegex(ValueError, "linux-arm64"):
+            site_manifest.build(feed, uploads, log, "t")
 
     def test_site_manifest_withdrawn(self):
         feed = self.site_feed(withdrawn=["0.1.0-dev.39"])

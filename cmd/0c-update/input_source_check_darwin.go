@@ -22,7 +22,11 @@ var checkInputSourceAfterHandover = checkInstalledInputSource
 
 // inspectInputSource 以 App 內附的 0c 在新的行程查詢輸入來源（只查詢，不登記、不啟用、不改選）。
 func inspectInputSource(tool, app string) (inputSourceHealth, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	return inspectInputSourceContext(context.Background(), tool, app)
+}
+
+func inspectInputSourceContext(ctx context.Context, tool, app string) (inputSourceHealth, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, tool, "--inspect-input-source", app).Output()
 	if err != nil {
@@ -49,7 +53,7 @@ func secureInputOn() bool {
 	return err == nil && len(secureInputPIDs(string(out))) > 0
 }
 
-// checkInstalledInputSource 檢查目前安裝的 App 的輸入來源，每次安裝只做一次；條件不成立時（還沒交接、剛裝好等）
+// checkInstalledInputSource 檢查目前安裝的 App 的輸入來源，每次安裝只做一輪，查詢失敗可補查一次。條件不成立時（還沒交接、剛裝好等）
 // 留給下一次喚起。修好或修不好都記進更新紀錄，修不好的交給登入後的補做。
 func checkInstalledInputSource(base string) {
 	r, err := readMacReceiptFile(receiptPath())
@@ -86,13 +90,14 @@ func checkInstalledInputSource(base string) {
 	if gate.wait() != "" {
 		return
 	}
-	outcome, steps := inputSourceRepair{
+	check := gate.check(inputSourceRepair{
 		inspect:     func() (inputSourceHealth, error) { return inspectInputSource(tool, app) },
 		register:    func() error { return activateInputSource(tool, app) },
 		restartMenu: restartTextInputMenuAgent,
 		wait:        time.Sleep,
-	}.run()
-	saveInputSourceCheck(base, inputSourceCheck{Key: gate.Key, Version: r.Version, At: time.Now().UTC(), Outcome: outcome, Steps: steps})
+	}, r.Version)
+	saveInputSourceCheck(base, check)
+	outcome, steps := check.Outcome, check.Steps
 	if outcome == "ok" {
 		return
 	}

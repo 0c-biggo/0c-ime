@@ -8,29 +8,38 @@ import (
 
 // #133：「選字後游標移到下一個字」經 settings --json 給設定程式；引擎載入的值不同時標示待套用。
 func TestAdvanceAfterSelectContractReportsPendingAndUnknownRuntime(t *testing.T) {
+	testSelectionToggle(t, "advance-after-select", "advance_after_select", "選字後游標移到下一個字")
+}
+
+func TestRightAcceptsRewriteContractReportsPendingAndUnknownRuntime(t *testing.T) {
+	testSelectionToggle(t, "right-accepts-rewrite", "right_accepts_rewrite", "→ 也接受改字建議")
+}
+
+func testSelectionToggle(t *testing.T, key, field, label string) {
+	t.Helper()
 	base := t.TempDir()
-	writeSettings(t, base, `{"advance_after_select":true}`)
+	writeSettings(t, base, `{"`+field+`":true}`)
 	for _, tc := range []struct{ runtime, want string }{{"true", "on"}, {"false", "off"}, {"", ""}} {
-		v, ok := runningValues(map[string]string{"advance_after_select": tc.runtime})["advance-after-select"]
+		v, ok := runningValues(map[string]string{field: tc.runtime})[key]
 		if v != tc.want || ok != (tc.runtime != "") {
 			t.Fatalf("runtime %q: %q %v", tc.runtime, v, ok)
 		}
-		doc := buildSettingsDoc(base, modelStatusDial(map[string]string{"advance_after_select": tc.runtime}, true))
-		it := item(t, doc, "advance-after-select")
+		doc := buildSettingsDoc(base, modelStatusDial(map[string]string{field: tc.runtime}, true))
+		it := item(t, doc, key)
 		if it.Value != "on" || it.Pending != (tc.runtime == "false") || doc.PendingRestart != it.Pending || (it.Running != nil) != ok {
 			t.Fatalf("pending contract: %+v", it)
 		}
 	}
-	if o, err := parseSetArgs([]string{"advance-after-select", "on", "-apply", "-json"}); err != nil || len(o.pairs) != 1 || !o.apply {
+	if o, err := parseSetArgs([]string{key, "on", "-apply", "-json"}); err != nil || len(o.pairs) != 1 || !o.apply {
 		t.Fatalf("%+v %v", o, err)
 	}
 	for _, it := range settings.Default().Items() {
-		if it.Key == "advance-after-select" {
-			if it.Value != "off" || it.Default != "off" || it.Label != "選字後游標移到下一個字" || it.Description == "" {
+		if it.Key == key {
+			if it.Value != "off" || it.Default != "off" || it.Label != label || it.Description == "" {
 				t.Fatalf("UI contract: %+v", it)
 			}
 			return
 		}
 	}
-	t.Fatal("設定程式看不到選字後游標移到下一個字的開關")
+	t.Fatalf("設定程式看不到「%s」的開關", label)
 }

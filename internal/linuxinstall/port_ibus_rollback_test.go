@@ -313,6 +313,34 @@ func TestRuntimeCheckRejectsShellNeedingNewerFcitx(t *testing.T) {
 	}
 }
 
+// GitHub #117：Ubuntu 22.04 的 glibc、libstdc++ 太舊時說明需要的版本；缺整個函式庫時照舊列出。
+func TestRuntimeCheckExplainsOldSystem(t *testing.T) {
+	for _, tc := range []struct{ ldd, want string }{
+		{"lib/lib0c.so: /lib/x86_64-linux-gnu/libstdc++.so.6: version `GLIBCXX_3.4.31' not found (required by lib/lib0c.so)\n" +
+			"lib/lib0c.so: /lib/x86_64-linux-gnu/libstdc++.so.6: version `GLIBCXX_3.4.32' not found (required by lib/lib0c.so)\n" +
+			"lib/lib0c.so: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by lib/lib0c.so)\n" +
+			"lib/lib0c.so: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.4' not found (required by lib/lib0c.so)\n",
+			`版本太舊.*需要 glibc 2\.38、libstdc\+\+ 的 GLIBCXX_3\.4\.32`},
+		{"\tlibFcitx5Core.so.7 => not found\n", "外殼缺少執行期函式庫"},
+	} {
+		f := newFixture(t)
+		f.release.Machine = machine()
+		pdRecorder(t, func(args []string) result {
+			if args[0] == "ldd" {
+				return result{Stdout: tc.ldd}
+			}
+			return result{}
+		})
+		lookPath = func(name string) (string, error) {
+			if name == "fcitx5" {
+				return "/usr/bin/fcitx5", nil
+			}
+			return "", errNoProgram
+		}
+		assertErr(t, RuntimeCheck(f.bundle, f.release), tc.want)
+	}
+}
+
 // pdGsettingsReply 是 ibus_unregister 測試的假 run：gsettings get 回傳 sources，其他命令沒有輸出。
 func pdGsettingsReply(sources string) func([]string) result {
 	return func(args []string) result {

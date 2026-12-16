@@ -13,20 +13,22 @@ import (
 
 func homophoneSession(t *testing.T) *sessionBox {
 	t.Helper()
-	return openBox(t, func() (*lexicon.Mem, *lm.Mem) {
-		lex, sys := lexicon.NewMem(), lm.NewMem()
-		for _, x := range []struct {
-			w, r string
-			p    float64
-		}{
-			{"小", "ㄒㄧㄠˇ", .01}, {"龍", "ㄌㄨㄥˊ", .01}, {"小龍", "ㄒㄧㄠˇ ㄌㄨㄥˊ", .6},
-			{"小籠包", "ㄒㄧㄠˇ ㄌㄨㄥˊ ㄅㄠ", .1}, {"包", "ㄅㄠ", .01}, {"我", "ㄨㄛˇ", .1},
-		} {
-			lex.Add(lexicon.Entry{Surface: x.w, Reading: zhuyin.ParseReading(x.r), PRW: 1})
-			sys.SetUni(x.w, x.p)
-		}
-		return lex, sys
-	}, 0)
+	return openBox(t, homophoneWords, 0)
+}
+
+func homophoneWords() (*lexicon.Mem, *lm.Mem) {
+	lex, sys := lexicon.NewMem(), lm.NewMem()
+	for _, x := range []struct {
+		w, r string
+		p    float64
+	}{
+		{"小", "ㄒㄧㄠˇ", .01}, {"龍", "ㄌㄨㄥˊ", .01}, {"小龍", "ㄒㄧㄠˇ ㄌㄨㄥˊ", .6},
+		{"小籠包", "ㄒㄧㄠˇ ㄌㄨㄥˊ ㄅㄠ", .1}, {"包", "ㄅㄠ", .01}, {"我", "ㄨㄛˇ", .1},
+	} {
+		lex.Add(lexicon.Entry{Surface: x.w, Reading: zhuyin.ParseReading(x.r), PRW: 1})
+		sys.SetUni(x.w, x.p)
+	}
+	return lex, sys
 }
 
 func typeXiaolong(s *sessionBox) proto.Snapshot {

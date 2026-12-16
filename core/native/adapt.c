@@ -31,7 +31,27 @@ void zc_prepare_mass(zc_decoder *d, const zc_syllable *input, size_t n) {
 
 static const char *const numbers[]={"一","兩","三","五","八","十","二十","百","幾"};
 
-// 對應 session.numberScorer。字面數字沒有詞對資料，以常見中文數詞等權估計。
+// 有左字時同時參考跨數字詞對及位數。混打試切尚無實際數字範圍，
+// 舊資料包和未觀察到的搭配仍用中文數詞的平均機率。
+static double number_bi(const zc_decoder *d, zc_entry word, uint32_t id) {
+    // 統計未標音，不能把「3 分」的主讀音次數也算給 ㄈㄣˋ。
+    if (d->probe || word.prw<1) return 0;
+    double width=zc_lm_bi(d->lm,d->number_width,id);
+    // 「3筆」停在單字時以同類結尾為主，保留兩成一般分布給低頻或未完的搭配。
+    // 繼續打成「3比2」或接上下一個音節時，回到完整的位數統計。
+    if (d->number_end!=ZC_UNSEEN_ID)
+        width=0.8*zc_lm_bi(d->lm,d->number_end,id)+0.2*width;
+    double left=zc_lm_bi(d->lm,d->number_left,id);
+    return left>0 ? (width+left)*0.5 : width;
+}
+
+// 單字結尾表有最低次數門檻。稀疏的位數統計不應蓋掉中文數詞的強搭配，
+// 對每個數詞分別取較高分，再照常計入個人學習及平均。比分和後續音節仍用完整位數統計。
+static double number_pair(const zc_decoder *d, uint32_t lid, uint32_t id, double arabic) {
+    if (arabic>0 && d->number_end==ZC_UNSEEN_ID) return arabic;
+    return fmax(arabic,zc_lm_bi(d->lm,lid,id));
+}
+
 double zc_word_prob(const zc_decoder *d, zc_entry left, zc_entry word, double uni, double bi,
                     bool specific, double *prior) {
     const zc_personal *p=d->system_only ? NULL : d->personal;
@@ -46,18 +66,24 @@ double zc_word_prob(const zc_decoder *d, zc_entry left, zc_entry word, double un
         if (prior) *prior=(1-w)*(*prior)+w*other;
         return (1-w)*base+w*prob;
     }
+    if (d->before_number && word.length==1 && zc_same(left,zc_bos())) {
+        uint32_t row=zc_lm_find(d->lm,"<#->",4);
+        double freq=zc_lm_bi(d->lm,row,zc_lm_find(d->lm,word.surface,word.bytes));
+        if (freq>bi) bi=freq;
+    }
     if (*d->lone.text && zc_same(left,zc_bos()))
         return zc_probability(p,left,word,zc_char_uni(d,word,uni),0,specific,prior);
     if (!d->after_number || !zc_same(left,zc_bos()))
         return zc_probability(p,left,word,uni,bi,specific,prior);
     size_t count=sizeof(numbers)/sizeof(*numbers);
     uint32_t id=zc_lm_find(d->lm,word.surface,word.bytes);
+    double arabic=number_bi(d,word,id);
     double prob=0,base=0;
     for (size_t i=0; i<count; ++i) {
         zc_entry l=text(numbers[i]);
         uint32_t lid=zc_lm_find(d->lm,l.surface,l.bytes);
         double part;
-        prob+=zc_probability(p,l,word,uni,zc_lm_bi(d->lm,lid,id),specific,&part);
+        prob+=zc_probability(p,l,word,uni,number_pair(d,lid,id,arabic),specific,&part);
         base+=part;
     }
     if (prior) *prior=base/count;
@@ -76,11 +102,12 @@ void zc_context_completion(const zc_decoder *d, zc_entry word, uint32_t id, doub
                   w*zc_evidence(d->personal,d->document,word);
         return;
     }
+    double arabic=number_bi(d,word,id);
     double p=0,e=0;
     for (size_t i=0; i<count; ++i) {
         zc_entry l=text(numbers[i]);
         uint32_t lid=zc_lm_find(d->lm,l.surface,l.bytes);
-        p+=zc_model_prob(d->personal,uni,zc_lm_bi(d->lm,lid,id));
+        p+=zc_model_prob(d->personal,uni,number_pair(d,lid,id,arabic));
         e+=zc_evidence(d->personal,l,word);
     }
     *prior=p/count;

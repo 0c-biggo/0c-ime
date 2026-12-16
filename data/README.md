@@ -12,6 +12,7 @@
 | `lexicon/corrections.tsv` | 自動修正（錯誤讀音照字面不得成詞） | 人工 |
 | `lexicon/reachability.tsv` | 可達性回歸：使用者回報的「打不出來」，永不移除 | 人工 |
 | `lm/unigram.tsv` | 詞頻：每個詞一行，各來源的次數各一欄（第一行是 `# 詞` 加來源 ID）；0c_collect 欄是新聞＋PTT 語料以詞庫斷詞的次數，詞庫大改後要重算 | `0c-import`、`0c-corpus` 整欄更新，不要手改 |
+| `lm/number-context.tsv` | 阿拉伯整數前後的用字次數，0c 自行統計。條件 `1`–`4` 是數字位數（`4` 為四位以上），`A`–`D` 是同位數且該字後面沒有再接漢字或數字，漢字是跨過數字的左字，`-` 是數字前的字 | `0c-corpus -number-context` 重算，不要手改 |
 | `pipeline/fetch.sh` | 下載外部來源到 `raw/` 並印出雜湊 | 人工 |
 | `raw/` | 外部來源的原始檔 | 不進版本控制 |
 | `english/` | 固定版本 ESDB／SCOWL 拼字詞表、自有產品詞、來源雜湊與完整授權；由 `0c-english` 編成獨立英文子包 | 來源與重建見 [英文產品詞表](english/README.md) |

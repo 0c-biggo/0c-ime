@@ -52,6 +52,16 @@ ShowUninstDetails hide
 
 !define RECEIPT "$LOCALAPPDATA\Zuin\install-receipt.json"
 Var PreviousEntry
+Var PreviousHelp
+Var PreviousUninstall
+
+!macro WriteHelpLink
+  CreateShortcut "$SMPROGRAMS\靈犀注音\使用說明.lnk" "$WINDIR\notepad.exe" '$\"$INSTDIR\README.txt$\"'
+!macroend
+
+!macro WriteUninstallLink
+  CreateShortcut "$SMPROGRAMS\靈犀注音\解除安裝.lnk" "$INSTDIR\uninstall.exe"
+!macroend
 
 ; 0c-update 預設輸出 UTF-8，nsExec 會當成系統碼頁（CP950）而在對話框顯示亂碼；要求它改送 UTF-16LE（#138）。
 !macro RequestUnicodeOutput
@@ -92,9 +102,8 @@ Function .onInit
   SetShellVarContext current
   StrCpy $INSTDIR "$LOCALAPPDATA\Zuin\setup\${SETUP_ID}"
   !insertmacro RequestUnicodeOutput
-  ; 系統管理員權限由另一個帳號確認時（over-the-shoulder），整套安裝會落在那個帳號，桌面使用者用不到、之後也補不上：
-  ; 開始安裝前就擋下並說明（#199）。只有 0c-update 確定是另一個帳號時（結束碼 3）才擋；它沒跑成時照常進入精靈，
-  ; 安裝步驟會再回報原因。靜默安裝（/S）同樣擋下，以結束碼 1 結束。
+  ; 提權換了帳號（#199）或既有註冊衝突（#413）時，更新器以 3 結束。
+  ; 在寫入安裝資訊和捷徑前就擋下，靜默安裝（/S）同樣以 1 結束。
   InitPluginsDir
   File "/oname=$PLUGINSDIR\0c-update.exe" "0c-update.exe"
   nsExec::ExecToStack '"$PLUGINSDIR\0c-update.exe" check-account'
@@ -174,8 +183,19 @@ Section "安裝"
   WriteRegDWORD HKCU "${ARP_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${ARP_KEY}" "NoRepair" 1
   CreateDirectory "$SMPROGRAMS\靈犀注音"
-  CreateShortcut "$SMPROGRAMS\靈犀注音\使用說明.lnk" "$WINDIR\notepad.exe" '$\"$INSTDIR\README.txt$\"'
-  CreateShortcut "$SMPROGRAMS\靈犀注音\解除安裝.lnk" "$INSTDIR\uninstall.exe"
+  ; 既有捷徑等 apply 成功才換。就算開啟精靈後才發生衝突，也不會覆寫或刪除原檔（#413）。
+  ${If} ${FileExists} "$SMPROGRAMS\靈犀注音\使用說明.lnk"
+    StrCpy $PreviousHelp "yes"
+  ${Else}
+    StrCpy $PreviousHelp "no"
+    !insertmacro WriteHelpLink
+  ${EndIf}
+  ${If} ${FileExists} "$SMPROGRAMS\靈犀注音\解除安裝.lnk"
+    StrCpy $PreviousUninstall "yes"
+  ${Else}
+    StrCpy $PreviousUninstall "no"
+    !insertmacro WriteUninstallLink
+  ${EndIf}
   IfErrors install_failed
   DetailPrint "正在驗證套件、安裝配對字典及註冊輸入法…"
   nsExec::ExecToStack '"$PLUGINSDIR\0c-update.exe" apply -archive "$PLUGINSDIR\payload.zip" -sha256 ${ARCHIVE_SHA256} -channel ${CHANNEL}'
@@ -192,8 +212,12 @@ install_failed:
   ${AndIfNot} ${FileExists} "${RECEIPT}"
     ; 什麼都還沒裝上：收回剛登記的項目，回到安裝前的樣子。
     DeleteRegKey HKCU "${ARP_KEY}"
-    Delete "$SMPROGRAMS\靈犀注音\使用說明.lnk"
-    Delete "$SMPROGRAMS\靈犀注音\解除安裝.lnk"
+    ${If} $PreviousHelp == "no"
+      Delete "$SMPROGRAMS\靈犀注音\使用說明.lnk"
+    ${EndIf}
+    ${If} $PreviousUninstall == "no"
+      Delete "$SMPROGRAMS\靈犀注音\解除安裝.lnk"
+    ${EndIf}
     RMDir "$SMPROGRAMS\靈犀注音"
   ${ElseIf} $PreviousEntry != "unknown"
     StrCpy $2 "$\r$\n$\r$\n已裝上的部分可在 Windows「已安裝的應用程式」解除安裝靈犀注音。"
@@ -203,6 +227,16 @@ install_failed:
   Abort
 install_success:
   ClearErrors
+  ${If} $PreviousHelp == "yes"
+    !insertmacro WriteHelpLink
+  ${EndIf}
+  ${If} $PreviousUninstall == "yes"
+    !insertmacro WriteUninstallLink
+  ${EndIf}
+  ${If} ${Errors}
+    StrCpy $1 "安裝已完成，但無法更新開始功能表捷徑。"
+    Goto install_failed
+  ${EndIf}
   WriteRegStr HKCU "${ARP_KEY}" "DisplayVersion" "${VERSION}"
   SetErrorLevel 0
 SectionEnd
