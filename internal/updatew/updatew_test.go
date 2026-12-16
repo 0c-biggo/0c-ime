@@ -101,6 +101,9 @@ func hasEvent(s *State, kind string) bool {
 	return false
 }
 
+// ntstatus 在執行時轉型：32 位元平台的 int 放不下這些常數，Windows 的結束碼在那裡是負值。
+func ntstatus(code uint32) int { return int(code) }
+
 func TestClassify(t *testing.T) {
 	for _, c := range []struct {
 		verb  string
@@ -113,12 +116,12 @@ func TestClassify(t *testing.T) {
 		{"auto", nil, 1, Abnormal},
 		{"engine", nil, 1, Abnormal},
 		{"auto", nil, 2, Abnormal},
-		{"auto", nil, int(uint32(0xC0000005)), Abnormal}, // access violation
-		{"auto", nil, int(uint32(0xC0000135)), Abnormal}, // DLL not found
+		{"auto", nil, ntstatus(0xC0000005), Abnormal}, // access violation
+		{"auto", nil, ntstatus(0xC0000135), Abnormal}, // DLL not found
 		{"auto", errors.New("file not found"), 0, Abnormal},
 		{"protocol", nil, 1, Temporary}, // 使用者按通知按鈕的結果（取消 UAC、版本已變更）
 		{"protocol", nil, 2, Abnormal},
-		{"protocol", nil, int(uint32(0xC0000409)), Abnormal},
+		{"protocol", nil, ntstatus(0xC0000409), Abnormal},
 		{"protocol", errors.New("access denied"), 0, Abnormal},
 	} {
 		if got, _ := Classify(c.verb, c.start, c.code); got != c.want {
