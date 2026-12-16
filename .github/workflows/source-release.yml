@@ -63,6 +63,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Install libcrypto headers for the C engine
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
       - name: Prepare Go dependencies for offline rebuild
         run: go mod download
       - name: Reuse the pinned compiled dictionary from a published source tarball
@@ -98,9 +100,10 @@ jobs:
           BUILD_DIR="$PWD/build/rebuilt"
           mkdir "$BUILD_DIR"
           cd "$SOURCE_DIR"
-          go build -trimpath -o "$BUILD_DIR/0c-server" ./cmd/0c-server
+          make native-server NATIVE_OUT="$BUILD_DIR" NATIVE_VERSION="${RELEASE_TAG#v}"
           go build -trimpath -o "$BUILD_DIR/0c-cli" ./cmd/0c-cli
           "$BUILD_DIR/0c-server" -check-data -data assets/data
+          "$BUILD_DIR/0c-cli" -data assets/data < /dev/null
       - name: Create source-only release draft
         env:
           GH_TOKEN: ${{ github.token }}
