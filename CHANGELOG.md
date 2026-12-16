@@ -9,7 +9,7 @@
 ### 原始碼套件
 
 - 桌面常駐引擎 `0c-server` 改用 C17（`core/native`、`internal/native*`、`cmd/0c-server/native`），包括組字、統計選字、個人學習、模型管理與 IPC；自動更新、下載與本機詞庫 API 的 HTTP／MCP 監聽仍由 Go 的 `0c-update` 處理，`0c-ibus`、`0c-mcp` 仍是 Go。`0c-cli` 與離線評測工具透過 `0c-server -stdio` 使用同一個 C 引擎（`make native-cli`）。
-- 建置 `0c-server` 需要 C17 編譯器、`make`、`python3`、`awk` 與 `libssl-dev`（連結 libcrypto）。`make build PREFIX=/usr` 改以 `make native-server` 建置引擎。內附 yyjson 0.12.0（MIT，`core/native/third_party/yyjson`），已列入 `legal/copyright` 與 DFSG 檢查。`scripts/build_release_data.py` 的建置來源加上 `Makefile`，重建字典時可在同一份原始碼建出配對的 C 引擎。
+- 建置 `0c-server` 需要 C17 編譯器、`make`、`python3`、`awk` 與 `libssl-dev`（連結 libcrypto）。`make build PREFIX=/usr` 改以 `make native-server` 建置引擎。內附 yyjson 0.12.0（MIT，`core/native/third_party/yyjson`），已列入 `legal/copyright` 與 DFSG 檢查。`scripts/build_release_data.py` 的建置來源加上 `Makefile`，重建字典時可在同一份原始碼建出配對的 C 引擎。`platforms/neural/qsel/Makefile` 改為一併套用 `CPPFLAGS`、`LDFLAGS`，發行版的強化選項（例如 `_FORTIFY_SOURCE`、BIND_NOW）也用在 `0c-neural`。
 - 修正同音詞評分快取碰撞造成的重複計算，改善「會議室」「便利性」等詞的末鍵延遲。
 - 修正 i386 的 Go 編譯溢位、資料長度與索引檢查，C 服務啟用 64 位元檔案偏移量。
 - Windows 修正 WPF 欄位失焦後殘留的組字底線。macOS 將診斷紀錄移到背景寫入，減少主執行緒等待。
