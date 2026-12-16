@@ -80,7 +80,12 @@ def main():
         work = Path(temp)
         src = work / "src"
         src.mkdir()
-        source_paths = ("go.mod", "go.sum", "Makefile", "core", "cmd", "internal", "bridge", "data", "models")
+        source_paths = ["go.mod", "go.sum", "Makefile", "core", "cmd", "internal", "bridge", "data", "models"]
+        # make native-server 以它產生簡繁對照表；0.9.0 以前的版本沒有這個檔案。
+        table = "scripts/native_zhconv_table.py"
+        if (subprocess.run(["git", "cat-file", "-e", f"{rev}:{table}"], cwd=ROOT, capture_output=True).returncode == 0
+                if rev else (ROOT / table).is_file()):
+            source_paths.append(table)
         if rev:
             archive = subprocess.run(["git", "archive", "--format=tar", rev, *source_paths],
                                      cwd=ROOT, check=True, capture_output=True).stdout
@@ -95,6 +100,7 @@ def main():
                 elif source.is_dir():
                     shutil.copytree(source, src / name, ignore=shutil.ignore_patterns("bigram", "raw", "research", "__pycache__"))
                 else:
+                    (src / name).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, src / name)
         lock = release_inputs.read_lock(src)
         bigram_dir = a.bigram_dir or ROOT / release_inputs.DIRECTORY
