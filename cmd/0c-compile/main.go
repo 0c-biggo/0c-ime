@@ -8,7 +8,7 @@ import (
 	"os"
 
 	"github.com/0c-biggo/0c-ime/internal/compile"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 )
 
 func main() {
@@ -47,11 +47,11 @@ func main() {
 	flag.Parse()
 
 	if *seal != "" {
-		if err := datadir.SealDir(*seal); err != nil {
+		if err := datapack.SealDir(*seal); err != nil {
 			fmt.Fprintln(os.Stderr, "0c-compile:", err)
 			os.Exit(1)
 		}
-		if _, err := datadir.Open(*seal); err != nil {
+		if _, err := datapack.Open(*seal); err != nil {
 			fmt.Fprintln(os.Stderr, "0c-compile: 混淆後無法載入：", err)
 			os.Exit(1)
 		}

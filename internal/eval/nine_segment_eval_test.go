@@ -12,10 +12,10 @@ import (
 
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
-// TestNineSegment 量注音九宮格「自動切字」（core/session/nine_segment.go）的整句命中率與每個請求的處理時間：
+// TestNineSegment 量注音九宮格「自動切字」（core/native/nine_segment.c）的整句命中率與每個請求的處理時間：
 // 五種分組 × 語料 × 三種打法，都打開自動切字。
 //
 //   - tone：每個音節後都按聲調鍵（聲調未指定）。
@@ -23,9 +23,9 @@ import (
 //   - half：隨機一半的音節後按聲調鍵（固定亂數種子），其餘不按。
 //
 // 引擎照手機的 bridge：聲調選填、簡拼與混用都開、不學習（暫停）、不接神經。命中是打完後組字區的文字等於參考句；
-// 時間是 Engine.Do 一次（session.Handle，含重新切字與解碼）的牆鐘時間，不含外殼每鍵另外要的候選清單。
+// 時間是 C 核心處理一次請求的牆鐘時間（含重新切字與解碼），不含管道往返與外殼另取的候選清單。
 //
-//	ZERO_C_PACK=<資料包目錄> ZERO_C_NINE_CASES=<文字\t讀音 的 TSV，逗號分隔多個> \
+//	ZC_NATIVE_BIN="$PWD/build/native" ZERO_C_PACK=<資料包目錄> ZERO_C_NINE_CASES=<文字\t讀音 的 TSV，逗號分隔多個> \
 //	  go test ./internal/eval -run TestNineSegment -count=1 -v
 //
 // 兩個環境變數都要設，沒設時跳過。ZERO_C_NINE_LAYOUTS、ZERO_C_NINE_ARMS 只跑其中幾種（逗號分隔）；ZERO_C_NINE_MISSES=<目錄> 寫出錯的句子，
@@ -47,19 +47,14 @@ func TestNineSegment(t *testing.T) {
 	if only := os.Getenv("ZERO_C_NINE_ARMS"); only != "" {
 		arms = strings.Split(only, ",")
 	}
-	e, err := datadir.Open(pack)
-	if err != nil {
+	e := keyboardEvaluator(t, pack)
+	opts := nativeinput.Options{Layout: "standard", Toneless: true}
+	opts.NineSegment, opts.Abbreviation, opts.MixedWithToneless = true, true, true
+	opts.CandidateBeforeCursor, opts.DisableEmoji = true, true
+	if err := e.FreshKeyboard(opts); err != nil {
 		t.Fatal(err)
 	}
-	// 照 APP mobile/session.go 的 newSession 與 settings.go 的 applySettings（toneless 開、混打關）。
-	e.CandidateBeforeCursor = true
-	e.EmojiShortcut = "off"
-	e.PrefixCacheKeys = 512
-	e.Toneless, e.Abbreviation, e.MixedWithToneless = true, true, true
-	e.MixedInput = false
-	e.NineSegment = true
-	id := e.OpenSession()
-	if _, err := e.Do(id, proto.Request{Type: proto.Pause, On: true}); err != nil {
+	if _, _, err := e.Timed(proto.Request{Type: proto.Pause, On: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, file := range files {
@@ -74,9 +69,9 @@ func TestNineSegment(t *testing.T) {
 				for i, c := range cases {
 					var snap proto.Snapshot
 					for k, req := range l.requests(c.reading, arm, rng) {
-						start := time.Now()
-						snap, err = e.Do(id, req)
-						took := time.Since(start)
+						var took time.Duration
+						var err error
+						snap, took, err = e.Timed(req)
 						times = append(times, took)
 						if err != nil {
 							t.Fatal(err)
@@ -92,7 +87,7 @@ func TestNineSegment(t *testing.T) {
 						}
 						misses = append(misses, c.text+"\t"+snap.Text()+"\t"+zhuyin.Key(c.reading)+"\t"+strings.Join(cut, " "))
 					}
-					if _, err := e.Do(id, proto.Request{Type: proto.Cancel}); err != nil {
+					if _, _, err := e.Timed(proto.Request{Type: proto.Cancel}); err != nil {
 						t.Fatal(err)
 					}
 				}

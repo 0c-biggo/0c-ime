@@ -149,7 +149,7 @@ unsafe fn holds(ec: u32, range: &ITfRange, text: &[u16]) -> windows_core::Result
 /// 宿主終止組字時（OnCompositionTerminated）組字範圍處理到哪裡（#322）；只記步驟與 HRESULT，不記文字。
 #[derive(Debug, PartialEq)]
 pub(crate) enum Settled {
-    /// 範圍裡已經是要留下的文字（例如只有組好的字），沒有改動文件。
+    /// 範圍裡已經是要留下的文字，只清除組字的顯示屬性。
     Kept,
     /// 範圍改成了要留下的文字（拿掉未打完的注音）。
     Rewritten,
@@ -157,23 +157,29 @@ pub(crate) enum Settled {
     Failed(HRESULT),
 }
 
-/// 宿主終止組字時（#322），用 OnCompositionTerminated 給的寫入 cookie 把組字範圍改成要留在文件裡的文字 `keep`，
-/// 改了就清掉組字的顯示屬性（同 Apply::end）。游標不動：宿主可能正把插入點移到使用者點的位置。
-/// 呼叫端先確認範圍裡還是外殼最後顯示的組字（`shows`）。
-pub(crate) unsafe fn settle_terminated(ec: u32, range: &ITfRange, keep: &[u16]) -> Settled {
-    if holds(ec, range, keep).unwrap_or(false) {
-        return Settled::Kept;
-    }
-    if let Err(e) = range.SetText(ec, 0, if keep.is_empty() { no_text() } else { keep }) {
-        // 寫入後才回報失敗的宿主（#88）：讀回確認。
-        if !holds(ec, range, keep).unwrap_or(false) {
-            return Settled::Failed(e.code());
-        }
-    }
+unsafe fn clear_attributes(ec: u32, range: &ITfRange) {
     if let Ok(prop) = range.GetContext().and_then(|ctx| ctx.GetProperty(&GUID_PROP_ATTRIBUTE)) {
         let _ = prop.Clear(ec, range);
     }
-    Settled::Rewritten
+}
+
+/// 宿主終止組字時（#322），用 OnCompositionTerminated 給的寫入 cookie 留下 `keep`，
+/// 不移動插入點。即使不必改寫文字也要清除顯示屬性，否則 WPF 失焦後會留下組字底線。
+/// 呼叫端先確認範圍裡還是外殼最後顯示的組字（`shows`）。
+pub(crate) unsafe fn settle_terminated(ec: u32, range: &ITfRange, keep: &[u16]) -> Settled {
+    let settled = if holds(ec, range, keep).unwrap_or(false) {
+        Settled::Kept
+    } else {
+        if let Err(e) = range.SetText(ec, 0, if keep.is_empty() { no_text() } else { keep }) {
+            // 寫入後才回報失敗的宿主（#88）：讀回確認。
+            if !holds(ec, range, keep).unwrap_or(false) {
+                return Settled::Failed(e.code());
+            }
+        }
+        Settled::Rewritten
+    };
+    clear_attributes(ec, range);
+    settled
 }
 
 /// 組字範圍裡是否還是外殼最後顯示的組字（#322：宿主或別的路徑改過就不碰）。
@@ -275,9 +281,7 @@ impl ITfEditSession_Impl for EndInPlace_Impl {
     fn DoEditSession(&self, ec: u32) -> windows_core::Result<()> {
         crate::guarded("EndInPlace", || unsafe {
             if let Ok(range) = self.composition.GetRange() {
-                if let Ok(prop) = range.GetContext().and_then(|ctx| ctx.GetProperty(&GUID_PROP_ATTRIBUTE)) {
-                    let _ = prop.Clear(ec, &range);
-                }
+                clear_attributes(ec, &range);
             }
             let _ending = Ending::new(self.ending.clone());
             self.composition.EndComposition(ec)
@@ -333,7 +337,8 @@ pub fn apply(
         preedit: snapshot.text().encode_utf16().collect(),
         cursor: snapshot.cursor_utf16,
         attr_atoms,
-        styles: style_ranges(&snapshot.preedit, snapshot.cursor_utf16).unwrap_or_default(),
+        styles: style_ranges(&snapshot.preedit, snapshot.cursor_utf16, crate::displayattr::marks_target())
+            .unwrap_or_default(),
         caret: RefCell::new(Err(Miss::NotRun)),
         want_caret,
         ending,
@@ -597,14 +602,15 @@ pub(crate) mod tests {
     use windows::Win32::Foundation::{E_FAIL, E_NOTIMPL, S_OK};
     use windows::Win32::System::Com::IDataObject;
     use windows::Win32::UI::TextServices::{
-        IEnumITfCompositionView, IEnumTfContextViews, IEnumTfProperties, ITfCompositionSink_Impl,
+        IEnumITfCompositionView, IEnumTfContextViews, IEnumTfProperties, IEnumTfRanges, ITfCompositionSink_Impl,
+        ITfPropertyStore, ITfProperty_Impl, ITfReadOnlyProperty_Impl,
         ITfCompositionView, ITfComposition_Impl, ITfContextComposition_Impl, ITfContextView, ITfContextView_Impl,
         ITfContext_Impl, TS_E_NOLAYOUT,
         ITfDocumentMgr, ITfInsertAtSelection_Impl, ITfProperty, ITfRange, ITfRangeBackup, ITfRange_Impl,
         ITfReadOnlyProperty, TfAnchor, TfGravity, TfShiftDir, INSERT_TEXT_AT_SELECTION_FLAGS,
         TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_E_SYNCHRONOUS, TF_HALTCOND, TF_S_ASYNC, TS_STATUS,
     };
-    use windows_core::{AsImpl, IUnknown, Ref, BOOL, GUID, HRESULT, PCWSTR, PWSTR};
+    use windows_core::{AsImpl, IUnknown, OutRef, Ref, BOOL, GUID, HRESULT, PCWSTR, PWSTR};
 
     /// 宿主怎麼處理同步（TF_ES_SYNC）的 edit session。
     #[derive(Clone, Copy)]
@@ -659,6 +665,8 @@ pub(crate) mod tests {
         dynamic: Cell<u32>,
         /// 外殼交給宿主的文字指標（InsertTextAtSelection、SetText）；宿主可能真的去讀（#210）。
         text_args: RefCell<Vec<(usize, i32)>>,
+        /// 最後清除組字顯示屬性時的寫入 cookie 與 UTF-16 範圍。
+        cleared: Cell<Option<(u32, usize, usize)>>,
         /// GetStatus 的 dwStaticFlags（#260：IMM32 程式經系統相容層的暫時 context 是 TS_SS_TRANSITORY）。
         pub(crate) static_flags: Cell<u32>,
         /// 進行中的組字範圍（StartComposition 到 EndComposition）。
@@ -856,7 +864,44 @@ pub(crate) mod tests {
             Ok(range(&self.doc, span(self.span.start.get(), self.span.end.get())))
         }
         fn GetContext(&self) -> windows_core::Result<ITfContext> {
+            Ok(ComObject::new(FakeContext { doc: self.doc.clone() }).into_interface())
+        }
+    }
+
+    #[implement(ITfProperty)]
+    struct FakeAttribute {
+        doc: Rc<Doc>,
+    }
+
+    impl ITfReadOnlyProperty_Impl for FakeAttribute_Impl {
+        fn GetType(&self) -> windows_core::Result<GUID> {
+            Ok(GUID_PROP_ATTRIBUTE)
+        }
+        fn EnumRanges(&self, _: u32, _: OutRef<'_, IEnumTfRanges>, _: Ref<'_, ITfRange>) -> windows_core::Result<()> {
             Err(E_NOTIMPL.into())
+        }
+        fn GetValue(&self, _: u32, _: Ref<'_, ITfRange>) -> windows_core::Result<VARIANT> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetContext(&self) -> windows_core::Result<ITfContext> {
+            Err(E_NOTIMPL.into())
+        }
+    }
+
+    impl ITfProperty_Impl for FakeAttribute_Impl {
+        fn FindRange(&self, _: u32, _: Ref<'_, ITfRange>, _: OutRef<'_, ITfRange>, _: TfAnchor) -> windows_core::Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn SetValueStore(&self, _: u32, _: Ref<'_, ITfRange>, _: Ref<'_, ITfPropertyStore>) -> windows_core::Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn SetValue(&self, _: u32, _: Ref<'_, ITfRange>, _: *const VARIANT) -> windows_core::Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn Clear(&self, ec: u32, range: Ref<'_, ITfRange>) -> windows_core::Result<()> {
+            let r: &FakeRange = unsafe { range.ok()?.as_impl() };
+            self.doc.cleared.set(Some((ec, r.span.start.get(), r.span.end.get())));
+            Ok(())
         }
     }
 
@@ -955,8 +1000,11 @@ pub(crate) mod tests {
                 dwStaticFlags: self.doc.static_flags.get(),
             })
         }
-        fn GetProperty(&self, _: *const GUID) -> windows_core::Result<ITfProperty> {
-            Err(E_NOTIMPL.into())
+        fn GetProperty(&self, id: *const GUID) -> windows_core::Result<ITfProperty> {
+            if unsafe { id.as_ref() } != Some(&GUID_PROP_ATTRIBUTE) {
+                return Err(E_NOTIMPL.into());
+            }
+            Ok(ComObject::new(FakeAttribute { doc: self.doc.clone() }).into_interface())
         }
         fn GetAppProperty(&self, _: *const GUID) -> windows_core::Result<ITfReadOnlyProperty> {
             Err(E_NOTIMPL.into())
@@ -1087,12 +1135,29 @@ pub(crate) mod tests {
             selections: Cell::new(0),
             dynamic: Cell::new(0),
             text_args: RefCell::new(Vec::new()),
+            cleared: Cell::new(None),
             static_flags: Cell::new(0),
             live: RefCell::new(None),
             view: Cell::new(None),
         });
         let ctx = ComObject::new(FakeContext { doc: doc.clone() }).into_interface();
         (doc, ctx)
+    }
+
+    #[test]
+    fn host_termination_clears_only_the_settled_range_without_moving_the_caret() {
+        let keep: Vec<u16> = "好".encode_utf16().collect();
+        for (text, expected, writes) in [("妳好後", Settled::Kept, 0), ("妳好ㄕ後", Settled::Rewritten, 1)] {
+            let (doc, _) = host(Sync::Run);
+            *doc.text.borrow_mut() = text.encode_utf16().collect();
+            doc.caret.set(0);
+            let composing = range(&doc, span(1, doc.text.borrow().len() - 1));
+            assert_eq!(unsafe { settle_terminated(7, &composing, &keep) }, expected);
+            assert_eq!(doc.cleared.get(), Some((7, 1, 2)));
+            assert_eq!(doc.text_writes(), writes);
+            assert_eq!(doc.caret.get(), 0);
+            assert_eq!(doc.committed(), "妳好後");
+        }
     }
 
     /// 選字後的快照：提交「你好」，沒有新組字。

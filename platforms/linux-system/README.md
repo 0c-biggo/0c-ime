@@ -27,7 +27,7 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 | `FCITX5_ADDONDIR` | `PREFIX=/usr` 時是 `pkg-config --variable=libdir Fcitx5Core`/fcitx5（Debian：`/usr/lib/<triplet>/fcitx5`），否則 `$(LIBDIR)/fcitx5` | 不是 Fcitx5 自己的 addon 目錄時，addon 設定的 `Library` 寫絕對路徑 |
 | `IBUS_COMPONENTDIR` | `pkg-config --variable=datadir ibus-1.0`/ibus/component（沒有 `libibus-1.0-dev` 時 `/usr/share/ibus/component`），不隨 `PREFIX` | ibus-daemon 只讀它自己的元件目錄（設了 `IBUS_COMPONENT_PATH` 才讀別處；IBus 1.5.34 容器實測 `/usr/local/share/ibus/component` 不會被讀到），所以 `PREFIX=/usr/local` 也裝到這裡。要放在 `PREFIX` 底下就自己設 `IBUS_COMPONENTDIR`，並讓 ibus-daemon 的 `IBUS_COMPONENT_PATH` 包含它與 `/usr/share/ibus/component` |
 
-`build` 建出 `build/system/` 下的 `0c-server`、`0c-update`、`0c-ibus`、`0c-mcp`、`fcitx5/lib0c.so` 與設定程式；系統目錄在建置時寫進程式（Go 的 `-ldflags -X …/internal/installs.LibexecDir=…`，C++ 的 `-DZC_SYSTEM_LIBEXECDIR`，設定程式的 `ZC_SYSTEM_LIBEXECDIR` 環境變數），所以 `build` 與 `install` 要用同樣的 `PREFIX`。直接 `go build` 的程式預設就是 `PREFIX=/usr` 的位置。
+`build` 建出 `build/system/` 下的 `0c-server`、`0c-update`、`0c-ibus`、`0c-mcp`、`fcitx5/lib0c.so` 與設定程式；系統目錄在建置時寫進程式（Go 的 `-ldflags -X …/internal/installs.LibexecDir=…`，C 與 C++ 的 `-DZC_SYSTEM_LIBEXECDIR`，設定程式的 `ZC_SYSTEM_LIBEXECDIR` 環境變數），所以 `build` 與 `install` 要用同樣的 `PREFIX`。直接 `go build` 的程式預設就是 `PREFIX=/usr` 的位置。
 
 `install` 不寫安裝收據、不建 systemd 單元、不碰任何家目錄，也不執行任何會連網的動作。
 
@@ -35,7 +35,8 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 
 | 用途 | Debian 套件 |
 |---|---|
-| Go 程式（引擎、更新工具、IBus 外殼、0c-mcp） | `golang-go`（Go 1.26 以上，見 `go.mod`）與 `go.sum` 列的模組 |
+| 引擎（`0c-server`） | C17 編譯器、`make`、`python3`、`awk`、`libssl-dev` |
+| Go 程式（更新工具、IBus 外殼、0c-mcp） | `golang-go`（Go 1.26 以上，見 `go.mod`）與 `go.sum` 列的模組 |
 | Fcitx5 外殼 | `g++`（C++20）、`pkg-config`、`libfcitx5core-dev`、`libfcitx5utils-dev`、`libfcitx5config-dev`；內附的 `nlohmann/json.hpp` 可換成 `nlohmann-json3-dev` |
 | 設定程式（Tauri 2） | `cargo`／`rustc` 1.90 以上、`libwebkit2gtk-4.1-dev`、`libgtk-3-dev`，以及 `Cargo.lock` 列的 crate |
 | 神經推論 worker（`0c-neural`） | C11 編譯器（`gcc` 或 `clang`）與 `make`；x86-64 另編一份 AVX2＋FMA，執行時依 CPU 選用 |
@@ -44,6 +45,7 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 
 | 用途 | Debian 套件 |
 |---|---|
+| 引擎（`0c-server`） | 提供 `libcrypto.so.3` 的 `libssl3` 或 `libssl3t64`（依發行版而定） |
 | 輸入法框架（擇一或兩者） | `fcitx5`，或 `ibus` |
 | 設定程式 | `libwebkit2gtk-4.1-0` |
 | 神經選字、補標點（選用，見[神經模型](#神經模型180)） | 不需要額外套件（推論程式 `0c-neural` 隨套件安裝）；模型由使用者在設定程式下載。沒有模型時自動退回統計選字 |

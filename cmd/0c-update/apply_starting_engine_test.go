@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -20,19 +23,14 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 )
 
-// #378 用真的 0c-server 重現：引擎讀完設定檔、還沒開始監聽時（e2etest 建置的同步點 settings_loaded 把它停在那裡）
-// 執行 set … -apply。修正前 0c-update 連不上就回 engine_not_running，引擎起來之後一直用舊值；
-// 修正後等引擎開始服務再請它交接，下一個引擎讀到新值。
-func TestApplyReachesARealEngineThatReadSettingsBeforeTheWrite(t *testing.T) {
-	if testing.Short() {
-		t.Skip("要建置並啟動 0c-server")
-	}
-	binary := filepath.Join(t.TempDir(), "0c-server")
-	if out, err := exec.Command("go", "build", "-tags", "e2etest", "-o", binary, "../0c-server").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
+func testNativeEngine(t *testing.T, base string) (autoupdate.Dialer, func(string) *exec.Cmd, func() map[string]string) {
+	t.Helper()
+	dir := os.Getenv("ZC_NATIVE_BIN")
+	if dir == "" || testing.Short() {
+		t.Skip("C 服務整合由 make test-native 執行")
 	}
 	data := tinyDataPack(t)
-	base, home := t.TempDir(), t.TempDir()
+	home := t.TempDir()
 	run, err := os.MkdirTemp("", "0c378-") // unix socket 路徑有長度上限
 	if err != nil {
 		t.Fatal(err)
@@ -40,13 +38,15 @@ func TestApplyReachesARealEngineThatReadSettingsBeforeTheWrite(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(run) })
 	sock := filepath.Join(run, "e.sock")
 	dial := func(d time.Duration) (net.Conn, error) { return net.DialTimeout("unix", sock, d) }
-	start := func() *exec.Cmd {
-		cmd := exec.Command(binary, "-data", data, "-user", filepath.Join(base, "user.json"), "-socket", sock, "-legacy-socket", "")
-		cmd.Env = append(os.Environ(), "HOME="+home)
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
+	command := func(name string) *exec.Cmd {
+		bin := filepath.Join(dir, name)
+		args := []string{"-data", data, "-user", filepath.Join(base, "user.json"), "-socket", sock, "-legacy-socket", ""}
+		if runner := os.Getenv("ZC_NATIVE_EXEC"); runner != "" {
+			args = append([]string{bin}, args...)
+			bin = runner
 		}
-		t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+		cmd := exec.Command(bin, args...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
 		return cmd
 	}
 	health := func() map[string]string {
@@ -60,25 +60,105 @@ func TestApplyReachesARealEngineThatReadSettingsBeforeTheWrite(t *testing.T) {
 		return nil
 	}
 
+	return dial, command, health
+}
+
+func TestPersonalResetNative(t *testing.T) {
+	base := personalBase(t)
+	dial, command, health := testNativeEngine(t, base)
+	cmd := command("0c-server")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait(); close(done) }()
+	t.Cleanup(func() { cmd.Process.Kill(); <-done })
+	if info := health(); info["personal_store"] != "loaded" || info["personal_lock"] != "held" {
+		t.Fatal(info)
+	}
+	res, err := resetPersonal(context.Background(), dial, base)
+	if err != nil || res.Engine != "running" || res.BackupsRemoved != 4 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	checkPersonalCleared(t, base)
+	// 舊版 Go 寫出的空白檔。C 可省略未使用的空欄位。
+	read := func(path string) map[string]any {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st map[string]any
+		if err := json.Unmarshal(b, &st); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"PhraseOrder", "EmojiRecent", "EmojiStats", "SymbolRecent", "SymbolStats"} {
+			if st[k] == nil {
+				delete(st, k)
+			}
+		}
+		if st["PaletteTab"] == "" {
+			delete(st, "PaletteTab")
+		}
+		return st
+	}
+	want := read("testdata/user_empty.json")
+	check := func() {
+		t.Helper()
+		if got := read(filepath.Join(base, "user.json")); !reflect.DeepEqual(got, want) {
+			t.Fatalf("清除後個人資料 %v，預期 %v", got, want)
+		}
+	}
+	check()
+	if err := autoupdate.Drain(context.Background(), dial, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("交接後沒有結束")
+	}
+	check()
+}
+
+// #378 用真的 0c-server 重現：引擎讀完設定檔、還沒開始監聽時（0c-server-sync 的同步點 settings_loaded 把它停在那裡）
+// 執行 set … -apply。修正前 0c-update 連不上就回 engine_not_running，引擎起來之後一直用舊值；
+// 修正後等引擎開始服務再請它交接，下一個引擎讀到新值。
+func TestApplyReachesARealEngineThatReadSettingsBeforeTheWrite(t *testing.T) {
+	base := t.TempDir()
+	dial, command, health := testNativeEngine(t, base)
 	// 引擎停在「設定檔已讀、還沒監聽」。
-	syncDir := filepath.Join(base, "e2e-sync")
-	if err := os.MkdirAll(syncDir, 0o700); err != nil {
+	engine := command("0c-server-sync")
+	ready, err := engine.StdoutPipe()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(syncDir, "settings_loaded.json"), []byte(`{"run":"r378","timeout_ms":5000}`), 0o600); err != nil {
+	release, err := engine.StdinPipe()
+	if err != nil {
 		t.Fatal(err)
 	}
-	engine := start()
+	if err := engine.Start(); err != nil {
+		t.Fatal(err)
+	}
+	loaded := make(chan string, 1)
 	exited := make(chan struct{})
-	go func() { engine.Wait(); close(exited) }()
-	ready := filepath.Join(syncDir, "settings_loaded.r378.ready.json")
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		if _, err := os.Stat(ready); err == nil {
-			break
+	go func() {
+		line, _ := bufio.NewReader(ready).ReadString('\n')
+		loaded <- line
+		engine.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() { engine.Process.Kill(); <-exited })
+	select {
+	case line := <-loaded:
+		if line != "settings_loaded\n" {
+			t.Fatalf("未讀取設定 %q", line)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("引擎沒有走到同步點")
-		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("引擎沒有走到同步點")
 	}
 	if c, err := dial(200 * time.Millisecond); err == nil {
 		c.Close()
@@ -109,7 +189,7 @@ func TestApplyReachesARealEngineThatReadSettingsBeforeTheWrite(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("0c-update 沒有在引擎啟動中嘗試套用")
 	}
-	if err := os.WriteFile(filepath.Join(syncDir, "settings_loaded.r378.release"), []byte("r378"), 0o600); err != nil {
+	if _, err := release.Write([]byte("1")); err != nil {
 		t.Fatal(err)
 	}
 	var got outcome
@@ -134,11 +214,14 @@ func TestApplyReachesARealEngineThatReadSettingsBeforeTheWrite(t *testing.T) {
 	if got.res.Apply.State != applyApplied {
 		t.Fatalf("%+v", got.res.Apply)
 	}
-	next := start() // 外殼的下一個按鍵（或 0c-update 叫起的常駐引擎）
+	next := command("0c-server") // 外殼的下一個按鍵（或 0c-update 叫起的常駐引擎）
+	if err := next.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { next.Process.Signal(os.Interrupt); next.Wait() }()
 	if v := health()["document_context"]; v != "false" {
 		t.Fatalf("下一個引擎的 document_context=%s，應為 false", v)
 	}
-	next.Process.Signal(os.Interrupt)
 }
 
 func tinyDataPack(t *testing.T) string {

@@ -37,10 +37,18 @@ func engineAfterInstall(base string) {
 		c.Close()
 		return
 	}
-	if os.Getenv("XPC_SERVICE_NAME") != agentLabel && kickstartAgent() == nil {
+	if os.Getenv("XPC_SERVICE_NAME") != agentLabel && kickstartAgent() == nil && agentStartedEngine() {
 		return
 	}
 	ensureEngineService(base)
+}
+
+// kickstart 成功只表示 launchd 接受要求。更新替換了 App，背景項目仍可能指向舊登記，
+// 此時系統會拒絕啟動。確認服務真的就緒，否則與沒有排程時一樣，由安裝程序啟動引擎。
+var agentStartedEngine = func() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return waitForEngine(ctx, dialEngine) == nil
 }
 
 // kickstartAgent 測試替換用。agent 正在執行時 kickstart 不會再跑一次，但那時呼叫者就是 agent（上面已排除）。

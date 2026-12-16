@@ -531,7 +531,7 @@ func Map(b []byte, str func([]byte) string) (*Compact, error) {
 	if len(c.rdOff) != 4*n || len(c.sfOff) != 4*n || len(c.sfLen) != 2*n || len(c.flags) != n || len(c.prw) != 4*n || len(c.byText) != 4*n {
 		return nil, errors.New("資料檔各欄長度不一致")
 	}
-	if len(c.rd)/2 > math.MaxUint32 {
+	if uint64(len(c.rd)/2) > math.MaxUint32 {
 		return nil, errors.New("讀音過多")
 	}
 	c.nrd = uint32(len(c.rd) / 2)
@@ -555,7 +555,7 @@ func Map(b []byte, str func([]byte) string) (*Compact, error) {
 		return nil, errors.New("讀音區段有多餘的音節")
 	}
 	for k := range n {
-		if int(u32(c.byText, k)) >= n {
+		if uint64(u32(c.byText, k)) >= uint64(n) { // 不轉 int：32 位元平台上大索引會變負數
 			return nil, errors.New("詞面索引超出範圍")
 		}
 	}

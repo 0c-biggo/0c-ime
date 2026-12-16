@@ -517,6 +517,21 @@ func canInstall(r *update.Release, channel string, allowDowngrade bool) error {
 	return nil
 }
 func main() {
+	// C 引擎的私有連線只服務本機詞庫 API。與引擎使用同一份版本目錄，
+	// 不執行安裝流程、帳號轉換或轉交到其他安裝，也不在 stdout 寫入 CLI 訊息。
+	if len(os.Args) == 4 && os.Args[1] == "serve-vocab-api" {
+		transport := os.ModeSocket
+		if runtime.GOOS == "windows" {
+			transport = os.ModeNamedPipe
+		}
+		for _, f := range []*os.File{os.Stdin, os.Stdout} {
+			if info, err := f.Stat(); err != nil || info.Mode()&transport == 0 {
+				os.Exit(2)
+			}
+		}
+		serveAPI(os.Args[2], os.Args[3], os.Stdin, os.Stdout)
+		return
+	}
 	flush := installerOutput()
 	err := run(os.Args[1:])
 	if err != nil && !errors.Is(err, errReported) { // JSON 模式已把錯誤輸出到 stdout

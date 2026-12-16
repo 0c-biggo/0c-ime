@@ -15,9 +15,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/lm"
 )
 
-// #182 發版前審查：Undoable 以前整份 Clone 再逐類 diff（個人資料到上限時一次 20～30 ms，在引擎鎖裡），
-// 勾多個詞時 Unlearn 又逐詞各掃一遍整份資料（100 個詞將近一秒）。現在改成操作時記下改到的項目、
-// 多個詞一起掃一遍。這裡用舊的做法當對照，確認結果完全一樣。
+// #182：Undoable 只記下改到的項目，用以前整份複製比對的做法當對照。
 
 // undoableByDiff 是以前的 Undoable：整份複製、執行 f、逐類比對。只供對照。
 func undoableByDiff(m *Model, f func()) *Undo {
@@ -243,56 +241,22 @@ func journalOps(ws []string) []struct {
 	}{
 		{"unlearn1", func(m *Model) { m.Unlearn(ws[0]) }},
 		{"forget1", func(m *Model) { m.Forget(ws[0]) }},
-		{"unlearnAll3", func(m *Model) { m.UnlearnAll(ws[:3]) }},
-		{"forgetAll", func(m *Model) { m.ForgetAll(ws) }},
-		{"unlearnAll", func(m *Model) { m.UnlearnAll(ws) }},
-		{"relearn", func(m *Model) { m.Relearn("Git"); m.Relearn("很好"); m.Relearn("不在") }},
-		{"relearnAll", func(m *Model) { m.RelearnAll([]string{"Git", "很好", "不在"}) }},
-		{"noop", func(m *Model) { m.Relearn("不在") }},
-	}
-}
-
-// 多個詞一起移除／不再學，跟逐一做的結果相同（含左詞、右詞、片語、手選單字、更正左右鄰、英文、代名詞）。
-func TestUnlearnAllMatchesOneByOne(t *testing.T) {
-	for seed := range uint64(5) {
-		base, ws := journalStore(3000, seed)
-		for _, n := range []int{1, 3, containsAnyLoop, containsAnyLoop + 1, len(ws)} {
-			for _, forget := range []bool{false, true} {
-				a, b := cloneModel(base), cloneModel(base)
-				if forget {
-					a.ForgetAll(ws[:n])
-					for _, w := range ws[:n] {
-						b.Forget(w)
-					}
-				} else {
-					a.UnlearnAll(ws[:n])
-					for _, w := range ws[:n] {
-						b.Unlearn(w)
-					}
-				}
-				storesClose(t, fmt.Sprintf("seed %d n=%d forget=%v", seed, n, forget), a.Store, b.Store)
-				if reflect.DeepEqual(a.Store.Bi, base.Store.Bi) {
-					t.Fatalf("seed %d n=%d：合成資料沒有被刪到的詞對", seed, n)
-				}
+		{"unlearnAll3", func(m *Model) {
+			for _, w := range ws[:3] {
+				m.Unlearn(w)
 			}
-		}
-	}
-}
-
-// 多個詞一起恢復學習，跟逐一做的結果相同（英文詞各種大小寫一起解除）。
-func TestRelearnAllMatchesOneByOne(t *testing.T) {
-	for seed := range uint64(5) {
-		base, ws := journalStore(3000, seed)
-		base.ForgetAll(ws)
-		ws = append(ws, "Git", "GIT", "不在")
-		for _, n := range []int{1, 2, len(ws)} {
-			a, b := cloneModel(base), cloneModel(base)
-			a.RelearnAll(ws[:n])
-			for _, w := range ws[:n] {
-				b.Relearn(w)
+		}},
+		{"forgetAll", func(m *Model) {
+			for _, w := range ws {
+				m.Forget(w)
 			}
-			storesClose(t, fmt.Sprintf("seed %d n=%d", seed, n), a.Store, b.Store)
-		}
+		}},
+		{"unlearnAll", func(m *Model) {
+			for _, w := range ws {
+				m.Unlearn(w)
+			}
+		}},
+		{"noop", func(m *Model) { m.Unlearn("不在") }},
 	}
 }
 
@@ -327,72 +291,15 @@ func TestUndoableJournalMatchesFullDiff(t *testing.T) {
 // 不在 Undoable 裡的移除不記錄，也不會留下記錄的複本。
 func TestUnlearnOutsideUndoableRecordsNothing(t *testing.T) {
 	m, ws := journalStore(500, 1)
-	m.ForgetAll(ws)
+	for _, w := range ws {
+		m.Forget(w)
+	}
 	if m.undo != nil || !reflect.DeepEqual(noUndo, Undo{}) {
 		t.Fatalf("不在 Undoable 裡卻記錄了：%v", noUndo)
 	}
 }
 
-func TestForgottenCount(t *testing.T) {
-	m, ws := journalStore(500, 2)
-	m.ForgetAll(ws)
-	m.Forget("Kubectl")
-	m.Store.Tombstones["關掉的"] = false
-	if got, want := m.ForgottenCount(), len(m.Forgotten()); got != want || want == 0 {
-		t.Fatalf("ForgottenCount %d，Forgotten %d", got, want)
-	}
-}
-
-// containsAny 不論詞多詞少，都等於逐一 strings.Contains（含多位元組字、基本平面以外的字、英文、空字串、
-// 不合法的 UTF-8）。
-func TestContainsAny(t *testing.T) {
-	r := rand.New(rand.NewPCG(3, 4))
-	alphabet := []string{"世", "界", "觀", "親", "子", "丼", "a", "b", "\t", "c", "她", "𠮷", "😀", "\xe4", "\xb8"}
-	str := func(max int) string {
-		var b strings.Builder
-		for range r.IntN(max + 1) {
-			b.WriteString(alphabet[r.IntN(len(alphabet))])
-		}
-		return b.String()
-	}
-	for range 300 {
-		var ws []string
-		for range 1 + r.IntN(20) {
-			ws = append(ws, str(3))
-		}
-		has := containsAny(ws)
-		for range 50 {
-			s := str(12)
-			want := slices.ContainsFunc(ws, func(w string) bool { return strings.Contains(s, w) })
-			if has(s) != want {
-				t.Fatalf("%q in %q：%v，應為 %v", ws, s, has(s), want)
-			}
-		}
-	}
-}
-
-func BenchmarkContainsAny(b *testing.B) {
-	keys := slices.Collect(maps.Keys(capStore().Store.Bi))
-	words := slices.Sorted(maps.Keys(capStore().Store.Uni))
-	for _, n := range []int{1, 4, 8, 9, 16, 100} {
-		var ws []string
-		for i := range n {
-			ws = append(ws, words[i*len(words)/n])
-		}
-		has := containsAny(ws)
-		b.Run(fmt.Sprint("words=", n), func(b *testing.B) {
-			for b.Loop() {
-				for _, k := range keys[:10000] {
-					has(k)
-				}
-			}
-		})
-	}
-}
-
-// 個人資料到上限（詞對 20 萬筆）時，移除與不再學在引擎鎖裡的時間（#182）。before/ 是以前的做法。
-// 2026-10-22 在 Ryzen 9 5950X 以 #129 模擬到上限的個人檔（Bi 200,000、EvidenceByContext 53,995、Uni 29,998）實測，
-// 不再學 1／10／100／1,000 個詞：以前 32 ms／85 ms／0.6 s／5.9 s，現在 9／15／15／28 ms。
+// 個人資料到上限（詞對 20 萬筆）時，比較逐筆記錄與整份比對的成本。
 func BenchmarkUnlearnUndoableAtCap(b *testing.B) {
 	base := capStore()
 	words := slices.Sorted(maps.Keys(base.Store.Uni))
@@ -407,7 +314,11 @@ func BenchmarkUnlearnUndoableAtCap(b *testing.B) {
 				m := cloneModel(base)
 				runtime.GC() // 複製產生的垃圾不算進操作時間
 				b.StartTimer()
-				if m.Undoable(func() { m.ForgetAll(ws) }) == nil {
+				if m.Undoable(func() {
+					for _, w := range ws {
+						m.Forget(w)
+					}
+				}) == nil {
 					b.Fatal("沒有改到")
 				}
 			}
@@ -467,4 +378,14 @@ func capStore() *Model {
 		s.Readings[w+"\tㄕˋ"] = true
 	}
 	return m
+}
+
+func TestUndoAfterRemovedCountsPreservesOtherWords(t *testing.T) {
+	m := evidenceModel()
+	m.observe("<s>", "海", .25)
+	u := m.Undoable(func() { m.observe("<s>", "在", .25) })
+	m.Unlearn("在")
+	if !m.Restore(u) || m.Store.Total != .25 || m.Store.Ctx["<s>"] != .25 {
+		t.Fatalf("已移除的計數不能再從總數與前文扣除 %g %v", m.Store.Total, m.Store.Ctx)
+	}
 }

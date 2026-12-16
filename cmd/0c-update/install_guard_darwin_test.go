@@ -19,6 +19,7 @@ import (
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 )
 
 var acceptanceEngine = flag.String("acceptance-installed-engine", "", "Optional installed engine for explicitly authorized isolated acceptance")
@@ -47,18 +48,34 @@ func TestMacInstallGuardRejectsBusyAndUnknownBeforeDrainingEitherEndpoint(t *tes
 	}
 }
 
+func guardEngine(t *testing.T, dir string) (string, string) {
+	t.Helper()
+	exe := *acceptanceEngine
+	if exe == "" {
+		bin := os.Getenv("ZC_NATIVE_BIN")
+		if bin == "" {
+			t.Skip("C 服務整合由 make test-native 執行")
+		}
+		exe = filepath.Join(bin, "0c-server")
+	}
+	data := filepath.Join(dir, "toy")
+	if err := datapack.CompileTSV("../../testdata/toy", data); err != nil {
+		t.Fatal(err)
+	}
+	return exe, data
+}
+
 func TestMacInstallGuardPreservesRealEngineCompositionAndSavesOnHandoff(t *testing.T) {
-	dir := t.TempDir()
-	exe, sock := filepath.Join(dir, "0c-server"), filepath.Join(dir, "engine.sock")
-	build := exec.Command("go", "build", "-o", exe, "../0c-server")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build engine: %v %s", err, out)
+	// macOS 的 Unix socket 路徑最多 103 位元組，t.TempDir 會包含整段測試名稱。
+	dir, err := os.MkdirTemp("/private/tmp", "zc-guard-")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if *acceptanceEngine != "" {
-		exe = *acceptanceEngine
-	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	exe, data := guardEngine(t, dir)
+	sock := filepath.Join(dir, "engine.sock")
 	user := filepath.Join(dir, "user.json")
-	process := exec.Command(exe, "-data", "../../testdata/toy", "-user", user, "-socket", sock, "-idle-exit", "0")
+	process := exec.Command(exe, "-data", data, "-user", user, "-socket", sock, "-idle-exit", "0")
 	if err := process.Start(); err != nil {
 		t.Fatal(err)
 	}

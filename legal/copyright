@@ -95,6 +95,11 @@ Copyright: 2013-2023 Niels Lohmann <https://nlohmann.me>
 License: Expat
 Comment: nlohmann/json 3.11.3。
 
+Files: core/native/third_party/yyjson/*
+Copyright: 2020 YaoYuan <ibireme@gmail.com>
+License: Expat
+Comment: yyjson 0.12.0，原樣收錄。
+
 License: AGPL-3
                      GNU AFFERO GENERAL PUBLIC LICENSE
                         Version 3, 19 November 2007

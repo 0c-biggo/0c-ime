@@ -16,39 +16,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
-	core "github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/internal/installs"
 	"github.com/godbus/dbus/v5"
 )
 
-func toyEngine(t *testing.T) *core.Engine {
-	t.Helper()
-	lf, err := os.Open("../../testdata/toy/lexicon.tsv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lf.Close()
-	lex, err := lexicon.Load(lf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mf, err := os.Open("../../testdata/toy/lm.tsv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer mf.Close()
-	sys, err := lm.Load(mf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return core.New(lex, sys)
-}
-
 // startServer 在短路徑的 unix socket 上跑真正的 ipc.Server；回傳的函式停止它（模擬 server 重啟）。
-func startServer(t *testing.T, sock string, eng *core.Engine) func() {
+func startServer(t *testing.T, sock string, eng *replayEngine) func() {
 	t.Helper()
 	l, err := net.Listen("unix", sock)
 	if err != nil {

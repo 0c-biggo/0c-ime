@@ -28,7 +28,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/internal/compile"
 	"github.com/0c-biggo/0c-ime/internal/corpus"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 	"github.com/0c-biggo/0c-ime/internal/eval"
 )
 
@@ -55,11 +55,10 @@ func main() {
 		conv, err = corpus.S2TWP(*occ)
 		check(err)
 	}
-	eng, err := datadir.Open(*pack)
+	lex, sys, err := datapack.OpenCompact(*pack)
 	check(err)
-	lex := eng.Model.Lex.(*lexicon.Compact)
 	prob := map[string]float64{}
-	lex.All(func(e lexicon.Entry) { prob[e.Surface] = eng.Model.LM.Uni(e.Surface) })
+	lex.All(func(e lexicon.Entry) { prob[e.Surface] = sys.Uni(e.Surface) })
 	vocab := corpus.NewVocab(prob)
 
 	var filter *corpus.ScriptFilter

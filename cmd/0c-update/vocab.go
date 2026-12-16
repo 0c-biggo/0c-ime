@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
-	"github.com/0c-biggo/0c-ime/core/engine"
+	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 )
@@ -56,15 +56,15 @@ func vocabCommand(args []string) error {
 	if op == "watch" {
 		return vocabWatch(opts)
 	}
-	req := engine.VocabRequest{Op: op, Source: source, Query: opts["query"]}
+	req := proto.VocabRequest{Op: op, Source: source, Query: opts["query"]}
 	req.Offset, _ = strconv.Atoi(opts["offset"])
 	req.Limit, _ = strconv.Atoi(opts["limit"])
 	switch op {
-	case engine.VocabStatus, engine.VocabList, engine.VocabLearned, engine.VocabPhrases, engine.VocabForgotten:
+	case proto.VocabStatus, proto.VocabList, proto.VocabLearned, proto.VocabPhrases, proto.VocabForgotten:
 		if len(params) > 0 {
 			return usageError(vocabUsage)
 		}
-	case engine.VocabAdd:
+	case proto.VocabAdd:
 		if len(params) == 1 && params[0] == "-" {
 			if err := json.NewDecoder(os.Stdin).Decode(&req.Words); err != nil {
 				return usageError("標準輸入不是詞的 JSON 陣列：" + err.Error())
@@ -75,21 +75,21 @@ func vocabCommand(args []string) error {
 		if req.Words, ok = addArgs(params); !ok {
 			return usageError(vocabUsage)
 		}
-	case engine.VocabRemove, engine.VocabKeep, engine.VocabForget, engine.VocabUnlearn, engine.VocabRelearn,
-		engine.VocabPhraseAdd, engine.VocabAnnotate:
+	case proto.VocabRemove, proto.VocabKeep, proto.VocabForget, proto.VocabUnlearn, proto.VocabRelearn,
+		proto.VocabPhraseAdd, proto.VocabAnnotate:
 		if len(params) == 0 {
 			return usageError(vocabUsage)
 		}
 		req.Texts = params
-	case engine.VocabRank:
+	case proto.VocabRank:
 		req.Texts = params
-	case engine.VocabReadings:
+	case proto.VocabReadings:
 		if len(params) < 2 {
 			return usageError(vocabUsage)
 		}
 		req.Text, req.Readings = params[0], params[1:]
-	case engine.VocabUndo, engine.VocabBatches:
-		if op == engine.VocabUndo && len(params) != 1 || len(params) > 1 {
+	case proto.VocabUndo, proto.VocabBatches:
+		if op == proto.VocabUndo && len(params) != 1 || len(params) > 1 {
 			return usageError(vocabUsage)
 		}
 		if len(params) == 1 {
@@ -97,7 +97,7 @@ func vocabCommand(args []string) error {
 				return usageError("批次編號要是數字")
 			}
 		}
-	case engine.VocabPhraseRemove:
+	case proto.VocabPhraseRemove:
 		for _, p := range params {
 			id, err := strconv.ParseUint(p, 10, 64)
 			if err != nil {
@@ -108,7 +108,7 @@ func vocabCommand(args []string) error {
 		if len(req.IDs) == 0 {
 			return usageError(vocabUsage)
 		}
-	case engine.VocabPhraseMove:
+	case proto.VocabPhraseMove:
 		if len(params) != 2 {
 			return usageError(vocabUsage)
 		}
@@ -199,16 +199,16 @@ func vocabFail(asJSON bool, e *vocab.Error) error {
 	if !asJSON {
 		return errors.New(e.Msg)
 	}
-	json.NewEncoder(os.Stdout).Encode(engine.VocabResponse{Error: e})
+	json.NewEncoder(os.Stdout).Encode(proto.VocabResponse{Error: e})
 	return errReported
 }
 
 // vocabDo 把指令交給執行中的引擎；引擎沒有執行時在寫入者鎖內直接處理 vocab.json（vocab_offline.go）。
-func vocabDo(dial autoupdate.Dialer, base string, req engine.VocabRequest) (engine.VocabResponse, error) {
+func vocabDo(dial autoupdate.Dialer, base string, req proto.VocabRequest) (proto.VocabResponse, error) {
 	for attempt := 0; ; attempt++ {
 		conn, err := dial(2 * time.Second)
 		if err != nil {
-			resp, oerr := vocabOffline(dial, base, req)
+			resp, oerr := vocabOffline(base, req)
 			if errors.Is(oerr, errEngineBusy) && attempt < 3 {
 				time.Sleep(time.Second) // 引擎正在啟動（已拿鎖、還沒開始服務）：等它開始服務再交給它
 				continue
@@ -218,17 +218,17 @@ func vocabDo(dial autoupdate.Dialer, base string, req engine.VocabRequest) (engi
 		defer conn.Close()
 		conn.SetDeadline(time.Now().Add(vocabRequestTimeout))
 		if err := ipc.WriteFrame(conn, ipc.Envelope{Op: ipc.OpVocab, Vocab: &req}); err != nil {
-			return engine.VocabResponse{}, err
+			return proto.VocabResponse{}, err
 		}
 		var r ipc.Reply
 		if err := ipc.ReadFrame(conn, &r); err != nil {
-			return engine.VocabResponse{}, err
+			return proto.VocabResponse{}, err
 		}
 		if !r.OK {
-			return engine.VocabResponse{}, errors.New(r.Error)
+			return proto.VocabResponse{}, errors.New(r.Error)
 		}
 		if r.Vocab == nil { // 舊版引擎不認得這個操作
-			return engine.VocabResponse{}, errors.New("執行中的引擎不支援自訂詞彙，請更新到最新版")
+			return proto.VocabResponse{}, errors.New("執行中的引擎不支援自訂詞彙，請更新到最新版")
 		}
 		return *r.Vocab, nil
 	}
@@ -245,7 +245,7 @@ func vocabWatch(opts map[string]string) error {
 		if parentGone() {
 			return nil
 		}
-		resp, err := vocabDo(dialEngine, basePath(), engine.VocabRequest{Op: engine.VocabStatus})
+		resp, err := vocabDo(dialEngine, basePath(), proto.VocabRequest{Op: proto.VocabStatus})
 		if err == nil && (first || resp.Version != since) {
 			first, since = false, resp.Version
 			if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"version": resp.Version, "count": resp.Count}); err != nil {
@@ -256,13 +256,13 @@ func vocabWatch(opts map[string]string) error {
 	}
 }
 
-func printVocab(w io.Writer, op string, r engine.VocabResponse) {
+func printVocab(w io.Writer, op string, r proto.VocabResponse) {
 	if r.Error != nil {
 		fmt.Fprintln(w, r.Error.Msg)
 		return
 	}
 	switch {
-	case r.Words != nil || op == engine.VocabList:
+	case r.Words != nil || op == proto.VocabList:
 		for _, x := range r.Words {
 			if x.English() {
 				fmt.Fprintf(w, "%s\t（英文）\n", x.Text)
@@ -301,7 +301,7 @@ func printVocab(w io.Writer, op string, r engine.VocabResponse) {
 			}
 			fmt.Fprintln(w, line)
 		}
-	case r.Learned != nil || op == engine.VocabLearned:
+	case r.Learned != nil || op == proto.VocabLearned:
 		for _, x := range r.Learned {
 			mark := ""
 			if x.Vocab {
@@ -309,12 +309,12 @@ func printVocab(w io.Writer, op string, r engine.VocabResponse) {
 			}
 			fmt.Fprintf(w, "%s\t%s\t%d 次%s\n", x.Text, x.Reading, x.Uses, mark)
 		}
-	case r.Forgotten != nil || op == engine.VocabForgotten:
+	case r.Forgotten != nil || op == proto.VocabForgotten:
 		for _, x := range r.Forgotten {
 			fmt.Fprintln(w, x)
 		}
 		fmt.Fprintf(w, "共 %d 個不再學的詞\n", len(r.Forgotten))
-	case r.Batches != nil || op == engine.VocabBatches && r.Batch == nil:
+	case r.Batches != nil || op == proto.VocabBatches && r.Batch == nil:
 		for _, b := range r.Batches {
 			state := ""
 			if b.Undone {
@@ -322,14 +322,14 @@ func printVocab(w io.Writer, op string, r engine.VocabResponse) {
 			}
 			fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%d 筆：%s%s\n", b.ID, time.Unix(b.Time, 0).Format("01-02 15:04"), b.Source, b.Op, b.Count, strings.Join(b.Preview, "、"), state)
 		}
-	case r.Phrases != nil || op == engine.VocabPhrases:
+	case r.Phrases != nil || op == proto.VocabPhrases:
 		for _, p := range r.Phrases {
 			fmt.Fprintf(w, "%d\t%s\n", p.ID, p.Text)
 		}
 	case r.Batch != nil:
 		fmt.Fprintf(w, "批次 %d（%s）：%d 筆變更\n", r.Batch.ID, r.Batch.Op, len(r.Batch.Changes))
 	}
-	if engine.LearningOp(op) { // 改的是學習資料，不是自訂詞
+	if proto.LearningOp(op) { // 改的是學習資料，不是自訂詞
 		if r.Changed {
 			fmt.Fprintf(w, "已更新學到的詞；不再學的詞 %d 個\n", r.ForgottenCount)
 		} else {
@@ -337,7 +337,7 @@ func printVocab(w io.Writer, op string, r engine.VocabResponse) {
 		}
 		return
 	}
-	if op == engine.VocabStatus || r.Changed {
+	if op == proto.VocabStatus || r.Changed {
 		fmt.Fprintf(w, "自訂詞 %d／%d，版本 %d\n", r.Count, r.Limit, r.Version)
 	}
 	for _, n := range r.Notes {

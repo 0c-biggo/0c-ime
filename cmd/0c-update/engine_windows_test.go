@@ -87,7 +87,7 @@ func TestEngineTaskStartsEngineAtLogon(t *testing.T) {
 	if len(parsed.Triggers.Logon) != 1 || parsed.Triggers.Logon[0].UserID != `PC\A B` || parsed.Triggers.Logon[0].Delay != "" || len(parsed.Triggers.Time) != 0 {
 		t.Fatalf("登入觸發不正確：%+v", parsed.Triggers)
 	}
-	if parsed.Settings.Priority != 4 || parsed.Settings.Multiple != "IgnoreNew" {
+	if parsed.Settings.Priority != 4 || parsed.Settings.Multiple != "Parallel" {
 		t.Fatalf("排程設定不正確：%+v", parsed.Settings)
 	}
 	conhost := filepath.Join(os.Getenv("SystemRoot"), `System32\conhost.exe`)

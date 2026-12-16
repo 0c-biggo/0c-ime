@@ -126,7 +126,13 @@ public static class HandoffProbe {
 New-Item -ItemType Directory $Directory -Force | Out-Null
 $win = New-Object Windows.Window
 $win.Title = "0c synthetic handoff probe ($PID)"; $win.Width = 650; $win.Height = 180; $win.Topmost = $true
-$box = New-Object Windows.Controls.TextBox; $box.FontSize = 28; $win.Content = $box
+$box = New-Object Windows.Controls.TextBox; $box.FontSize = 28
+$panel = New-Object Windows.Controls.DockPanel
+$target = New-Object Windows.Controls.Button
+$target.Content = "Focus target"; $target.Height = 24
+[Windows.Controls.DockPanel]::SetDock($target, 'Bottom')
+[void]$panel.Children.Add($target); [void]$panel.Children.Add($box)
+$win.Content = $panel
 $win.Show(); $win.Activate() | Out-Null; $box.Focus() | Out-Null
 $handle = (New-Object Windows.Interop.WindowInteropHelper($win)).Handle
 $win.add_Closed({ [Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvokeShutdown([Windows.Threading.DispatcherPriority]::Background) })
@@ -137,20 +143,27 @@ $box.add_TextChanged({ $state.history += [ordered]@{ utc=[DateTime]::UtcNow.ToSt
 $timer.add_Tick({
     try {
         if ($state.command) {
-            if ([HandoffProbe]::Done -and -not $state.finish) { $state.finish = [DateTime]::UtcNow.AddMilliseconds(800) }
+            if ([HandoffProbe]::Done -and -not $state.finish) {
+                $state.finish = [DateTime]::UtcNow.AddMilliseconds(800)
+                if ($state.command.blur -eq $true) {
+                    if (-not $box.IsKeyboardFocused -or -not $target.Focus()) { throw 'cannot move focus to the test button' }
+                }
+            }
             if ($state.finish -and [DateTime]::UtcNow -ge $state.finish) {
                 $c = $state.command
                 $observed = @([HandoffProbe]::Events() | Where-Object { $_.kind -eq '256' } | ForEach-Object { $_.vk })
                 $expected = @($c.keys.ToCharArray() | ForEach-Object { if ($_ -eq "`n") { 13 } else { [int][char]::ToUpperInvariant($_) } })
                 $inputComplete = (($observed -join ',') -eq ($expected -join ','))
                 $foreground = ([HandoffProbe]::GetForegroundWindow() -eq $handle)
+                $focused = if ($c.blur -eq $true) { $target.IsKeyboardFocused } else { $box.IsKeyboardFocused }
                 $r = [ordered]@{ name=$c.name; keys=$c.keys; interval_ms=$c.interval_ms; text=$box.Text; expected=$c.expected
-                    passed=($box.Text -eq $c.expected -and $inputComplete -and $foreground -and -not [HandoffProbe]::Error); error=[HandoffProbe]::Error
-                    input_complete=$inputComplete; input_mode=$c.input_mode
+                    passed=($box.Text -eq $c.expected -and $inputComplete -and $foreground -and $focused -and -not [HandoffProbe]::Error); error=[HandoffProbe]::Error
+                    input_complete=$inputComplete; input_mode=$c.input_mode; box_focused=$box.IsKeyboardFocused; target_focused=$target.IsKeyboardFocused
                     pid=$PID; session=[Diagnostics.Process]::GetCurrentProcess().SessionId; utc=[DateTime]::UtcNow.ToString('o')
                     profile=$state.profile; foreground=$foreground; activated_profile=($c.activate_profile -eq $true)
                     release_utc=[HandoffProbe]::ReleaseUtc; events=[HandoffProbe]::Events(); text_changes=$state.history }
                 $r | ConvertTo-Json -Depth 8 | Set-Content "$Directory\$($c.name).json" -Encoding UTF8
+                if ($c.blur -eq $true) { [void]$box.Focus() }
                 $state.command=$null; $state.finish=$null
             }
         } elseif (Test-Path "$Directory\command.json") {
@@ -163,6 +176,7 @@ $timer.add_Tick({
             $p=[HandoffProbe]::Active($c.activate_profile -eq $true)
             if ($p.profile -ne [guid]'EF62F743-9855-4C94-A658-1F0F98B7B840') { throw 'active profile is not 0c' }
             if ([HandoffProbe]::GetForegroundWindow() -ne $handle) { throw 'fixture is not foreground; refusing keys' }
+            if (-not $box.IsKeyboardFocused) { throw 'test field is not focused; refusing keys' }
             if ($c.clear -ne $false) { $box.Clear() }
             $state.history=@(); $state.profile=$p; $state.command=$c
             if ($c.input_mode -eq 'rdp') {
@@ -182,7 +196,7 @@ $timer.add_Tick({
 try {
     [HandoffProbe]::Active($true) | Out-Null
     [HandoffProbe]::Start($handle)
-    [ordered]@{pid=$PID;session=[Diagnostics.Process]::GetCurrentProcess().SessionId;profile=[HandoffProbe]::Active($false)} | ConvertTo-Json -Depth 4 | Set-Content "$Directory\ready.json" -Encoding UTF8
+    [ordered]@{pid=$PID;session=[Diagnostics.Process]::GetCurrentProcess().SessionId;box_focused=$box.IsKeyboardFocused;profile=[HandoffProbe]::Active($false)} | ConvertTo-Json -Depth 4 | Set-Content "$Directory\ready.json" -Encoding UTF8
     $timer.Start()
     [Windows.Threading.Dispatcher]::Run()
 } finally { $timer.Stop(); [HandoffProbe]::Stop(); $win.Close() }

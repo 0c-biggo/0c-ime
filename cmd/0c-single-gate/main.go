@@ -15,16 +15,15 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
-	"github.com/0c-biggo/0c-ime/core/layout"
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 	"github.com/0c-biggo/0c-ime/internal/compile"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
 type scenario struct {
@@ -40,6 +39,7 @@ type violation struct {
 }
 
 func main() {
+	server := flag.String("server", "", "C 引擎路徑（預設使用 ZC_NATIVE_BIN 或工具同目錄）")
 	pack := flag.String("data", "build/data", "要檢查的資料包")
 	source := flag.String("source", "data", "詞庫來源目錄（判斷哪些字只來自罕用來源）")
 	rare := flag.String("rare-sources", "cns11643,mcbopomofo-rare", "只來自這些來源的字屬於非常用字集")
@@ -54,7 +54,7 @@ func main() {
 	split := flag.String("split", "all", "-sentences 的子集：dev、test、all")
 	flag.Parse()
 	if *sentences != "" {
-		runRank(*pack, *reference, *sentences, *split, *limit, *workers, *detail)
+		runRank(*server, *pack, *reference, *sentences, *split, *limit, *workers, *detail)
 		return
 	}
 
@@ -87,10 +87,9 @@ func main() {
 	}
 	isRare := func(ch string) bool { return seen[ch] && !commonChar[ch] }
 
-	eng, err := datadir.Open(*pack)
+	lex, model, err := datapack.OpenCompact(*pack)
 	check(err)
-	lex := eng.Model.Lex.(*lexicon.Compact)
-	sys, ok := eng.Model.LM.(*lm.Compact)
+	sys, ok := model.(*lm.Compact)
 	if !ok {
 		check(fmt.Errorf("%s 的語言模型不是資料包格式", *pack))
 	}
@@ -171,76 +170,41 @@ func main() {
 	}
 	fmt.Fprintf(os.Stderr, "非常用字 %d 個需要檢查；情境 %d 個\n", len(risky), len(keys))
 
-	jobs := make(chan scenario)
-	var mu sync.Mutex
-	var found []violation
-	var wg sync.WaitGroup
-	for w := 0; w < max(1, *workers); w++ {
-		e := eng
-		if w > 0 {
-			e, err = datadir.Open(*pack)
-			check(err)
+	jobs := make([]scenario, len(keys))
+	for i, k := range keys {
+		jobs[i] = set[k]
+	}
+	found, err := nativeinput.Evaluate(*server, *pack, *workers, jobs, nil, func(e *nativeinput.Evaluator, sc scenario) ([]violation, error) {
+		typed := e.Type(sc.reading).Text()
+		list := e.Do(proto.Request{Type: proto.Candidates, Length: 1}).Candidates
+		if list == nil {
+			return nil, nil
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			id := e.OpenSession()
-			s := e.Session(id)
-			for sc := range jobs {
-				s.Handle(proto.Request{Type: proto.Cancel})
-				s.Handle(proto.Request{Type: proto.Pause, On: true})
-				var snap proto.Snapshot
-				for _, y := range sc.reading {
-					for _, k := range layout.Standard.Keys(y) {
-						snap = s.Handle(proto.Request{Type: proto.Key, Key: string(k)})
-					}
-				}
-				typed := snap.Text()
-				snap = s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-				if snap.Candidates == nil {
+		items, err := pages(e, list)
+		if err != nil {
+			return nil, err
+		}
+		r := sc.reading[len(sc.reading)-1]
+		var local []violation
+		for i, x := range items {
+			if !isRare(x) {
+				continue
+			}
+			ux := sys.Uni(x)
+			for j := i + 1; j < len(items); j++ {
+				y := items[j]
+				if isRare(y) || utf8.RuneCountInString(y) != 1 {
 					continue
 				}
-				var items []string
-				for p := 0; p < snap.Candidates.Pages; p++ {
-					page := s.Handle(proto.Request{Type: proto.Page, Index: p})
-					if page.Candidates == nil {
-						break
-					}
-					for _, it := range page.Candidates.Items {
-						items = append(items, it.Text)
-					}
-				}
-				r := sc.reading[len(sc.reading)-1]
-				var local []violation
-				for i, x := range items {
-					if !isRare(x) {
-						continue
-					}
-					ux := sys.Uni(x)
-					for j := i + 1; j < len(items); j++ {
-						y := items[j]
-						if isRare(y) || utf8.RuneCountInString(y) != 1 {
-							continue
-						}
-						if uy := sys.Uni(y); uy >= *factor*ux {
-							local = append(local, violation{x, string(r), y, sc.left, typed, uy / ux, i, j})
-							break // 每個字在每個情境記第一個被超前的常用字
-						}
-					}
-				}
-				if len(local) > 0 {
-					mu.Lock()
-					found = append(found, local...)
-					mu.Unlock()
+				if uy := sys.Uni(y); uy >= *factor*ux {
+					local = append(local, violation{x, string(r), y, sc.left, typed, uy / ux, i, j})
+					break // 每個字在每個情境記第一個被超前的常用字
 				}
 			}
-		}()
-	}
-	for _, k := range keys {
-		jobs <- set[k]
-	}
-	close(jobs)
-	wg.Wait()
+		}
+		return local, nil
+	})
+	check(err)
 
 	type charKey struct{ char, reading string }
 	byChar := map[charKey][]violation{}

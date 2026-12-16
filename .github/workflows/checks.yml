@@ -24,6 +24,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Install NumPy and libcrypto headers for the native tests
+        run: sudo apt-get update && sudo apt-get install -y python3-numpy libssl-dev
       - name: Check public source paths
         run: python3 scripts/check_public_tree.py
       - name: Test Go code
@@ -34,7 +36,5 @@ jobs:
         run: make -C platforms/linux-fcitx5 test
       - name: Test upgrades
         run: make test-upgrade
-      - name: Install NumPy for the native inference tests
-        run: sudo apt-get update && sudo apt-get install -y python3-numpy
       - name: Test release packaging
         run: make test-release PY=/usr/bin/python3

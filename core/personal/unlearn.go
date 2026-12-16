@@ -6,109 +6,6 @@ import (
 	"strings"
 )
 
-// 「靈犀學到的」頁的移除、不再學、恢復學習與復原（#182）。Unlearn／Forget 在 personal.go。
-
-// Forgotten 列出不再學的詞（tombstone），依字面排序。英文詞的 Forget 會同時留下原寫法與正規化（小寫）兩筆，
-// 只列原寫法。
-func (m *Model) Forgotten() []string {
-	covered := m.forgottenCovered()
-	out := []string{}
-	for t, on := range m.Store.Tombstones {
-		if on && !covered[t] {
-			out = append(out, t)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-// ForgottenCount 是 len(Forgotten())，不建清單也不排序；每次「靈犀學到的」頁的操作都要回報。
-func (m *Model) ForgottenCount() int {
-	covered := m.forgottenCovered()
-	n := 0
-	for t, on := range m.Store.Tombstones {
-		if on && !covered[t] {
-			n++
-		}
-	}
-	return n
-}
-
-// forgottenCovered：英文詞有原寫法時，正規化（小寫）那筆不另外列。
-func (m *Model) forgottenCovered() map[string]bool {
-	var covered map[string]bool
-	for t := range m.Store.Tombstones {
-		if EnglishToken(t) && strings.ToLower(t) != t {
-			if covered == nil {
-				covered = map[string]bool{}
-			}
-			covered[strings.ToLower(t)] = true
-		}
-	}
-	return covered
-}
-
-// Relearn 是「恢復學習」：刪掉 w 的 tombstone（英文詞連同各種大小寫的正規化那筆），之後照常學回來。
-// 沒有可以刪的回傳 false。
-func (m *Model) Relearn(w string) bool {
-	s := m.Store
-	r := m.recording()
-	found := false
-	if _, ok := s.Tombstones[w]; ok {
-		note(r.tombstones, s.Tombstones, w)
-		delete(s.Tombstones, w)
-		found = true
-	}
-	if EnglishToken(w) {
-		key := strings.ToLower(w)
-		for t := range s.Tombstones {
-			if EnglishToken(t) && strings.ToLower(t) == key {
-				note(r.tombstones, s.Tombstones, t)
-				delete(s.Tombstones, t)
-				found = true
-			}
-		}
-	}
-	if found {
-		m.Gen++
-	}
-	return found
-}
-
-// RelearnAll 對多個詞做 Relearn：英文詞的各種大小寫一起解除，但 tombstone 只掃一遍，不是每個詞各掃一遍。
-func (m *Model) RelearnAll(ws []string) bool {
-	if len(ws) == 1 {
-		return m.Relearn(ws[0])
-	}
-	s := m.Store
-	r := m.recording()
-	found := false
-	english := map[string]bool{}
-	for _, w := range ws {
-		if _, ok := s.Tombstones[w]; ok {
-			note(r.tombstones, s.Tombstones, w)
-			delete(s.Tombstones, w)
-			found = true
-		}
-		if EnglishToken(w) {
-			english[strings.ToLower(w)] = true
-		}
-	}
-	if len(english) > 0 {
-		for t := range s.Tombstones {
-			if EnglishToken(t) && english[strings.ToLower(t)] {
-				note(r.tombstones, s.Tombstones, t)
-				delete(s.Tombstones, t)
-				found = true
-			}
-		}
-	}
-	if found {
-		m.Gen++
-	}
-	return found
-}
-
 // Undo 是一次學習資料操作之前的複本，只存被改到的項目。只能用在同一份個人資料、只能復原一次。
 // 它只在記憶體裡（引擎重新啟動就沒了），不寫進 user.json：使用者要求刪除的內容不能因為復原而留在磁碟上。
 type Undo struct {
@@ -139,7 +36,7 @@ type Undo struct {
 
 // Undoable 執行 f，回傳復原用的複本；f 沒有改到學習資料時回傳 nil。
 //
-// f 只能呼叫 Forget、ForgetAll、Unlearn、UnlearnAll、Relearn、Learn、LearnFollow：複本不是整份個人資料，而是這些
+// f 只能呼叫 Forget、Unlearn、Learn、LearnFollow：複本不是整份個人資料，而是這些
 // 操作改每一項之前用 note 記下的原值（m.undo 不是 nil 的期間）。Learn 不含英文學習（LearnEnglish 沒有記錄）。以前整份複製再逐類比對，個人資料到上限時一次要 20～30 ms，
 // 都在引擎鎖裡；現在只跟改到的項目數有關。其他會改學習資料的方法沒有記錄，不能放進 f。
 func (m *Model) Undoable(f func()) *Undo {
@@ -256,6 +153,18 @@ func (m *Model) Restore(u *Undo) bool {
 	}
 	u.used = true
 	s := m.Store
+	// 清理或其他輸入框可能已經移除部分計數。分母只扣除仍存在的部分。
+	for k, c := range u.bi {
+		if n := s.Bi[k] + c.before - c.after; n < 0 {
+			left, _, _ := strings.Cut(k, "\t")
+			s.Ctx[left] -= n
+		}
+	}
+	for k, c := range u.uni {
+		if n := s.Uni[k] + c.before - c.after; n < 0 {
+			s.Total -= n
+		}
+	}
 	u.bi.apply(s.Bi)
 	u.ctx.apply(s.Ctx)
 	u.uni.apply(s.Uni)

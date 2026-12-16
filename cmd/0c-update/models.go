@@ -19,7 +19,7 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 	"github.com/0c-biggo/0c-ime/internal/filelock"
 	"github.com/0c-biggo/0c-ime/internal/models"
-	"github.com/0c-biggo/0c-ime/internal/neural"
+	"github.com/0c-biggo/0c-ime/internal/neural/bundle"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 	"github.com/0c-biggo/0c-ime/internal/settingsapp"
 	"github.com/0c-biggo/0c-ime/internal/update"
@@ -170,7 +170,7 @@ type modelsSnapshot struct {
 	lock       models.Lock
 	equivalent models.Equivalents
 	dictionary string
-	bundled    neural.Bundled
+	bundled    bundle.Bundled
 	inspect    models.Inspection
 	pairing    models.Pairing
 	pairingOK  bool
@@ -185,16 +185,16 @@ func (e modelsEnv) snapshot() (modelsSnapshot, error) {
 	}
 	s.lock, s.dictionary = l, e.dictionary()
 	s.equivalent, _ = models.ParseEquivalents(e.equivalent) // 讀不到就只認 models.lock 本身（測試核對編進去的那份）
-	s.bundled = neural.Find(neural.Options{DataDir: e.data, ExecutableDir: e.executableDir})
+	s.bundled = bundle.Find(bundle.Options{DataDir: e.data, ExecutableDir: e.executableDir})
 	s.inspect = e.store().Inspect(l, s.dictionary)
 	if p, err := e.pairing(); err == nil {
 		s.pairing, s.pairingOK = p, p.Matches(l, s.dictionary)
 	}
 	switch {
-	case s.bundled.SelectSource == neural.SourceBundled:
-		s.source = neural.SourceBundled
+	case s.bundled.SelectSource == bundle.SourceBundled:
+		s.source = bundle.SourceBundled
 	case s.inspect.Paired:
-		s.source = neural.SourceUser
+		s.source = bundle.SourceUser
 	default:
 		s.source = "none"
 	}
@@ -211,7 +211,7 @@ func (e modelsEnv) status() (modelsStatus, error) {
 	switch {
 	case e.goos != "linux":
 		st.DisabledReason = modelsDisabledPlatform
-	case snap.source == neural.SourceBundled:
+	case snap.source == bundle.SourceBundled:
 		st.DisabledReason = modelsDisabledBundled
 	case e.distributionDisabled(e.data):
 		st.DisabledReason = modelsDisabledDistribution
@@ -220,7 +220,7 @@ func (e modelsEnv) status() (modelsStatus, error) {
 	default:
 		st.CanDownload = true
 	}
-	if snap.source == neural.SourceBundled {
+	if snap.source == bundle.SourceBundled {
 		st.Need = "none"
 	}
 	st.Runtime = modelsRuntime{OK: snap.bundled.WorkerSource != "", Worker: snap.bundled.WorkerSource}
@@ -247,16 +247,16 @@ func (e modelsEnv) status() (modelsStatus, error) {
 			bundledDir = snap.bundled.PunctPackage
 		}
 		switch {
-		case snap.source == neural.SourceBundled && regularFile(filepath.Join(bundledDir, "manifest.json")):
-			dir, source = bundledDir, neural.SourceBundled
-		case snap.source == neural.SourceUser:
-			dir, source = filepath.Join(e.store().PairDir(snap.dictionary), role), neural.SourceUser
+		case snap.source == bundle.SourceBundled && regularFile(filepath.Join(bundledDir, "manifest.json")):
+			dir, source = bundledDir, bundle.SourceBundled
+		case snap.source == bundle.SourceUser:
+			dir, source = filepath.Join(e.store().PairDir(snap.dictionary), role), bundle.SourceUser
 		}
 		match := models.MatchUpstream // 還沒安裝：顯示要下載的那一份
 		if dir != "" {
 			v.Path, v.Source = dir, source
 			v.SHA256 = manifestModelSHA(dir)
-			if fi, err := os.Stat(filepath.Join(dir, neural.ModelFile)); err == nil {
+			if fi, err := os.Stat(filepath.Join(dir, bundle.ModelFile)); err == nil {
 				v.Size = fi.Size()
 			}
 			match = snap.lock.Match(role, v.SHA256, snap.equivalent)
@@ -524,7 +524,7 @@ func phaseLabel(phase string) string {
 	return "下載中"
 }
 
-// reloadEngineForModels 請引擎在沒有組字時交接重啟（同 set -apply），新引擎依 neural.Find 載入個人目錄的模型。
+// reloadEngineForModels 請引擎在沒有組字時交接重啟（同 set -apply），新引擎依 bundle.Find 載入個人目錄的模型。
 var reloadEngineForModels = func() { applySettings(basePath(), dialEngine, func(string) {}) }
 
 // cancel 取消進行中的下載：送 SIGTERM 給下載的行程，等它刪掉暫存檔、放開鎖。
@@ -551,7 +551,7 @@ func (e modelsEnv) remove() (modelsStatus, error) {
 	if st.Operation != nil {
 		return st, modelsError(codeInProgress, "模型正在下載，請先取消")
 	}
-	if st.Source == neural.SourceBundled {
+	if st.Source == bundle.SourceBundled {
 		return st, modelsError(codeModelsBundled, "內建的模型隨安裝包提供，不能在這裡刪除")
 	}
 	unlock, err := filelock.Acquire(e.base, modelsLockName)
@@ -566,7 +566,7 @@ func (e modelsEnv) remove() (modelsStatus, error) {
 	if err != nil {
 		return st, err
 	}
-	if st.Source == neural.SourceUser {
+	if st.Source == bundle.SourceUser {
 		reloadEngineForModels()
 	}
 	return e.status()
@@ -598,7 +598,7 @@ func (e modelsEnv) remind(committed bool) error {
 		return err
 	}
 	repaired, busy := false, false
-	if snap.source != neural.SourceBundled && snap.inspect.Need() == "repair" && snap.pairingOK {
+	if snap.source != bundle.SourceBundled && snap.inspect.Need() == "repair" && snap.pairingOK {
 		switch err := e.repair(snap); {
 		case errors.Is(err, filelock.ErrLocked):
 			busy = true // 正在下載或另一個 remind 在配對：它完成時狀態會改變，這次不記
@@ -624,7 +624,7 @@ func (e modelsEnv) remind(committed bool) error {
 		if !disabled && r.Stopped == "" {
 			disabled = e.settingsMissing() // 會核對設定程式的雜湊，只在可能要提醒時才查
 		}
-		send := r.Decide(models.RemindInput{Now: now, Committed: committed, HasModel: snap.source == neural.SourceBundled,
+		send := r.Decide(models.RemindInput{Now: now, Committed: committed, HasModel: snap.source == bundle.SourceBundled,
 			Downloaded: snap.inspect.AnyUser, Neural: neuralSelection, Disabled: disabled})
 		if !send {
 			return
@@ -698,9 +698,9 @@ func settingsProgramMissing() bool {
 
 func printModels(w io.Writer, st modelsStatus) {
 	switch st.Source {
-	case neural.SourceBundled:
+	case bundle.SourceBundled:
 		fmt.Fprintln(w, "神經模型：安裝包內建")
-	case neural.SourceUser:
+	case bundle.SourceUser:
 		fmt.Fprintln(w, "神經模型：個人目錄（從 Hugging Face 下載）")
 	default:
 		fmt.Fprintln(w, "神經模型：未安裝，使用統計選字")
@@ -726,8 +726,8 @@ func printModels(w io.Writer, st modelsStatus) {
 	switch {
 	case st.CanDownload && st.Need == "download":
 		fmt.Fprintf(w, "可以下載（約 %d MB）：0c-update models download\n", mb(st.DownloadSize))
-	case st.CanDownload && st.Need == "redownload" && st.Source == neural.SourceUser:
-		// 這份字典的配對還在，引擎照常載入（neural.Find 不看 paired.json）；下載並配對成功才換掉（#306）。
+	case st.CanDownload && st.Need == "redownload" && st.Source == bundle.SourceUser:
+		// 這份字典的配對還在，引擎照常載入（bundle.Find 不看 paired.json）；下載並配對成功才換掉（#306）。
 		fmt.Fprintf(w, "上游模型已更新，下載完成前照常使用目前的模型；重新下載（約 %d MB）：0c-update models download\n", mb(st.DownloadSize))
 	case st.CanDownload && st.Need == "redownload":
 		fmt.Fprintf(w, "上游模型已更新，舊的模型已不能用；重新下載（約 %d MB）：0c-update models download\n", mb(st.DownloadSize))

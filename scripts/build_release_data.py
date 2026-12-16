@@ -80,7 +80,7 @@ def main():
         work = Path(temp)
         src = work / "src"
         src.mkdir()
-        source_paths = ("go.mod", "go.sum", "core", "cmd", "internal", "bridge", "data", "models")
+        source_paths = ("go.mod", "go.sum", "Makefile", "core", "cmd", "internal", "bridge", "data", "models")
         if rev:
             archive = subprocess.run(["git", "archive", "--format=tar", rev, *source_paths],
                                      cwd=ROOT, check=True, capture_output=True).stdout
@@ -108,6 +108,9 @@ def main():
             try:
                 for tool in ("0c-compile", "0c-english", "0c-cli", "0c-single-gate"):
                     run([a.go, "build", "-trimpath", "-o", work / tool, "./cmd/" + tool], log, cwd=src, env=env)
+                # 固定版本可能仍用純 Go CLI。新版從同一份原始碼建立配對的 C 引擎。
+                if (src / "cmd/0c-server/native/stdio.c").is_file():
+                    run(["make", "native-server", "NATIVE_OUT=" + str(work)], log, cwd=src, env=env)
                 base = work / "base"
                 run([work / "0c-compile", "-data", src / "data", "-out", base, *compile_args], log, cwd=src)
                 run([work / "0c-english", "-frequency", "-source", src / "data/english", "-out", base / "english"], log, cwd=src)
@@ -118,11 +121,12 @@ def main():
                 manifest["format"] = 2
                 manifest["runtime"] = RUNTIME
                 (mixed / "manifest.json").write_bytes(json_bytes(manifest))
-                run([work / "0c-cli", "-data", mixed], log, cwd=src, stdin=subprocess.DEVNULL)
+                tool_env = dict(env, ZC_NATIVE_BIN=str(work), ZC_NATIVE_EXEC="")
+                run([work / "0c-cli", "-data", mixed], log, cwd=src, stdin=subprocess.DEVNULL, env=tool_env)
                 # 單字排序閘門（#172）：非常用字不得在常見前文下排到詞頻高 10 倍的同音常用字前面；
                 # 出現不在核可名單的字就停止，人工確認後以 0c-single-gate -write 更新名單。
                 run([work / "0c-single-gate", "-data", mixed, "-source", src / "data",
-                     "-approved", src / "data/curation/single-gate.tsv"], log, cwd=src)
+                     "-approved", src / "data/curation/single-gate.tsv"], log, cwd=src, env=tool_env)
                 if a.models:
                     from pair_models import export
                     export(src, mixed, a.models.resolve(), work / "mix/models")

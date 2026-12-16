@@ -11,7 +11,7 @@
 //	state.json                          上一次下載或配對的錯誤
 //	operation.json                      進行中的下載（設定程式輪詢進度）
 //
-// 引擎（internal/neural.Find）只找 <字典 SHA-256>/select|punct；這一層整個目錄以一次 rename 放上去，
+// 引擎（internal/neural/bundle.Find）只找 <字典 SHA-256>/select|punct；這一層整個目錄以一次 rename 放上去，
 // 下載中斷、核對不符或取消時不會留下引擎找得到的半套檔案。換字典但模型沒換時用 weights 重新配對，不重新下載。
 package models
 

@@ -311,7 +311,6 @@ func (s *Session) selectSyllableChar(p pendingLiteral, start, length int, word s
 			shown = append(shown, g)
 		}
 	}
-	auto := slices.Clone(s.autoLog)
 	s.cursor = start + length
 	for range length {
 		s.eraseBeforeCursor()
@@ -326,7 +325,7 @@ func (s *Session) selectSyllableChar(p pendingLiteral, start, length int, word s
 	}
 	s.locks[start] = decode.Lock{Word: word, Len: 1}
 	s.cand = nil
-	s.refreshSelection(shown, auto, decode.Seg{Word: word, Start: start, End: start + 1})
+	s.refreshSelection(shown, decode.Seg{Word: word, Start: start, End: start + 1})
 }
 
 // pendingStash 是切到英文時清掉的未打完注音（#90），包含中英混打尚未定案、畫面顯示成注音的按鍵。

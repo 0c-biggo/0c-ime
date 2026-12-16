@@ -11,23 +11,7 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
-
-	core "github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/lm"
-	"github.com/0c-biggo/0c-ime/core/zhconv"
-	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/simplified"
 )
-
-// liveSimplifiedEngine 是能即時切換「輸出簡體字」的引擎（#169）；saved 記下引擎請宿主寫進設定檔的值。
-func liveSimplifiedEngine(t *testing.T) (*core.Engine, *[]bool) {
-	eng := toyEngine(t)
-	var saved []bool
-	eng.SimplifiedSwitch = core.SimplifiedSwitch{Load: func() (*zhconv.Converter, error) { return simplified.TW2S() },
-		Save: func(on bool) error { saved = append(saved, on); return nil }}
-	return eng, &saved
-}
 
 // propertyUpdates 取出 UpdateProperty 訊號裡某個屬性最後一次的樣子。
 func propertyUpdate(sig []recorded, key string) (ibusProperty, bool) {
@@ -48,7 +32,7 @@ func propertyUpdate(sig []recorded, key string) (ibusProperty, bool) {
 // 「已切換為輸出簡體字」幾秒後換回原本的內容，中／英指示改成「简」（同 Windows，#357），之後送出的字是簡體；不記進重播紀錄。
 func TestSimplifiedToggleSwitchesLive(t *testing.T) {
 	e, rec, sock := newTestEngine(t)
-	eng, saved := liveSimplifiedEngine(t)
+	eng := toyEngine(t)
 	defer serveEngine(t, sock, eng, map[string]string{"output_simplified_live": "true"})()
 	old := simplifiedNoticeFor
 	simplifiedNoticeFor = 50 * time.Millisecond
@@ -72,8 +56,8 @@ func TestSimplifiedToggleSwitchesLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	sig := rec.take()
-	if e.preedit != "風景" || e.aux != "已切換為輸出簡體字" || !svc.simplified || !slices.Equal(*saved, []bool{true}) {
-		t.Fatalf("切換後：組字 %q、提示 %q、狀態 %v、寫檔 %v", e.preedit, e.aux, svc.simplified, *saved)
+	if e.preedit != "風景" || e.aux != "已切換為輸出簡體字" || !svc.simplified || !slices.Equal(eng.simplifiedRequests(), []bool{true}) {
+		t.Fatalf("切換後：組字 %q、提示 %q、狀態 %v、切換請求 %v", e.preedit, e.aux, svc.simplified, eng.simplifiedRequests())
 	}
 	// GNOME Shell 的頂列只採用不到 3 個字的 symbol。
 	if p, ok := propertyUpdate(sig, propInputMode); !ok || variantText(t, p.Symbol) != "简" || len([]rune(variantText(t, p.Symbol))) >= 3 ||
@@ -114,8 +98,8 @@ func TestSimplifiedToggleSwitchesLive(t *testing.T) {
 	if p, _ := propertyUpdate(sig, propInputMode); variantText(t, p.Symbol) != "中" {
 		t.Fatalf("切回繁體：%+v", p)
 	}
-	if svc.simplified || !slices.Equal(*saved, []bool{true, false}) {
-		t.Fatalf("%v %v", svc.simplified, *saved)
+	if svc.simplified || !slices.Equal(eng.simplifiedRequests(), []bool{true, false}) {
+		t.Fatalf("%v %v", svc.simplified, eng.simplifiedRequests())
 	}
 	// 設定程式在別處切換：下一個快照就跟上（不必等狀態輪詢）。
 	other := newSession(e.session.client, false)
@@ -135,14 +119,8 @@ func TestSimplifiedToggleSwitchesLive(t *testing.T) {
 // 候選有多頁時提示列是「提示　1/2」：提示照樣幾秒後收起，換回候選標題與頁碼（code review：只比對提示本身時永遠收不掉）。
 func TestSimplifiedNoticeClearsWithCandidatePages(t *testing.T) {
 	e, _, sock := newTestEngine(t)
-	lex, sys := lexicon.NewMem(), lm.NewMem()
-	for _, w := range strings.Split("是事世市式室試視示士勢氏仕侍誓適釋飾", "") {
-		lex.Add(lexicon.Entry{Surface: w, Reading: zhuyin.ParseReading("ㄕˋ"), PRW: 1})
-		sys.SetUni(w, 1e-4)
-	}
-	eng := core.New(lex, sys)
-	eng.SimplifiedSwitch = core.SimplifiedSwitch{Load: func() (*zhconv.Converter, error) { return simplified.TW2S() },
-		Save: func(bool) error { return nil }}
+	eng := toyEngine(t)
+	eng.Pages = true
 	defer serveEngine(t, sock, eng, map[string]string{"output_simplified_live": "true"})()
 	old := simplifiedNoticeFor
 	simplifiedNoticeFor = 50 * time.Millisecond

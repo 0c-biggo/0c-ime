@@ -20,32 +20,33 @@ import (
 )
 
 var (
-	migrateOnce sync.Once
-	supportDir  string
+	supportDir = sync.OnceValue(resolveMacSupport)
 	// bundleUpdater 是剛安裝的套件內附的 0c-update；排程改用它，背景更新後更新器才會跟著換新。
 	bundleUpdater string
 )
 
 // 與 EngineClient 一致：個人詞庫、settings.json、收據與備份都在 Application Support/0c。
 // 0.1.0-dev.21 以前在 Application Support/Zuin，第一次執行時搬過來並在原位置留下連結。
-func paths() update.MacPaths {
+func resolveMacSupport() string {
 	home, _ := os.UserHomeDir()
 	support := filepath.Join(home, "Library/Application Support")
-	migrateOnce.Do(func() {
-		current, legacy := filepath.Join(support, "0c"), filepath.Join(support, "Zuin")
-		supportDir = current
-		if _, err := update.MigrateMacSupport(legacy, current); err != nil {
-			fmt.Fprintln(os.Stderr, "0c-update: 無法搬移舊的個人資料目錄：", err)
-			if info, e := os.Lstat(legacy); e == nil && info.IsDir() {
-				if _, e = os.Stat(current); os.IsNotExist(e) {
-					supportDir = legacy // 搬不動時照舊使用，不讓個人詞庫消失
-				}
+	current, legacy := filepath.Join(support, "0c"), filepath.Join(support, "Zuin")
+	if _, err := update.MigrateMacSupport(legacy, current); err != nil {
+		fmt.Fprintln(os.Stderr, "0c-update: 無法搬移舊的個人資料目錄：", err)
+		if info, e := os.Lstat(legacy); e == nil && info.IsDir() {
+			if _, e = os.Stat(current); os.IsNotExist(e) {
+				return legacy // 搬不動時照舊使用，不讓個人詞庫消失
 			}
 		}
-	})
+	}
+	return current
+}
+
+func paths() update.MacPaths {
+	home, _ := os.UserHomeDir()
 	// 清理舊備份時跳過仍在使用的（#179，見 backup_inuse_mac.go）。
 	// 回復時先把備份裡為了背景項目改名的排程 plist 改回（#205，見 agent_backup_mac.go）。
-	return update.MacPaths{InputMethods: filepath.Join(home, "Library/Input Methods"), Support: supportDir, InUse: macBackupInUse(),
+	return update.MacPaths{InputMethods: filepath.Join(home, "Library/Input Methods"), Support: supportDir(), InUse: macBackupInUse(),
 		PrepareRollback: func(app string) { restoreBundledAgent(app) }}
 }
 func basePath() string    { return paths().Support }
@@ -172,7 +173,7 @@ func install(bundle string, release *update.Release) error {
 	os.Remove(reloginMarker(basePath()))
 	clearInputSource(basePath()) // 之前的安裝沒啟用成功留下的記號：這次已啟用（#195）
 	fmt.Println("已啟用「靈犀注音」輸入方式（系統詢問時請允許）。")
-	// 使用者自己安裝：停手後立即交接並啟動新版。背景自動安裝（unattendedInstall）只在使用者離開時交接，
+	// 使用者自己安裝時，若仍選著靈犀就等離開再交接外殼，否則停手後交接。背景自動安裝一律等離開，
 	// 沒交接的由之後的排程在使用者離開時補上（#178）。
 	retired, left := retireMacShells(filepath.Join(installed, "Contents/MacOS/0c"), uiWaitInstall, unattendedInstall)
 	switch {

@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/proto"
@@ -161,8 +161,7 @@ func Chunks(s string, min int) []string {
 
 // Typist 以注音符號請求在一個 session 上打字，並記錄每個請求的處理時間。
 type Typist struct {
-	E        *engine.Engine
-	ID       uint64
+	Send     func(proto.Request) proto.Snapshot
 	Latency  []time.Duration
 	Tab      TabStats
 	Rewrites RewriteStats
@@ -185,9 +184,9 @@ func keysOf(s zhuyin.Syllable) int {
 	return n
 }
 
-// NewTypist 開一個暫停學習的 session：評測量的是開箱即用的品質，提交不得改變之後的結果。
-func NewTypist(e *engine.Engine) *Typist {
-	t := &Typist{E: e, ID: e.OpenSession()}
+// NewTypist 暫停指定輸入框的學習，讓提交不影響後續案例。
+func NewTypist(send func(proto.Request) proto.Snapshot) *Typist {
+	t := &Typist{Send: send}
 	t.do(proto.Request{Type: proto.Pause, On: true})
 	t.Latency = nil
 	return t
@@ -198,22 +197,24 @@ func (t *Typist) Commit() string { return t.do(proto.Request{Type: proto.Commit}
 
 func (t *Typist) do(r proto.Request) proto.Snapshot {
 	start := time.Now()
-	s, err := t.E.Do(t.ID, r)
+	s := t.Send(r)
 	t.Latency = append(t.Latency, time.Since(start))
-	if err != nil {
-		panic(err)
-	}
 	return s
+}
+
+// Symbols 按輸入順序列出音節的符號。正規讀音省略的一聲要另外送出。
+func Symbols(s zhuyin.Syllable) string {
+	if s.ToneOf() == 1 {
+		return string(s) + string(zhuyin.Tone1)
+	}
+	return string(s)
 }
 
 // Type 打一個音節（逐符號，含聲調；一聲送一聲記號），回傳打完後的快照。
 func (t *Typist) Type(s zhuyin.Syllable) proto.Snapshot {
 	var snap proto.Snapshot
-	for _, r := range string(s) {
+	for _, r := range Symbols(s) {
 		snap = t.do(proto.Request{Type: proto.Symbol, Symbol: string(r)})
-	}
-	if s.ToneOf() == 1 {
-		snap = t.do(proto.Request{Type: proto.Symbol, Symbol: string(zhuyin.Tone1)})
 	}
 	return snap
 }
@@ -317,4 +318,22 @@ func Split(chunks []string, which string) []string {
 		}
 	}
 	return out
+}
+
+// SplitPoint 只用固定參考詞界，選離句中最近且右方仍有內容的切點。
+func SplitPoint(words []string, n int) int {
+	best, at := 0, 0
+	for _, w := range words[:max(0, len(words)-1)] {
+		at += utf8.RuneCountInString(w)
+		if best == 0 || abs(2*at-n) < abs(2*best-n) {
+			best = at
+		}
+	}
+	return best
+}
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
 }

@@ -609,6 +609,14 @@ Successfully verified: 0c-update.exe
         self.assertEqual(package_windows.leaf_signer(output), "FUNMULA PTE. LTD.")
         self.assertIsNone(package_windows.leaf_signer("SignTool Error: No signature found."))
 
+    def test_setup_release_labels(self):
+        label = package_windows_installer.installer_label
+        self.assertEqual(label("0.2.20", "public-beta"), "公開測試版")
+        self.assertEqual(label("1.0.0-pre1", "public-beta"), "公開測試版")
+        self.assertEqual(label("1.0.0", "internal-preview"), "內部預覽版")
+        for version in ("1.0.0", "1.0.1", "2.0.0"):
+            self.assertEqual(label(version, "public-beta"), "")
+
     def test_setup_rejects_tampered_or_extra_payload_before_bootstrap(self):
         import hashlib
         import zipfile
@@ -749,6 +757,20 @@ Successfully verified: 0c-update.exe
                 site_manifest.parse_changelog(bad)
         preview = self.CHANGELOG.replace("（2026-10-03，public-beta）", "（2026-10-03，internal-preview）")
         self.assertEqual([e["version"] for e in site_manifest.parse_changelog(preview)], ["0.1.0-dev.38"])
+
+    def test_stable_release_keeps_existing_update_channel(self):
+        name = "0c-1.0.0-linux-amd64.tar.gz"
+        url = "https://example.org/releases/1.0.0/" + name
+        asset = {"os": "linux", "arch": "amd64", "url": url, "sha256": "a" * 64, "size": 30}
+        feed = {"version": "1.0.0", "channel": "public-beta", "assets": [asset]}
+        uploads = [(name, url, asset["sha256"], asset["size"])]
+        changelog = site_manifest.parse_changelog(self.CHANGELOG.replace("0.1.0-dev.39", "1.0.0"))
+        with self.assertRaisesRegex(ValueError, "stable"):
+            site_manifest.build(feed, uploads, changelog, "t")
+        changelog[0]["stage"] = "stable"
+        site = site_manifest.build(feed, uploads, changelog, "t")
+        self.assertEqual(site["channel"], "public-beta")
+        self.assertEqual([e["stage"] for e in site["changelog"]], ["stable", "public-beta"])
 
     def test_site_manifest_matches_signed_feed(self):
         feed = self.site_feed()

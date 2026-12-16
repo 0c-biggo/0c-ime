@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
-	core "github.com/0c-biggo/0c-ime/core/engine"
 )
 
 // commits 收集這段期間送出的提交文字。
@@ -243,7 +242,7 @@ func TestClientAliveSeesEngineExit(t *testing.T) {
 // 第一個字母就是英文；設定剛關掉時照注音（Linux 重開 session 不還原模式，不會變成永久的英文）。
 func TestCapsLockEnglishSurvivesEngineRestart(t *testing.T) {
 	e, _, sock := newTestEngine(t)
-	on := func() *core.Engine { eng := toyEngine(t); eng.CapsLockEnglish = true; return eng }
+	on := func() *replayEngine { eng := toyEngine(t); eng.CapsLockEnglish = true; return eng }
 	stop := serveEngine(t, sock, on(), map[string]string{"caps_lock_english": "true"})
 	typeKeys(e, "j")
 	e.processKey(keyEscape, 0, 0)

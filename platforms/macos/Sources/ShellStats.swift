@@ -47,6 +47,8 @@ final class ShellStats {
     private let writeDelay: TimeInterval
     private let uptime: () -> TimeInterval
     private var pending: Timer?
+    // 原子寫檔會等 fsync。依序寫入，避免阻塞 IMKit 主執行緒或讓舊計數蓋過新計數。
+    let writer = DispatchQueue(label: "com.biggo.0c.shell-stats", qos: .utility)
 
     init(path: URL, now: @escaping () -> Date = Date.init, writeDelay: TimeInterval = 5,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
@@ -177,9 +179,12 @@ final class ShellStats {
     }
 
     func write() {
+        // 計數和時鐘只在主執行緒讀取，背景工作只收到當下的資料和路徑。
         guard let data = try? JSONSerialization.data(withJSONObject: json(), options: [.sortedKeys]) else { return }
-        try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-        try? data.write(to: path, options: .atomic)
+        writer.async { [path] in
+            try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                     attributes: [.posixPermissions: 0o700])
+            try? data.write(to: path, options: .atomic)
+        }
     }
 }

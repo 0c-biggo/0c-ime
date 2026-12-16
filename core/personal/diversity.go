@@ -25,13 +25,10 @@ func (m *Model) diversityUnits(v float64) int64 {
 	return int64(math.Round(min(m.P.WPassive, v) * diversityScale))
 }
 
-// kappa 是前文 left 的先驗等效樣本數：KappaBi 與後接詞多樣性取大（見 Params.TypePrior）。
+// Go 對照使用預設倍率 1。常用前文的後接詞種類多，系統先驗也較強。
+// 自訂倍率由 0c-personal-eval 直接交給 C 核心。
 func (m *Model) kappa(left string) float64 {
-	k := m.P.KappaBi
-	if m.P.TypePrior > 0 {
-		k = max(k, m.P.TypePrior*m.diversity(left))
-	}
-	return k
+	return max(m.P.KappaBi, m.diversity(left))
 }
 
 func (m *Model) diversityValid() bool {

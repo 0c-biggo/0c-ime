@@ -13,8 +13,9 @@ SETTINGS_APP ?=
 # 排程喚起間隔（秒）；查詢頻率由協調器決定。E2E 建置用 60。
 AGENT_INTERVAL ?= 900
 SWIFTC ?= xcrun swiftc
-# 目標架構：arm64 或 x86_64（Apple Silicon 交叉編譯 Intel 版）；0c-server 照 GOARCH 編，由 scripts/package_macos.py 一起設定。
+# 目標架構：arm64 或 x86_64（Apple Silicon 交叉編譯 Intel 版）。外殼與引擎使用同一個目標架構。
 ARCH ?= $(shell uname -m)
+NATIVE_BUILD := $(abspath $(BUILD))/native-$(ARCH)
 SWIFTFLAGS := -swift-version 5 -O -target $(ARCH)-apple-macosx13.0
 SHARED := Sources/Protocol.swift Sources/MarkedText.swift Sources/EngineClient.swift Sources/CandidateSize.swift Sources/KeyMapping.swift Sources/ModelStatus.swift Sources/CaretGeometry.swift Sources/RequestQueue.swift Sources/SecureInputPolicy.swift Sources/RightShift.swift Sources/FloatingComposition.swift Sources/CaretText.swift
 
@@ -34,8 +35,12 @@ app: $(BUILD)/0c-settings-launcher
 endif
 
 server:
-	@mkdir -p $(BUILD)
-	cd $(ROOT) && go build -o platforms/macos/$(BUILD)/0c-server ./cmd/0c-server
+	$(MAKE) -C $(ROOT) native-server NATIVE_OUT=$(NATIVE_BUILD) NATIVE_CFLAGS="-target $(ARCH)-apple-macosx13.0" NATIVE_VERSION=$(or $(BUILD_VERSION),dev)
+	cp $(NATIVE_BUILD)/0c-server $(BUILD)/0c-server.tmp && mv $(BUILD)/0c-server.tmp $(BUILD)/0c-server
+
+.PHONY: toy-data
+toy-data:
+	cd $(ROOT) && go run scripts/native_toy.go $(abspath $(BUILD))/toy
 
 # Data is explicitly selected; never silently package the toy test dictionary.
 app: $(BUILD)/0c server Info.plist Icon/0c.tiff Icon/AppIcon.icns UpdateAgent.plist
@@ -94,8 +99,11 @@ $(BUILD)/integration-test: $(SHARED) Tests/main.swift
 	@mkdir -p $(BUILD)
 	$(SWIFTC) $(SWIFTFLAGS) -framework AppKit -framework Carbon $^ -o $@
 
-test: $(BUILD)/integration-test server test-input-source test-request-queue test-retire test-secure-input test-controller-recovery test-floating test-notification-permission test-update-agent test-shell-probe
-	$(BUILD)/integration-test "$(abspath $(BUILD)/0c-server)" "$(abspath $(ROOT)/testdata/toy)"
+test: $(BUILD)/integration-test server toy-data test-input-source test-request-queue test-retire test-secure-input test-controller-recovery test-floating test-notification-permission test-update-agent test-shell-probe
+	$(BUILD)/integration-test "$(abspath $(BUILD)/0c-server)" "$(abspath $(BUILD))/toy"
+	cd $(ROOT) && ZC_NATIVE_BIN="$(abspath $(BUILD))" go test -count=1 -run '^Test(VocabOffline|PersonalResetNative)' ./cmd/0c-update
+	cd $(ROOT) && ZC_NATIVE_BIN="$(abspath $(BUILD))" go test -tags nativegolden -count=1 ./cmd/0c-cli ./cmd/0c-reading-eval ./cmd/0c-cross-eval ./cmd/0c-context-recall-eval ./cmd/0c-context-eval ./cmd/0c-recall-eval ./cmd/0c-incremental-cases ./cmd/0c-single-gate ./cmd/0c-personal-sim ./cmd/0c-personal-eval ./cmd/0c-eval ./cmd/0c-fuzzy-eval ./internal/fuzzyeval ./internal/nativeinput ./internal/eval ./internal/datapack ./core/behavior
+	cd $(ROOT) && ZC_NATIVE_BIN="$(abspath $(BUILD))" go test -tags nativegolden -count=1 -run '^TestPortFuzzyEval$$' ./internal/nativecheck
 
 # Same controller/IPC implementation with headless host adapters; no IMK
 # registration, desktop event injection, installation or real user data.
@@ -107,8 +115,8 @@ $(BUILD)/controller-recovery-test: $(filter-out Sources/ModelStatus.swift,$(SHAR
 	@mkdir -p $(BUILD)
 	$(SWIFTC) $(SWIFTFLAGS) -framework AppKit -framework Carbon $^ -o $@
 
-test-controller-recovery: $(BUILD)/controller-recovery-test server
-	python3 Tests/ControllerRecovery/run.py "$(abspath $(BUILD)/0c-server)" "$(abspath $(ROOT)/testdata/toy)" "$(abspath $(BUILD)/controller-recovery-test)"
+test-controller-recovery: $(BUILD)/controller-recovery-test server toy-data
+	python3 Tests/ControllerRecovery/run.py "$(abspath $(BUILD)/0c-server)" "$(abspath $(BUILD))/toy" "$(abspath $(BUILD)/controller-recovery-test)"
 
 # 浮動組字的判斷（#84）與診斷計數檔（#266）：純邏輯與暫存目錄，不碰 IMK 或使用者資料。
 $(BUILD)/floating-test: Sources/FloatingComposition.swift Sources/ShellStats.swift Tests/Floating/main.swift

@@ -114,26 +114,6 @@ func (m *Model) VocabRemove(texts []string, source string) (*vocab.Batch, error)
 	return b, err
 }
 
-// VocabSetReadings 改寫一個自訂詞的讀音。
-func (m *Model) VocabSetReadings(text string, readings []string, source string) (*vocab.Batch, error) {
-	if m.Vocab == nil {
-		m.Vocab = vocab.New()
-	}
-	b, err := m.Vocab.SetReadings(text, readings, source, m.now())
-	m.vocabChanged(b)
-	return b, err
-}
-
-// VocabUndo 整批復原。
-func (m *Model) VocabUndo(id uint64, source string) (*vocab.Batch, error) {
-	if m.Vocab == nil {
-		m.Vocab = vocab.New()
-	}
-	b, err := m.Vocab.Undo(id, source, m.now())
-	m.vocabChanged(b)
-	return b, err
-}
-
 func (m *Model) vocabChanged(b *vocab.Batch) {
 	if b == nil {
 		return

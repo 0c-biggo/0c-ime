@@ -9,10 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/internal/vocabapi"
+	"github.com/0c-biggo/0c-ime/internal/vocabtest"
 )
 
 func TestForwardToLocalAPI(t *testing.T) {
@@ -24,7 +22,7 @@ func TestForwardToLocalAPI(t *testing.T) {
 	if _, err := vocabapi.EnsureToken(dir); err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer((&vocabapi.Server{Doer: engine.New(lexicon.NewMem(), lm.NewMem()), Dir: dir}).Handler())
+	ts := httptest.NewServer((&vocabapi.Server{Doer: vocabtest.New(t), Dir: dir}).Handler())
 	defer ts.Close()
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(ts.URL, "http://"))
 	n, _ := strconv.Atoi(port)

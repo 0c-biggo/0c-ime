@@ -3,6 +3,8 @@
 package qsel
 
 import (
+	"fmt"
+	"math"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -19,10 +21,15 @@ func readModel(path string) ([]byte, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if st.Size() == 0 {
+	size := st.Size()
+	if size == 0 {
 		return nil, func() {}, nil
 	}
-	b, err := unix.Mmap(int(f.Fd()), 0, int(st.Size()), unix.PROT_READ, unix.MAP_SHARED)
+	// 32 位元平台上 int 只有 32 位元：直接 int(size) 會截斷，4 GiB 加 1 位元組只映射到 1 位元組。
+	if size < 0 || uint64(size) > uint64(math.MaxInt) {
+		return nil, nil, fmt.Errorf("%s：檔案 %d 位元組，超出本機可映射的大小", path, size)
+	}
+	b, err := unix.Mmap(int(f.Fd()), 0, int(size), unix.PROT_READ, unix.MAP_SHARED)
 	if err != nil {
 		return nil, nil, err
 	}

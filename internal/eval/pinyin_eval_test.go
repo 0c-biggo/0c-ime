@@ -12,11 +12,11 @@ import (
 	"github.com/0c-biggo/0c-ime/core/layout"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
-// TestPinyinAccuracy 量漢語拼音鍵盤（#324，core/session/pinyin.go）跟注音打同一段文字的整句與逐字正確率，
-// 以及每個請求的處理時間。參考讀音照資料（注音）轉成拼音按鍵，同一句各種打法都用同一個讀音：
+// TestPinyinAccuracy 量漢語拼音鍵盤（#324，core/native/pinyin.c）跟注音打同一段文字的整句與逐字正確率，
+// 以及每個請求在 C 核心的處理時間（不含管道往返）。參考讀音照資料（注音）轉成拼音按鍵，同一句各種打法都用同一個讀音：
 //
 //   - zhuyin：標準排列注音，打聲調（一聲按空白）。
 //   - pinyin：漢語拼音，數字標調（ni3hao3，一聲按 1）。
@@ -24,10 +24,10 @@ import (
 //   - pinyin-toneless：漢語拼音，不打聲調也不打 '，最後按空白收完（音節由解碼器在按鍵圖上切）。
 //   - pinyin-toneless-sep：同上，但音節之間打 '（音節邊界是使用者給的）。
 //
-// 只用統計引擎（不接神經）、不學習（暫停學習、每句 Enter 送出後重開）。命中是 Enter 送出的文字等於參考句。
+// 只用統計引擎（不接神經）、不學習（暫停學習、每句 Enter 送出後重開）。命中是所有按鍵送出的文字串接後等於參考句。
 // 讀音裡有拼音鍵盤打不出的音節（單獨的 ㄝ 等）的句子整句略過，所有打法用同一批句子。
 //
-//	ZERO_C_PACK=<資料包目錄> ZERO_C_PINYIN_CASES=<TSV，最後兩欄是文字與讀音，逗號分隔多個> [ZERO_C_PINYIN_LIMIT=N] \
+//	ZC_NATIVE_BIN="$PWD/build/native" ZERO_C_PACK=<資料包目錄> ZERO_C_PINYIN_CASES=<TSV，最後兩欄是文字與讀音，逗號分隔多個> [ZERO_C_PINYIN_LIMIT=N] \
 //	  go test ./internal/eval -run TestPinyinAccuracy -count=1 -v
 //
 // 兩個環境變數都要設，沒設時跳過。
@@ -42,41 +42,26 @@ func TestPinyinAccuracy(t *testing.T) {
 	}
 	limit := 0
 	fmt.Sscan(os.Getenv("ZERO_C_PINYIN_LIMIT"), &limit)
+	e := keyboardEvaluator(t, pack)
 	for _, file := range files {
 		cases, skipped := pinyinCases(t, file, limit)
+		if len(cases) == 0 {
+			t.Fatalf("%s 沒有可評測的句子", file)
+		}
 		t.Logf("%s：%d 句（%d 句有拼音打不出的音節，略過）", file, len(cases), skipped)
 		for _, arm := range []string{"zhuyin", "pinyin", "zhuyin-toneless", "pinyin-toneless", "pinyin-toneless-sep"} {
-			e, err := datadir.Open(pack)
-			if err != nil {
-				t.Fatal(err)
-			}
-			e.Toneless = strings.HasSuffix(arm, "toneless") || strings.HasSuffix(arm, "-sep")
-			e.ZhuyinErrorHint = true
+			opts := nativeinput.Options{Layout: "standard", ZhuyinErrorHint: true, Toneless: strings.HasSuffix(arm, "toneless") || strings.HasSuffix(arm, "-sep")}
 			if strings.HasPrefix(arm, "pinyin") {
-				e.Layout = layout.Pinyin
+				opts.Layout = "pinyin"
 			}
 			var times []time.Duration
 			hits, chars, charHits, keys := 0, 0, 0, 0
 			var misses []string
 			for _, c := range cases {
-				id := e.OpenSession()
-				do := func(r proto.Request) proto.Snapshot {
-					start := time.Now()
-					snap, err := e.Do(id, r)
-					times = append(times, time.Since(start))
-					if err != nil {
-						t.Fatal(err)
-					}
-					return snap
-				}
-				do(proto.Request{Type: proto.Pause, On: true})
-				times = times[:len(times)-1]
-				for _, k := range pinyinArmKeys(arm, c.reading) {
-					keys++
-					do(proto.Request{Type: proto.Key, Key: k})
-				}
-				got := do(proto.Request{Type: proto.Key, Key: proto.KeyEnter}).Commit
-				e.CloseSession(id)
+				input := pinyinArmKeys(arm, c.reading)
+				keys += len(input)
+				var got string
+				got, times = typePinyinCase(t, e, opts, input, times)
 				if got == c.text {
 					hits++
 				} else if len(misses) < 20 {
@@ -101,6 +86,27 @@ func TestPinyinAccuracy(t *testing.T) {
 			}
 		}
 	}
+}
+
+func typePinyinCase(t *testing.T, e *nativeinput.Evaluator, opts nativeinput.Options, keys []string, times []time.Duration) (string, []time.Duration) {
+	t.Helper()
+	if err := e.FreshKeyboard(opts); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Timed(proto.Request{Type: proto.Pause, On: true}); err != nil {
+		t.Fatal(err)
+	}
+	// 無聲調拼音的空白鍵已經送出文字，最後的 Enter 可能沒有提交。
+	var committed strings.Builder
+	for _, k := range append(keys, proto.KeyEnter) {
+		snap, took, err := e.Timed(proto.Request{Type: proto.Key, Key: k})
+		if err != nil {
+			t.Fatal(err)
+		}
+		times = append(times, took)
+		committed.WriteString(snap.Commit)
+	}
+	return committed.String(), times
 }
 
 type pinyinCase struct {

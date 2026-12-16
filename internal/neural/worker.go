@@ -1,4 +1,4 @@
-// Package neural 是本機神經推論 worker（原生的 0c-neural，見 native.go）的有界宿主。任何錯誤停用 worker，保留統計引擎。
+// Package neural 保留以自備模型對照 C 選字結果的 Go 參考實作。
 package neural
 
 import (
@@ -122,17 +122,6 @@ func startupReason(err error) string {
 	return ReasonFailed
 }
 
-// RuntimeMissingRetry 是找不到 worker 執行檔時重試的間隔：補裝後不必重啟引擎，下一次重試就會載入。
-const RuntimeMissingRetry = 10 * time.Minute
-
-// retryCooldown 是啟動失敗後到下一次重試的冷卻。
-func retryCooldown(reason string, normal time.Duration) time.Duration {
-	if reason == ReasonRuntimeMissing {
-		return RuntimeMissingRetry
-	}
-	return normal
-}
-
 // Config：Worker 是 0c-neural 執行檔；Package 是選字模型套件（manifest.json、vocab.json、model.qsel）。
 type Config struct {
 	Worker, Package, DictionarySHA256 string
@@ -169,7 +158,7 @@ type Manifest struct {
 // 手機外殼自己用 rerank.UnknownTonesDeclared 決定。桌面評估過要開時，改成 rerank.UnknownTonesDeclared(m.Schema, m.TonePolicy)。
 func (m Manifest) desktopUnknownTones() bool { return false }
 
-// options 是套件宣告的融合設定；Worker 與 Supervisor 共用。有前文的權重照 manifest（出貨套件為 2.0）；沒前文用桌面的
+// options 是套件宣告的融合設定。有前文的權重照 manifest（出貨套件為 2.0），沒前文用桌面的
 // rerank.DesktopContextlessWeight（#337），截到 manifest 的 weight；Bases 讓字表外的讀音在本機就照統計引擎；Chars 讓含字表外字元的候選在本機拿掉。
 func (m Manifest) options(scorer rerank.Scorer) rerank.Options {
 	return rerank.Options{Scorer: scorer, Weight: m.Weight, Margin: m.Margin, AllowPartial: m.AllowPartial,

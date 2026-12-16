@@ -1,0 +1,53 @@
+{
+  "TestDocsWithoutTokenDataWithToken": [
+    {"request":{"op":"list"},"reply":{"ok":true,"version":0,"count":0,"limit":10000}}
+  ],
+  "TestForwardToLocalAPI": [
+    {"request":{"op":"add","source":"assistant","words":[{"word":"陳怡君","readings":["ㄔㄣˊ ㄧˊ ㄐㄩㄣ"]}]},"reply":{"ok":true,"version":1,"count":1,"limit":10000,"stored":1,"batch":{"id":1,"time":1788888888,"source":"assistant","op":"add","changes":[{"after":{"word":"陳怡君","readings":["ㄔㄣˊ ㄧˊ ㄐㄩㄣ"],"source":"assistant","added":1788888888,"batch":1}}]},"changed":true}}
+  ],
+  "TestHostOriginAndContentTypeGuards": [
+    {"request":{"op":"list"},"reply":{"ok":true,"version":0,"count":0,"limit":10000}}
+  ],
+  "TestMCP": [
+    {"request":{"op":"add","source":"assistant","words":[{"word":"曾小明","readings":["ㄗㄥ ㄒㄧㄠˇ ㄇㄧㄥˊ"]}]},"reply":{"ok":true,"version":1,"count":1,"limit":10000,"stored":1,"batch":{"id":1,"time":1788888888,"source":"assistant","op":"add","changes":[{"after":{"word":"曾小明","readings":["ㄗㄥ ㄒㄧㄠˇ ㄇㄧㄥˊ"],"source":"assistant","added":1788888888,"batch":1}}]},"changed":true}},
+    {"request":{"op":"remove","source":"assistant","texts":["不存在"]},"reply":{"ok":false,"error":{"code":"not_found","item":0,"text":"不存在","message":"「不存在」不在自訂詞彙裡"},"version":1,"count":1,"limit":10000,"stored":1}}
+  ],
+  "TestRESTAddSearchSuggestUndo": [
+    {"request":{"op":"annotate","texts":["曾小明"]},"reply":{"ok":true,"version":0,"count":0,"limit":10000,"annotations":[{"word":"曾小明","reading":"ㄘㄥˊ ㄒㄧㄠˇ ㄇㄧㄥˊ","chars":[{"char":"曾","reading":"ㄘㄥˊ","options":["ㄘㄥˊ","ㄗㄥ"],"ambiguous":true},{"char":"小","reading":"ㄒㄧㄠˇ","options":["ㄒㄧㄠˇ"]},{"char":"明","reading":"ㄇㄧㄥˊ","options":["ㄇㄧㄥˊ"]}]}]}},
+    {"request":{"op":"add","source":"assistant","words":[{"word":"曾小明","readings":["ㄗㄥ ㄒㄧㄠˇ ㄇㄧㄥˊ"]}]},"reply":{"ok":true,"version":1,"count":1,"limit":10000,"stored":1,"batch":{"id":1,"time":1788888888,"source":"assistant","op":"add","changes":[{"after":{"word":"曾小明","readings":["ㄗㄥ ㄒㄧㄠˇ ㄇㄧㄥˊ"],"source":"assistant","added":1788888888,"batch":1}}]},"changed":true}},
+    {"request":{"op":"add","source":"assistant","words":[{"word":"a c","readings":["ㄅ"]}]},"reply":{"ok":false,"error":{"code":"invalid_word","item":0,"text":"a c","message":"「a c」含有「a」；自訂詞只收漢字，或由英文字母、數字與 - _ . 組成的英文詞，其他文字請放「我的片語」"},"version":1,"count":1,"limit":10000,"stored":1}},
+    {"request":{"op":"list","query":"ㄗㄥ"},"reply":{"ok":true,"version":1,"count":1,"limit":10000,"stored":1,"total":1,"words":[{"word":"曾小明","readings":["ㄗㄥ ㄒㄧㄠˇ ㄇㄧㄥˊ"],"source":"assistant","added":1788888888,"batch":1}]}},
+    {"request":{"op":"undo","source":"assistant","batch":1},"reply":{"ok":true,"version":2,"count":0,"limit":10000,"batch":{"id":2,"time":1788888888,"source":"assistant","op":"undo","undo_of":1,"changes":[{"before":{"word":"曾小明","readings":["ㄗㄥ ㄒㄧㄠˇ ㄇㄧㄥˊ"],"source":"assistant","added":1788888888,"batch":1}}]},"changed":true}},
+    {"request":{"op":"phrase-add","source":"assistant","texts":["——","台北市"]},"reply":{"ok":true,"version":3,"count":0,"limit":10000,"batch":{"id":3,"time":1788888888,"source":"assistant","op":"phrase-add","changes":[{"phrase_after":{"id":1,"text":"——","added":1788888888,"batch":3}},{"phrase_after":{"id":2,"text":"台北市","added":1788888888,"batch":3}}]},"phrases":[{"id":1,"text":"——","added":1788888888,"batch":3},{"id":2,"text":"台北市","added":1788888888,"batch":3}],"changed":true}},
+    {"request":{"op":"batches"},"reply":{"ok":true,"version":3,"count":0,"limit":10000,"batches":[{"id":3,"time":1788888888,"source":"assistant","op":"phrase-add","count":2,"preview":["——","台北市"]},{"id":2,"time":1788888888,"source":"assistant","op":"undo","undo_of":1,"count":1,"preview":["曾小明"]},{"id":1,"time":1788888888,"source":"assistant","op":"add","undone":true,"count":1,"preview":["曾小明"]}]}}
+  ],
+  "TestRESTEnglishWords": [
+    {"request":{"op":"annotate","texts":["kubectl"]},"reply":{"ok":true,"version":0,"count":0,"limit":10000,"annotations":[{"word":"kubectl","reading":"","chars":null,"english":true}]}},
+    {"request":{"op":"add","source":"assistant","words":[{"word":"ls","readings":null},{"word":"kubectl","readings":[]}]},"reply":{"ok":true,"version":1,"count":2,"limit":10000,"stored":2,"batch":{"id":1,"time":1788888888,"source":"assistant","op":"add","changes":[{"after":{"word":"ls","readings":[],"source":"assistant","added":1788888888,"batch":1}},{"after":{"word":"kubectl","readings":[],"source":"assistant","added":1788888888,"batch":1}}]},"changed":true}},
+    {"request":{"op":"list","query":"ls"},"reply":{"ok":true,"version":1,"count":2,"limit":10000,"stored":2,"total":1,"words":[{"word":"ls","readings":[],"source":"assistant","added":1788888888,"batch":1}]}},
+    {"request":{"op":"add","source":"assistant","words":[{"word":"ls","readings":["ㄋㄠ"]}]},"reply":{"ok":false,"error":{"code":"invalid_reading","item":0,"text":"ls","message":"「ls」是英文詞，不需要讀音"},"version":1,"count":2,"limit":10000,"stored":2}},
+    {"request":{"op":"remove","source":"assistant","texts":["ls"]},"reply":{"ok":true,"version":2,"count":1,"limit":10000,"stored":1,"batch":{"id":2,"time":1788888888,"source":"assistant","op":"remove","changes":[{"before":{"word":"ls","readings":[],"source":"assistant","added":1788888888,"batch":1}}]},"changed":true}}
+  ],
+  "TestTokenRegenInvalidatesOldToken": [
+    {"request":{"op":"status"},"reply":{"ok":true,"version":0,"count":0,"limit":10000}}
+  ],
+  "TestUnavailableDuringHandoff": [
+
+  ],
+  "TestWritesCallSave": [
+    {"request":{"op":"add","source":"assistant","words":[{"word":"曾小明","readings":["ㄗㄥ ㄒㄧㄠˇ ㄇㄧㄥˊ"]},{"word":"ls","readings":null}]},"reply":{"ok":true,"version":1,"count":2,"limit":10000,"stored":2,"batch":{"id":1,"time":1788888888,"source":"assistant","op":"add","changes":[{"after":{"word":"曾小明","readings":["ㄗㄥ ㄒㄧㄠˇ ㄇㄧㄥˊ"],"source":"assistant","added":1788888888,"batch":1}},{"after":{"word":"ls","readings":[],"source":"assistant","added":1788888888,"batch":1}}]},"changed":true}},
+    {"request":{"op":"add","source":"assistant","words":[{"word":"a c","readings":["ㄅ"]}]},"reply":{"ok":false,"error":{"code":"invalid_word","item":0,"text":"a c","message":"「a c」含有「a」；自訂詞只收漢字，或由英文字母、數字與 - _ . 組成的英文詞，其他文字請放「我的片語」"},"version":1,"count":2,"limit":10000,"stored":2}},
+    {"request":{"op":"list"},"reply":{"ok":true,"version":1,"count":2,"limit":10000,"stored":2,"total":2,"words":[{"word":"曾小明","readings":["ㄗㄥ ㄒㄧㄠˇ ㄇㄧㄥˊ"],"source":"assistant","added":1788888888,"batch":1},{"word":"ls","readings":[],"source":"assistant","added":1788888888,"batch":1}]}},
+    {"request":{"op":"status"},"reply":{"ok":true,"version":1,"count":2,"limit":10000,"stored":2}},
+    {"request":{"op":"batches"},"reply":{"ok":true,"version":1,"count":2,"limit":10000,"stored":2,"batches":[{"id":1,"time":1788888888,"source":"assistant","op":"add","count":2,"preview":["曾小明","ls"]}]}},
+    {"request":{"op":"phrases"},"reply":{"ok":true,"version":1,"count":2,"limit":10000,"stored":2}},
+    {"request":{"op":"annotate","texts":["曾小明"]},"reply":{"ok":true,"version":1,"count":2,"limit":10000,"stored":2,"annotations":[{"word":"曾小明","reading":"ㄘㄥˊ ㄒㄧㄠˇ ㄇㄧㄥˊ","chars":[{"char":"曾","reading":"ㄘㄥˊ","options":["ㄘㄥˊ","ㄗㄥ"],"ambiguous":true},{"char":"小","reading":"ㄒㄧㄠˇ","options":["ㄒㄧㄠˇ"]},{"char":"明","reading":"ㄇㄧㄥˊ","options":["ㄇㄧㄥˊ"]}]}]}},
+    {"request":{"op":"remove","source":"assistant","texts":["ls"]},"reply":{"ok":true,"version":2,"count":1,"limit":10000,"stored":1,"batch":{"id":2,"time":1788888888,"source":"assistant","op":"remove","changes":[{"before":{"word":"ls","readings":[],"source":"assistant","added":1788888888,"batch":1}}]},"changed":true}},
+    {"request":{"op":"phrase-add","source":"assistant","texts":["台北市"]},"reply":{"ok":true,"version":3,"count":1,"limit":10000,"stored":1,"batch":{"id":3,"time":1788888888,"source":"assistant","op":"phrase-add","changes":[{"phrase_after":{"id":1,"text":"台北市","added":1788888888,"batch":3}}]},"phrases":[{"id":1,"text":"台北市","added":1788888888,"batch":3}],"changed":true}},
+    {"request":{"op":"phrase-remove","source":"assistant","ids":[1]},"reply":{"ok":true,"version":4,"count":1,"limit":10000,"stored":1,"batch":{"id":4,"time":1788888888,"source":"assistant","op":"phrase-remove","changes":[{"phrase_before":{"id":1,"text":"台北市","added":1788888888,"batch":3}}]},"changed":true}},
+    {"request":{"op":"undo","source":"assistant","batch":2},"reply":{"ok":true,"version":5,"count":2,"limit":10000,"stored":2,"batch":{"id":5,"time":1788888888,"source":"assistant","op":"undo","undo_of":2,"changes":[{"after":{"word":"ls","readings":[],"source":"assistant","added":1788888888,"batch":5}}]},"changed":true}},
+    {"request":{"op":"add","source":"assistant","words":[{"word":"kubectl","readings":null}]},"reply":{"ok":true,"version":6,"count":3,"limit":10000,"stored":3,"batch":{"id":6,"time":1788888888,"source":"assistant","op":"add","changes":[{"after":{"word":"kubectl","readings":[],"source":"assistant","added":1788888888,"batch":6}}]},"changed":true}},
+    {"request":{"op":"add","source":"assistant","words":[{"word":"git","readings":null}]},"reply":{"ok":true,"version":7,"count":4,"limit":10000,"stored":4,"batch":{"id":7,"time":1788888888,"source":"assistant","op":"add","changes":[{"after":{"word":"git","readings":[],"source":"assistant","added":1788888888,"batch":7}}]},"changed":true}},
+    {"request":{"op":"add","source":"assistant","words":[{"word":"npm","readings":null}]},"reply":{"ok":true,"version":8,"count":5,"limit":10000,"stored":5,"batch":{"id":8,"time":1788888888,"source":"assistant","op":"add","changes":[{"after":{"word":"npm","readings":[],"source":"assistant","added":1788888888,"batch":8}}]},"changed":true}}
+  ]
+}

@@ -7,17 +7,17 @@
 package fuzzyeval
 
 import (
+	"errors"
 	"math/rand"
 	"sort"
 	"sync"
 	"time"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 	"github.com/0c-biggo/0c-ime/internal/eval"
-	"github.com/0c-biggo/0c-ime/internal/neural"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
 // Case 是一個評測句：參考文字、參考注音與斷詞（每字一音節，斷詞只用來量詞級候選可達）。
@@ -106,32 +106,53 @@ type Auto struct {
 	Latency   []time.Duration
 }
 
+// Runner 依序執行各輪評測，彙總每個獨立行程的神經評分統計。
+type Runner struct {
+	Server, Data string
+	Model        *nativeinput.FuzzyModel
+	Stats        nativeinput.NeuralStats
+}
+
+type armTypist struct {
+	eval.Typist
+	engine *nativeinput.Evaluator
+}
+
 type worker struct {
-	off, auto, sel *eval.Typist
+	off, auto, sel *armTypist
 }
 
-// health 回報神經評分器目前累計的「沒有評分」次數（逾時、錯誤、不可用）；沒接評分器為 0。
-// 一句打字期間這個數字增加，表示有按鍵退回統計引擎，那一句兩個角色的比較不成立，要排除。
-func health(t *eval.Typist) int {
-	if sc, ok := t.E.Rerank.Scorer.(interface{ Stats() neural.Stats }); ok {
-		st := sc.Stats()
-		return st.Timeouts + st.Errors + st.Unavailable
+func (w *worker) close(total *nativeinput.NeuralStats) error {
+	var err error
+	for _, t := range []*armTypist{w.off, w.auto, w.sel} {
+		if t == nil {
+			continue
+		}
+		st := t.engine.NeuralStats()
+		total.Calls += st.Calls
+		total.Scored += st.Scored
+		total.Timeouts += st.Timeouts
+		total.Errors += st.Errors
+		total.Unavailable += st.Unavailable
+		total.TotalUS += st.TotalUS
+		err = errors.Join(err, t.engine.Err(), t.engine.Close())
 	}
-	return 0
+	return err
 }
 
-func newWorker(open func(Arm) (*engine.Engine, error), p Params, arms ...Arm) (*worker, error) {
-	mk := func(arm Arm, cfg fuzzy.Config) (*eval.Typist, error) {
-		e, err := open(arm)
+func (r *Runner) newWorker(p Params, arms ...Arm) (*worker, error) {
+	mk := func(arm Arm, cfg fuzzy.Config) (*armTypist, error) {
+		model := r.Model
+		if arm == ArmSelect {
+			model = nil
+		}
+		e, err := nativeinput.OpenFuzzy(r.Server, r.Data, cfg, p.Policy, model)
 		if err != nil {
 			return nil, err
 		}
-		e.Fuzzy = cfg
-		// 不暫停學習：暫停狀態下神經評分器不會被呼叫，評測就看不到神經與自動修正的交互作用。
-		// 每個句子都以取消結束（不提交、不學習），所以句與句之間沒有狀態。
-		ty := &eval.Typist{E: e, ID: e.OpenSession()}
-		e.Session(ty.ID).Opt.FuzzyAuto = p.Policy
-		return ty, nil
+		r.Server = e.ServerPath()
+		// 暫停學習也會停用神經評分，改在每句結束時取消組字，不提交。
+		return &armTypist{engine: e, Typist: eval.Typist{Send: e.Do}}, nil
 	}
 	var sel fuzzy.Config
 	for _, pair := range fuzzy.Pairs() {
@@ -151,7 +172,7 @@ func newWorker(open func(Arm) (*engine.Engine, error), p Params, arms ...Arm) (*
 			w.sel, err = mk(ArmSelect, sel)
 		}
 		if err != nil {
-			return nil, err
+			return nil, errors.Join(err, w.close(&r.Stats))
 		}
 	}
 	return &w, nil
@@ -162,10 +183,11 @@ func caseRand(seed int64, i int) *rand.Rand {
 }
 
 // parallel 以 workers 個執行緒跑 fn(i)；每個執行緒有自己的引擎，結果依序寫回。
-func parallel(n, workers int, init func() (*worker, error), fn func(w *worker, i int)) error {
+func (r *Runner) parallel(n, workers int, init func() (*worker, error), fn func(w *worker, i int)) (retErr error) {
 	if workers < 1 {
 		workers = 1
 	}
+	workers = min(workers, max(1, n))
 	ws := make([]*worker, workers)
 	for k := range ws {
 		w, err := init()
@@ -173,6 +195,7 @@ func parallel(n, workers int, init func() (*worker, error), fn func(w *worker, i
 			return err
 		}
 		ws[k] = w
+		defer func() { retErr = errors.Join(retErr, w.close(&r.Stats)) }()
 	}
 	var wg sync.WaitGroup
 	next := make(chan int)
@@ -194,7 +217,7 @@ func parallel(n, workers int, init func() (*worker, error), fn func(w *worker, i
 }
 
 // RunBase 跑原版本與僅供選字的部分；結果與自動修正門檻無關，可重複用於不同門檻。
-func RunBase(open func(Arm) (*engine.Engine, error), cases []Case, p Params, workers int) ([]Base, error) {
+func (r *Runner) RunBase(cases []Case, p Params, workers int) ([]Base, error) {
 	out := make([]Base, len(cases))
 	var gen fuzzy.Config
 	for _, pair := range fuzzy.Pairs() {
@@ -202,18 +225,18 @@ func RunBase(open func(Arm) (*engine.Engine, error), cases []Case, p Params, wor
 			gen = gen.With(pair, fuzzy.Select)
 		}
 	}
-	err := parallel(len(cases), workers, func() (*worker, error) { return newWorker(open, p, ArmOff, ArmSelect) }, func(w *worker, i int) {
+	err := r.parallel(len(cases), workers, func() (*worker, error) { return r.newWorker(p, ArmOff, ArmSelect) }, func(w *worker, i int) {
 		c := cases[i]
 		b := Base{Case: c, Eligible: Eligible(gen, c.Reading)}
 		b.Noisy, b.Swapped = Noise(gen, c.Reading, p.Rate, caseRand(p.Seed, i))
 		w.off.Latency = nil
-		before := health(w.off)
+		before := w.off.engine.NeuralStats().Missed()
 		b.OffClean, b.OffRewrites, _ = replay(w.off, c.Reading)
 		if len(b.Swapped) > 0 {
 			b.OffNoisy, _, _ = replay(w.off, b.Noisy)
 			b.WordRank, b.SelectLatMs = rankWords(w, c, b.Noisy, b.Swapped)
 		}
-		b.OffDegraded = health(w.off) != before
+		b.OffDegraded = w.off.engine.NeuralStats().Missed() != before
 		b.OffLatency = append([]time.Duration(nil), w.off.Latency...)
 		out[i] = b
 	})
@@ -222,7 +245,7 @@ func RunBase(open func(Arm) (*engine.Engine, error), cases []Case, p Params, wor
 
 // replay 逐音節打完 reading，回傳最後顯示的文字（提交會得到的文字）與逐鍵回改次數（已顯示字元被改的次數），
 // 然後取消組字：不提交、不學習。
-func replay(t *eval.Typist, reading []zhuyin.Syllable) (text string, rewrites int, why []string) {
+func replay(t *armTypist, reading []zhuyin.Syllable) (text string, rewrites int, why []string) {
 	var prev []rune
 	for _, y := range reading {
 		cur := []rune(t.Type(y).Text())
@@ -233,7 +256,7 @@ func replay(t *eval.Typist, reading []zhuyin.Syllable) (text string, rewrites in
 		}
 		prev, text = cur, string(cur)
 	}
-	for _, c := range t.E.Session(t.ID).AutoChanges() {
+	for _, c := range t.engine.AutoChanges() {
 		why = append(why, c.String())
 	}
 	t.Cancel()
@@ -260,14 +283,14 @@ func rankWords(w *worker, c Case, noisy []zhuyin.Syllable, swapped []int) (ranks
 		}
 		if touched {
 			t0 := time.Now()
-			_, _ = t.E.Do(t.ID, proto.Request{Type: proto.Cursor, To: pos})
-			snap, _ := t.E.Do(t.ID, proto.Request{Type: proto.Candidates, Length: n})
+			t.Send(proto.Request{Type: proto.Cursor, To: pos})
+			snap := t.Send(proto.Request{Type: proto.Candidates, Length: n})
 			near = append(near, float64(time.Since(t0).Microseconds())/1000)
 			wr := WordRank{Word: word}
 			if snap.Candidates != nil {
 				all := append([]proto.CandidateItem(nil), snap.Candidates.Items...)
 				for pg := 1; pg < snap.Candidates.Pages; pg++ {
-					next, _ := t.E.Do(t.ID, proto.Request{Type: proto.Page, Index: pg})
+					next := t.Send(proto.Request{Type: proto.Page, Index: pg})
 					if next.Candidates != nil {
 						all = append(all, next.Candidates.Items...)
 					}
@@ -281,7 +304,7 @@ func rankWords(w *worker, c Case, noisy []zhuyin.Syllable, swapped []int) (ranks
 				}
 			}
 			ranks = append(ranks, wr)
-			_, _ = t.E.Do(t.ID, proto.Request{Type: proto.Close})
+			t.Send(proto.Request{Type: proto.Close})
 		}
 		pos += n
 	}
@@ -289,18 +312,18 @@ func rankWords(w *worker, c Case, noisy []zhuyin.Syllable, swapped []int) (ranks
 }
 
 // RunAuto 以 p.Policy 跑 auto 的乾淨與錯音輸入。
-func RunAuto(open func(Arm) (*engine.Engine, error), bases []Base, p Params, workers int) ([]Auto, error) {
+func (r *Runner) RunAuto(bases []Base, p Params, workers int) ([]Auto, error) {
 	out := make([]Auto, len(bases))
-	err := parallel(len(bases), workers, func() (*worker, error) { return newWorker(open, p, ArmAuto) }, func(w *worker, i int) {
+	err := r.parallel(len(bases), workers, func() (*worker, error) { return r.newWorker(p, ArmAuto) }, func(w *worker, i int) {
 		b := bases[i]
 		w.auto.Latency = nil
-		before := health(w.auto)
+		before := w.auto.engine.NeuralStats().Missed()
 		a := Auto{}
 		a.Clean, a.Rewrites, a.CleanWhy = replay(w.auto, b.Case.Reading)
 		if len(b.Swapped) > 0 {
 			a.Noisy, _, a.NoisyWhy = replay(w.auto, b.Noisy)
 		}
-		a.Degraded = health(w.auto) != before
+		a.Degraded = w.auto.engine.NeuralStats().Missed() != before
 		a.Latency = append([]time.Duration(nil), w.auto.Latency...)
 		out[i] = a
 	})

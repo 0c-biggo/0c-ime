@@ -1,0 +1,35 @@
+{
+ "format": 1,
+ "version": 1,
+ "words": [
+  {
+   "word": "世傑",
+   "readings": [
+    "ㄕˋ ㄐㄧㄝˊ"
+   ],
+   "source": "manual",
+   "batch": 1
+  }
+ ],
+ "phrases": null,
+ "batches": [
+  {
+   "id": 1,
+   "time": 0,
+   "source": "manual",
+   "op": "add",
+   "changes": [
+    {
+     "after": {
+      "word": "世傑",
+      "readings": [
+       "ㄕˋ ㄐㄧㄝˊ"
+      ],
+      "source": "manual",
+      "batch": 1
+     }
+    }
+   ]
+  }
+ ]
+}

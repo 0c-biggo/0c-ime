@@ -49,9 +49,6 @@ func (p PruneStats) Total() int {
 	return p.Bi + p.Ctx + p.Uni + p.Uses + p.EvidenceByContext + p.EvidenceByWord + p.Confirmed + p.ZhuyinKeys + p.PhraseSeen
 }
 
-// Prune 以預設門檻清理；見 PruneWith。
-func (m *Model) Prune() PruneStats { return m.PruneWith(DefaultPrunePolicy()) }
-
 // PruneIfDue 每個 UTC 日（依個人資料時間）至多清理一次，供宿主在存檔前呼叫。
 // 清理日不寫進個人檔：重啟後第一次存檔再清一次，結果相同，不必改變存檔格式。
 func (m *Model) PruneIfDue() (PruneStats, bool) {
@@ -86,9 +83,10 @@ func (m *Model) protectedWords() (words, phrases map[string]bool) {
 	return words, phrases
 }
 
-// PruneWith 刪除衰減到不影響排序與補全的計數和證據，再對各類資料套用上限。
+// Prune 刪除衰減到不影響排序與補全的計數和證據，再對各類資料套用上限。
 // 所有判斷都以清理前的狀態計算，與 map 走訪順序無關，結果可重現。
-func (m *Model) PruneWith(p PrunePolicy) PruneStats {
+func (m *Model) Prune() PruneStats {
+	p := DefaultPrunePolicy()
 	s := m.Store
 	var st PruneStats
 	words, phrases := m.protectedWords()

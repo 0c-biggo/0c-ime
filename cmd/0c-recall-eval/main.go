@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"math"
@@ -20,14 +21,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0c-biggo/0c-ime/core/decode"
-	"github.com/0c-biggo/0c-ime/core/input"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/personal"
-	"github.com/0c-biggo/0c-ime/core/session"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 	"github.com/0c-biggo/0c-ime/internal/eval"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
 type sample struct {
@@ -38,7 +35,7 @@ type sample struct {
 
 var forms = strings.NewReplacer("臺", "台", "裏", "裡", "峯", "峰", "綫", "線")
 
-func rank(rows []decode.Hypothesis, text string, fold bool) int {
+func rank(rows []nativeinput.Hypothesis, text string, fold bool) int {
 	if fold {
 		text = forms.Replace(text)
 	}
@@ -54,15 +51,7 @@ func rank(rows []decode.Hypothesis, text string, fold bool) int {
 	return 0
 }
 
-func shown(path []decode.Seg) string {
-	var b strings.Builder
-	for _, seg := range path {
-		b.WriteString(seg.Word)
-	}
-	return b.String()
-}
-
-func boundaries(path []decode.Seg) []int {
+func boundaries(path []nativeinput.Segment) []int {
 	var b []int
 	for _, seg := range path {
 		b = append(b, seg.End)
@@ -72,21 +61,21 @@ func boundaries(path []decode.Seg) []int {
 
 type caseResult struct {
 	sample
-	Production          string              `json:"production"`
-	ProductionScore     *float64            `json:"production_score,omitempty"`
-	Rank                int                 `json:"rank"`
-	FoldedRank          int                 `json:"folded_rank"`
-	Layer               string              `json:"layer"`
-	UnprunedRank        int                 `json:"unpruned_rank_when_32_missed,omitempty"`
-	Target              decode.TargetAudit  `json:"target"`
-	DifferentBoundaries bool                `json:"different_boundaries"`
-	Top1Disagrees       bool                `json:"nbest_top1_disagrees"`
-	Top1Tie             bool                `json:"nbest_top1_tie"`
-	Candidates          []decode.Hypothesis `json:"candidates"`
-	Stats               decode.SearchStats  `json:"stats"`
+	Production          string                   `json:"production"`
+	ProductionScore     *float64                 `json:"production_score,omitempty"`
+	Rank                int                      `json:"rank"`
+	FoldedRank          int                      `json:"folded_rank"`
+	Layer               string                   `json:"layer"`
+	UnprunedRank        int                      `json:"unpruned_rank_when_32_missed,omitempty"`
+	Target              nativeinput.TargetAudit  `json:"target"`
+	DifferentBoundaries bool                     `json:"different_boundaries"`
+	Top1Disagrees       bool                     `json:"nbest_top1_disagrees"`
+	Top1Tie             bool                     `json:"nbest_top1_tie"`
+	Candidates          []nativeinput.Hypothesis `json:"candidates"`
+	Stats               nativeinput.SearchStats  `json:"stats"`
 }
 
-func layer(correct bool, r int, target decode.TargetAudit, recovered int) string {
+func layer(correct bool, r int, target nativeinput.TargetAudit, recovered int) string {
 	if correct {
 		return "production_correct"
 	}
@@ -122,73 +111,96 @@ func distribution(ds []time.Duration) map[string]int64 {
 }
 
 func main() {
-	data := flag.String("data", "", "受測配對資料包（必填）")
-	reference := flag.String("reference-data", "build/data", "固定參考標音資料包")
-	corpus := flag.String("sentences", "data/raw/cv/*.txt", "語料 glob")
-	split := flag.String("split", "dev", "dev/test/all；E0 使用 dev")
-	cases := flag.String("cases", "", "明確注音案例 TSV：id/want/reading/...；設定後不讀語料")
-	limit := flag.Int("limit", 100000, "最多可標音段數")
-	bench := flag.Int("benchmark", 0, "前幾段另量 K8/16/32 冷／暖快取；不改候選參數")
-	report := flag.String("report", "", "統計 JSON（必填，不覆蓋）")
-	detail := flag.String("details", "", "每段候選 JSONL（必填，不覆蓋；含公開評測文字）")
-	flag.Parse()
-	fail := func(err error) {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	if err := run(os.Args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
 		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) (err error) {
+	fs := flag.NewFlagSet("0c-recall-eval", flag.ContinueOnError)
+	server := fs.String("server", "", "C 引擎路徑（預設使用 ZC_NATIVE_BIN 或工具同目錄）")
+	data := fs.String("data", "", "受測配對資料包（必填）")
+	reference := fs.String("reference-data", "build/data", "固定參考標音資料包")
+	corpus := fs.String("sentences", "data/raw/cv/*.txt", "語料 glob")
+	split := fs.String("split", "dev", "dev/test/all；E0 使用 dev")
+	cases := fs.String("cases", "", "明確注音案例 TSV：id/want/reading/...；設定後不讀語料")
+	limit := fs.Int("limit", 100000, "最多可標音段數")
+	bench := fs.Int("benchmark", 0, "前幾段另量 K8/16/32 冷／暖快取；不改候選參數")
+	report := fs.String("report", "", "統計 JSON（必填，不覆蓋）")
+	detail := fs.String("details", "", "每段候選 JSONL（必填，不覆蓋；含公開評測文字）")
+	if err := fs.Parse(args); err != nil {
+		return err
 	}
 	if *data == "" || *report == "" || *detail == "" || *report == *detail || *limit < 1 || *bench < 0 || !slices.Contains([]string{"dev", "test", "all"}, *split) {
-		fail(fmt.Errorf("invalid flags"))
+		return fmt.Errorf("invalid flags")
 	}
 	for _, path := range []string{*report, *detail} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			fail(fmt.Errorf("output already exists or inaccessible: %s", path))
+			return fmt.Errorf("output already exists or inaccessible: %s", path)
 		}
 	}
 	started := time.Now()
-	eng, err := datadir.Open(*data)
-	fail(err)
-	ref, err := datadir.Open(*reference)
-	fail(err)
-	reader := eval.NewReader(ref.Model.Lex.(*lexicon.Compact), ref.Model.LM)
+	input, err := nativeinput.OpenEvaluator(*server, *data)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, input.Close()) }()
+	refLex, refLM, err := datapack.OpenCompact(*reference)
+	if err != nil {
+		return err
+	}
+	reader := eval.NewReader(refLex, refLM)
 	var samples []sample
 	unannotated := 0
 	sources := map[string]string{}
 	if *cases != "" {
 		b, err := os.ReadFile(*cases)
-		fail(err)
+		if err != nil {
+			return err
+		}
 		sources[*cases] = fmt.Sprintf("%x", sha256.Sum256(b))
 		r := csv.NewReader(strings.NewReader(string(b)))
 		r.Comma = '\t'
 		rows, err := r.ReadAll()
-		fail(err)
+		if err != nil {
+			return err
+		}
 		if len(rows) == 0 || len(rows[0]) < 3 {
-			fail(fmt.Errorf("missing case header"))
+			return fmt.Errorf("missing case header")
 		}
 		for _, row := range rows[1:] {
 			ys := zhuyin.ParseReading(row[2])
-			if len([]rune(row[1])) != len(ys) {
-				fail(fmt.Errorf("case %s: text/reading length mismatch", row[0]))
+			if len(ys) == 0 || len([]rune(row[1])) != len(ys) {
+				return fmt.Errorf("case %s: text/reading length mismatch", row[0])
 			}
 			samples = append(samples, sample{row[0], row[1], ys})
 		}
 	} else {
 		files, err := filepath.Glob(*corpus)
-		fail(err)
+		if err != nil {
+			return err
+		}
 		if len(files) == 0 {
-			fail(fmt.Errorf("no corpus files"))
+			return fmt.Errorf("no corpus files")
 		}
 		var chunks []string
 		for _, name := range files {
 			b, err := os.ReadFile(name)
-			fail(err)
+			if err != nil {
+				return err
+			}
 			sources[name] = fmt.Sprintf("%x", sha256.Sum256(b))
 			sc := bufio.NewScanner(strings.NewReader(string(b)))
 			for sc.Scan() {
 				chunks = append(chunks, eval.Chunks(sc.Text(), 2)...)
 			}
-			fail(sc.Err())
+			if err := sc.Err(); err != nil {
+				return err
+			}
 		}
 		sort.Strings(chunks)
 		chunks = eval.Split(slices.Compact(chunks), *split)
@@ -207,58 +219,60 @@ func main() {
 	}
 	samples = samples[:min(*limit, len(samples))]
 	if len(samples) == 0 {
-		fail(fmt.Errorf("no annotated samples"))
+		return fmt.Errorf("no annotated samples")
 	}
 	loaded := time.Since(started)
 	file, err := os.OpenFile(*detail, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	fail(err)
+	if err != nil {
+		return err
+	}
 	defer file.Close()
 	enc := json.NewEncoder(file)
-	opt := session.DefaultOptions()
-	newDecoder := func() *decode.Decoder {
-		m := personal.NewModel(eng.Model.Lex, eng.Model.LM)
-		return &decode.Decoder{Lex: m.Source(), Score: m, Beam: opt.Beam, Continue: opt.Continue, SeparateContinuation: opt.SeparateContinuation}
-	}
-	d, production := newDecoder(), newDecoder()
 	counts, layers, timings := map[string]int{}, map[string]int{}, map[string][]time.Duration{}
 	allocs := map[string]uint64{}
 	inputHash := sha256.New()
-	stats := decode.SearchStats{}
+	stats := nativeinput.SearchStats{}
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	for i, s := range samples {
 		encoded, _ := json.Marshal(s)
 		inputHash.Write(encoded)
 		inputHash.Write([]byte{'\n'})
-		lat := input.Exact{}.Expand(s.Reading)
-		t0 := time.Now()
-		path, sc := production.Best(lat, nil, opt.PrefixAware)
-		timings["production_best"] = append(timings["production_best"], time.Since(t0))
-		t0 = time.Now()
-		hyp, st := d.NBest(lat, nil, opt.PrefixAware, 32)
-		timings["nbest32"] = append(timings["nbest32"], time.Since(t0))
-		r := caseResult{sample: s, Production: shown(path), Rank: rank(hyp, s.Want, false), FoldedRank: rank(hyp, s.Want, true), Candidates: hyp, Stats: st}
-		if !math.IsInf(sc, 0) && !math.IsNaN(sc) {
-			r.ProductionScore = &sc
+		search, err := input.Search(s.Reading, 32, "normal")
+		if err != nil {
+			return fmt.Errorf("%s: %w", s.ID, err)
+		}
+		timings["production_best"] = append(timings["production_best"], search.BestTime)
+		timings["nbest32"] = append(timings["nbest32"], search.SearchTime)
+		hyp, st := search.Candidates, search.Stats
+		r := caseResult{sample: s, Rank: rank(hyp, s.Want, false), FoldedRank: rank(hyp, s.Want, true), Candidates: hyp, Stats: st}
+		var path []nativeinput.Segment
+		if len(search.Production) > 0 {
+			best := search.Production[0]
+			r.Production, r.ProductionScore, path = best.Text, &best.LogScore, best.Segments
 		}
 		if len(hyp) > 0 && hyp[0].Text != r.Production {
 			r.Top1Disagrees = true
-			r.Top1Tie = math.Abs(sc-hyp[0].LogScore) < 1e-9
+			r.Top1Tie = r.ProductionScore != nil && math.Abs(*r.ProductionScore-hyp[0].LogScore) < 1e-9
 			counts["top1_disagreements"]++
 			if r.Top1Tie {
 				counts["top1_disagreements_tied"]++
 			}
 		}
-		r.Target = d.AuditTarget(lat, nil, opt.PrefixAware, s.Want)
+		r.Target, err = input.AuditTarget(s.Reading, s.Want)
+		if err != nil {
+			return fmt.Errorf("%s: %w", s.ID, err)
+		}
 		if r.Rank == 0 && r.Target.Best != nil {
-			unpruned := newDecoder()
-			unpruned.Beam, unpruned.TopB = 0, math.MaxInt
-			t0 = time.Now()
-			full, _ := unpruned.NBest(lat, nil, opt.PrefixAware, 32)
-			timings["unpruned32_on_misses"] = append(timings["unpruned32_on_misses"], time.Since(t0))
+			extra, err := input.Search(s.Reading, 32, "unpruned")
+			if err != nil {
+				return fmt.Errorf("%s: %w", s.ID, err)
+			}
+			full := extra.Candidates
+			timings["unpruned32_on_misses"] = append(timings["unpruned32_on_misses"], extra.SearchTime)
 			r.UnprunedRank = rank(full, s.Want, false)
 			if r.UnprunedRank == 0 && (len(full) < 32 || r.Target.Best.LogScore > full[len(full)-1].LogScore+1e-9) {
-				fail(fmt.Errorf("oracle exceeds N-best cutoff but missing: %s", s.ID))
+				return fmt.Errorf("oracle exceeds N-best cutoff but missing: %s", s.ID)
 			}
 		}
 		r.Layer = layer(s.Want == r.Production, r.Rank, r.Target, r.UnprunedRank)
@@ -292,21 +306,22 @@ func main() {
 		stats.ScoredExtensions += st.ScoredExtensions
 		stats.RetainedPrefixes = max(stats.RetainedPrefixes, st.RetainedPrefixes)
 		stats.PrunedContexts += st.PrunedContexts
-		fail(enc.Encode(r))
+		if err := enc.Encode(r); err != nil {
+			return err
+		}
 		if i < *bench {
 			for _, k := range []int{8, 16, 32} {
-				benchD := newDecoder()
 				for _, mode := range []string{"cold", "warm"} {
 					name := fmt.Sprintf("k%d_%s", k, mode)
-					var a, b runtime.MemStats
-					runtime.ReadMemStats(&a)
-					t0 := time.Now()
-					rows, _ := benchD.NBest(lat, nil, opt.PrefixAware, k)
-					timings[name] = append(timings[name], time.Since(t0))
-					runtime.ReadMemStats(&b)
-					allocs[name] += b.TotalAlloc - a.TotalAlloc
+					measured, err := input.Search(s.Reading, k, mode)
+					if err != nil {
+						return fmt.Errorf("%s: %w", s.ID, err)
+					}
+					timings[name] = append(timings[name], measured.SearchTime)
+					allocs[name] += measured.AllocatedBytes
+					rows := measured.Candidates
 					if !reflect.DeepEqual(rows, hyp[:min(k, len(hyp))]) {
-						fail(fmt.Errorf("K=%d not nested on %s", k, s.ID))
+						return fmt.Errorf("K=%d not nested on %s", k, s.ID)
 					}
 				}
 			}
@@ -324,9 +339,14 @@ func main() {
 		}
 		latency[name] = item
 	}
-	fail(file.Close())
-	result := map[string]any{"schema": 1, "data": eval.Provenance(*data), "reference": eval.ProvenanceData(*reference, *reference), "sources": sources, "split": *split, "input_sha256": hex.EncodeToString(inputHash.Sum(nil)), "seed": 1, "counts": counts, "error_layers": layers, "latency": latency, "search_stats_sum_except_max_retained_prefixes": stats, "load_and_annotate_ms": loaded.Milliseconds(), "elapsed_ms": time.Since(started).Milliseconds(), "heap_live_bytes_at_end": after.HeapAlloc, "total_allocated_bytes_including_diagnostics": after.TotalAlloc - before.TotalAlloc, "personal_loaded": false, "beam": opt.Beam, "continue": opt.Continue, "prefix_top_m": 64, "prefix_contexts": 4,
-		"limits": []string{"Offline composition-only, exact syllables, empty personal store; no neural reranking, no daily accuracy claim.", "Auto-annotation cannot establish general real-world reading coverage; unannotated inputs reported separately.", "Distinct strings ranked by best path, not probability summed over segmentations; folded recall uses four existing form pairs.", "Unpruned32 is computed only on production-beam32 misses; recovery count is conditional, not global unpruned recall.", "Outside unpruned top32 means ranking/candidate-budget limitation, not proven absence or a neural model's achievable gain.", "TopM64 prefix pool remains fixed; unpruned diagnostic removes Beam and TopB only.", "Cold/warm benchmark means decoder-prefix cache only, not process/model cold start. Timing is offline whole-composition search, not per-key UI latency.", "Different boundaries use the best target-constrained segmentation, not human word-boundary labels."}, "unannotated_skipped": unannotated}
-	fail(eval.WriteReport(*report, result))
+	if err := file.Close(); err != nil {
+		return err
+	}
+	result := map[string]any{"schema": 1, "data": eval.NativeProvenance(*data, input.ServerPath()), "reference": eval.ProvenanceData(*reference, *reference), "sources": sources, "split": *split, "input_sha256": hex.EncodeToString(inputHash.Sum(nil)), "seed": 1, "counts": counts, "error_layers": layers, "latency": latency, "search_stats_sum_except_max_retained_prefixes": stats, "load_and_annotate_ms": loaded.Milliseconds(), "elapsed_ms": time.Since(started).Milliseconds(), "heap_live_bytes_at_end": after.HeapAlloc, "total_allocated_bytes_including_diagnostics": after.TotalAlloc - before.TotalAlloc, "personal_loaded": false, "beam": 8, "continue": 0.5, "prefix_top_m": 64, "prefix_contexts": 4,
+		"limits": []string{"Offline composition-only, exact syllables, empty personal store; no neural reranking, no daily accuracy claim.", "Auto-annotation cannot establish general real-world reading coverage; unannotated inputs reported separately.", "Distinct strings ranked by best path, not probability summed over segmentations; folded recall uses four existing form pairs.", "Unpruned32 is computed only on production-beam32 misses; recovery count is conditional, not global unpruned recall.", "Outside unpruned top32 means ranking/candidate-budget limitation, not proven absence or a neural model's achievable gain.", "TopM64 prefix pool remains fixed; unpruned diagnostic removes Beam and TopB only.", "Cold creates a new C decoder, warm reuses its buffers. Timings exclude JSON and pipe I/O. Benchmark bytes count C search workspace requests including reallocations, excluding output. Overall heap and allocation totals cover only the Go reporting process.", "Different boundaries use the best target-constrained segmentation, not human word-boundary labels."}, "unannotated_skipped": unannotated}
+	if err := eval.WriteReport(*report, result); err != nil {
+		return err
+	}
 	fmt.Printf("cases=%d recall@8=%d @16=%d @32=%d; layers=%v\n", counts["cases"], counts["recall_at_8"], counts["recall_at_16"], counts["recall_at_32"], layers)
+	return nil
 }

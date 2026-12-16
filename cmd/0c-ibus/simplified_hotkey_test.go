@@ -34,21 +34,21 @@ func TestSimplifiedHotkeyMatchesOnlyCtrlShiftF11(t *testing.T) {
 // 什麼都不切換；開著時吃掉這個鍵，跟選單一樣即時切換：組字不動、提示列「已切換為輸出簡體字」、指示「简」，之後送出簡體。
 func TestSimplifiedHotkeySwitchesLikeTheMenu(t *testing.T) {
 	e, rec, sock := newTestEngine(t)
-	eng, saved := liveSimplifiedEngine(t)
+	eng := toyEngine(t)
 	stop := serveEngine(t, sock, eng, map[string]string{"output_simplified_live": "true"})
 	svc := e.svc
 	svc.update = parseStatus(`{"settings":{"output_simplified":false}}`)
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
-	if e.processKey(keyF11, 0, maskControl|maskShift) || svc.simplified || len(*saved) != 0 {
-		t.Fatalf("設定關著：不吃、不切換（%v %v）", svc.simplified, *saved)
+	if e.processKey(keyF11, 0, maskControl|maskShift) || svc.simplified || len(eng.simplifiedRequests()) != 0 {
+		t.Fatalf("設定關著：不吃、不切換（%v %v）", svc.simplified, eng.simplifiedRequests())
 	}
 	e.processKey(keyF11, 0, maskControl|maskShift|maskRelease)
 
 	// 在設定程式打開：0c-update 請引擎存檔退出、以新設定再起來；外殼第一次按就照新設定。
 	stop()
 	e.session.client.conn.Close()
-	eng, saved = liveSimplifiedEngine(t)
+	eng = toyEngine(t)
 	defer serveEngine(t, sock, eng, map[string]string{"output_simplified_live": "true", "simplified_hotkey": "true"})()
 	typeKeys(e, "z/ ru/3") // ㄈㄥ ㄐㄧㄥˇ
 	if e.preedit != "風景" {
@@ -62,8 +62,8 @@ func TestSimplifiedHotkeySwitchesLikeTheMenu(t *testing.T) {
 		t.Fatal("放開照舊不吃")
 	}
 	sig := rec.take()
-	if e.preedit != "風景" || e.aux != "已切換為輸出簡體字" || !svc.simplified || !slices.Equal(*saved, []bool{true}) {
-		t.Fatalf("切換後：組字 %q、提示 %q、狀態 %v、寫檔 %v", e.preedit, e.aux, svc.simplified, *saved)
+	if e.preedit != "風景" || e.aux != "已切換為輸出簡體字" || !svc.simplified || !slices.Equal(eng.simplifiedRequests(), []bool{true}) {
+		t.Fatalf("切換後：組字 %q、提示 %q、狀態 %v、切換請求 %v", e.preedit, e.aux, svc.simplified, eng.simplifiedRequests())
 	}
 	if commits := commitTexts(t, sig); len(commits) != 0 {
 		t.Fatalf("切換不送出組字：%v", commits)
@@ -89,7 +89,7 @@ func TestSimplifiedHotkeySwitchesLikeTheMenu(t *testing.T) {
 	}
 	// 再按一次切回繁體，英文模式也可以切。
 	e.toggleMode()
-	if !e.processKey(keyF11, 0, maskControl|maskShift) || svc.simplified || !slices.Equal(*saved, []bool{true, false}) {
-		t.Fatalf("切回繁體：%v %v", svc.simplified, *saved)
+	if !e.processKey(keyF11, 0, maskControl|maskShift) || svc.simplified || !slices.Equal(eng.simplifiedRequests(), []bool{true, false}) {
+		t.Fatalf("切回繁體：%v %v", svc.simplified, eng.simplifiedRequests())
 	}
 }

@@ -53,10 +53,13 @@ def run(report, entry, pump, key, type_text, expect):
             raise RuntimeError('Shell update failed: '+out[-800:])
         return json.loads(state_path.read_text()), out
 
+    digests = {}
+
     def stage(archive):
         with tarfile.open(archive) as t:
             member = next(m for m in t if m.name.endswith('/release.json'))
             release = json.load(t.extractfile(member))
+        digests[release['version']] = release['files']['bin/0c-server']
         state = {'schema': 1, 'install_id': 'private-shell-test', 'mode': 'auto', 'stage': 'prepared',
                  'last_check': datetime.now(timezone.utc).isoformat(), 'next_check': (datetime.now(timezone.utc)+timedelta(hours=1)).isoformat(),
                  'download': str(archive), 'prepared_at': '2026-10-03T00:00:00Z',
@@ -64,6 +67,8 @@ def run(report, entry, pump, key, type_text, expect):
                  'target': {'version': release['version'], 'kind': 'shell',
                             'url': 'https://test.invalid/bundle.tar.gz',
                             'sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'size': archive.stat().st_size}}
+        serial = 1 if archive.name == '0c-update-b.tar.gz' else 2
+        state['feed'] = f'https://127.0.0.1:8443/{serial}.json'
         state_path.parent.mkdir(exist_ok=True)
         state_path.write_text(json.dumps(state))
         return release['version']
@@ -102,7 +107,8 @@ def run(report, entry, pump, key, type_text, expect):
     subprocess.run(['fcitx5-remote','-s','pinyin'],check=True);pump(.3)
     entry.set_text('');type_text('ni')
     check(health()['composing']=='0' and guard()['busy'], 'other_input_method_composition_visible')
-    state,_=step('finish')
+    state,out=step('finish')
+    report['other_input_method_result']={'state':state,'output':out}
     check(state['blocked']['reason']=='engine_busy' and guard()['version']==a, 'other_input_method_blocks_shell_restart')
     expect('', 'other_input_method_not_force_committed')
     key('space');expect('你', 'other_input_method_composition_kept')
@@ -113,7 +119,38 @@ def run(report, entry, pump, key, type_text, expect):
           'manual_shell_update_preserves_composition')
     expect('', 'shell_update_does_not_force_commit')
     check(guard('ExitForUpdate', GLib.Variant('(t)', (0,))) == 'composing', 'guard_refuses_exit_with_composition')
+    focus_losses = []
+    entry.connect('focus-out-event', lambda *_: focus_losses.append(True))
     key('Return'); expect('你', 'held_composition_commits_normally')
+
+    def resume(text, expected, name):
+        check(not focus_losses and entry.has_focus() and entry.get_toplevel().is_active(), name + '_focus')
+        check(health()['executable_sha256'] == digests[b], name + '_engine_digest')
+        events = report.setdefault('resume_events', {})
+        events[name] = []
+        start = time.monotonic()
+        def record(kind, value):
+            events[name].append([round((time.monotonic()-start)*1000), kind, value])
+        handlers = [
+            entry.connect('key-press-event', lambda _, e: record('press', e.keyval)),
+            entry.connect('key-release-event', lambda _, e: record('release', e.keyval)),
+            entry.connect('preedit-changed', lambda _, s: record('preedit', s)),
+            entry.connect('changed', lambda widget: record('text', widget.get_text())),
+        ]
+        try:
+            type_text(text); key('Return')
+            record('check', entry.get_text())
+            observed = entry.get_text()
+            if observed != expected:
+                # 保留原本的失敗，額外記錄後續事件，區分延遲和沒有送達。
+                pump(1)
+                record('after_1s', entry.get_text())
+                raise RuntimeError(f'{name}: expected {expected!r}, got {observed!r}, after 1s {entry.get_text()!r}')
+            expect(expected, name)
+        finally:
+            for handler in handlers:
+                entry.disconnect(handler)
+
     # 組字完成後，仍在使用時不自動重啟。
     state, _ = step('auto')
     check(state['blocked']['reason'] == 'waiting_idle', 'automatic_shell_waits_for_idle')
@@ -147,7 +184,7 @@ def run(report, entry, pump, key, type_text, expect):
     check(guard()['version'] == b and health()['version'] == b, 'both_shell_and_engine_version_b_verified')
     check((base / 'user.json').read_bytes() == before, 'shell_update_keeps_personal_store')
     check(not (base/'update/shell-restart.json').exists(), 'shell_update_transaction_finished')
-    entry.set_text(''); type_text('su3cl3');key('Return');expect('你好', 'same_gtk_connection_types_after_shell_reload')
+    resume('cl3', '你好', 'same_gtk_connection_types_after_shell_reload')
     # 故障版通過安裝但 health 版本錯誤，須回復並恢復同一桌面。
     fault = Path('/tmp/0c-update-f.tar.gz')
     if fault.exists():
@@ -159,5 +196,5 @@ def run(report, entry, pump, key, type_text, expect):
         check(state['stage'] == 'failed' and f in state.get('failed', []), 'bad_shell_version_suspended')
         check(guard()['version'] == b and health()['version'] == b, 'bad_shell_restores_previous_shell_and_engine')
         check((base/'user.json').read_bytes() == before, 'shell_failure_keeps_personal_store')
-        entry.set_text('');type_text('su3cl3');key('Return');expect('你好', 'typing_after_shell_failure_rollback')
+        resume('su3cl3', '你好你好', 'typing_after_shell_failure_rollback')
     report['shell_update'] = {'from': a, 'to': b, 'logout': False, 'test_idle_seconds': 2}

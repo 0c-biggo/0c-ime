@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -27,9 +26,6 @@ func TestNativePunctPackageIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	if !w.waitReady(10 * time.Second) {
-		t.Fatalf("punctuation worker: %s (%s)", w.State(), w.Reason())
-	}
 	long := []rune(strings.Repeat("今天天氣真好我們一起去公園散步好不好如果你沒有時間我們也可以改天再約", 8))
 	for _, c := range []struct {
 		text   string
@@ -66,98 +62,13 @@ func punctHeader(t *testing.T, dir string) qselHeader {
 func openTestPunct(t *testing.T, mode string, timeout time.Duration) (*PunctWorker, error) {
 	dir := writePackage(t, kindPunct, nil)
 	h := punctHeader(t, dir)
-	w, err := openPunct(PunctConfig{Package: dir, Threads: 1, Timeout: timeout}, func() *exec.Cmd {
+	return openPunct(PunctConfig{Package: dir, Threads: 1, Timeout: timeout}, func() *exec.Cmd {
 		return nativeChild(mode, h, len(PunctLabels))
 	})
-	if err == nil && !w.waitReady(10*time.Second) {
-		t.Fatal("punct worker did not become ready")
-	}
-	return w, err
 }
 
 // 假 worker 在字表第奇數個字（天）之後給「，」0.9。
 const punctText = "今天氣"
-
-// 啟動在背景進行：開啟後立即可用，就緒前的提交照原文送出，不等待 Python 載入模型。
-func TestPunctStartupDoesNotBlock(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses sh to delay the fake worker")
-	}
-	dir := writePackage(t, kindPunct, nil)
-	h := punctHeader(t, dir)
-	started := time.Now()
-	w, err := openPunct(PunctConfig{Package: dir, Threads: 1, Timeout: 200 * time.Millisecond}, func() *exec.Cmd {
-		cmd := nativeChild("ok", h, len(PunctLabels))
-		cmd.Args = append([]string{"sh", "-c", "sleep 1; exec \"$0\" \"$@\""}, cmd.Args...)
-		cmd.Path = "/bin/sh"
-		return cmd
-	})
-	if err != nil || time.Since(started) > 500*time.Millisecond {
-		t.Fatalf("open blocked on worker startup: %v %v", err, time.Since(started))
-	}
-	if _, err = w.Punctuate(punctText); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("before ready the commit must go through unchanged: %v", err)
-	}
-	if state := w.State(); state != "loading" {
-		t.Fatalf("background start must report loading: %s", state)
-	}
-	if !w.waitReady(10 * time.Second) {
-		t.Fatal("worker never became ready")
-	}
-	if edits, err := w.Punctuate(punctText); err != nil || len(edits) != 1 {
-		t.Fatalf("after ready: %v %v", edits, err)
-	}
-	if state := w.State(); state != "ready" {
-		t.Fatalf("ready punct worker: %s", state)
-	}
-	w.Close()
-	if state := w.State(); state != "closed" {
-		t.Fatalf("closed punct worker: %s", state)
-	}
-}
-
-func TestPunctStateReportsStartupFailure(t *testing.T) {
-	dir := writePackage(t, kindPunct, nil)
-	h := punctHeader(t, dir)
-	w, err := openPunct(PunctConfig{Package: dir, Threads: 1, Timeout: 100 * time.Millisecond}, func() *exec.Cmd {
-		return nativeChild("silent_exit", h, len(PunctLabels)) // 沒有 ready 握手，行程直接結束
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer w.Close()
-	for deadline := time.Now().Add(5 * time.Second); w.State() != "fallback"; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("failed background startup did not report fallback")
-		}
-	}
-	if _, err := w.Punctuate(punctText); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("failed worker should preserve original text: %v", err)
-	}
-	if reason := w.Reason(); reason != ReasonFailed {
-		t.Fatalf("startup failure reason: %q", reason)
-	}
-}
-
-func TestPunctStateDetectsExitBeforeNextCommit(t *testing.T) {
-	w, err := openTestPunct(t, "ok", 100*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer w.Close()
-	p := w.proc
-	if err := p.cmd.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-p.done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("punct worker did not exit")
-	}
-	if state := w.State(); state != "fallback" {
-		t.Fatalf("exited punct worker still reported ready before next commit: %s", state)
-	}
-}
 
 func TestPunctWorkerScoresAndFallsBack(t *testing.T) {
 	w, err := openTestPunct(t, "ok", 200*time.Millisecond)
@@ -179,7 +90,7 @@ func TestPunctWorkerScoresAndFallsBack(t *testing.T) {
 			t.Fatalf("timeout err=%v", err)
 		}
 	}
-	if s := w.Stats(); s.Timeouts != 2 || s.Unavailable != 0 || w.proc.dead {
+	if s := w.stats; s.Timeouts != 2 || s.Unavailable != 0 || w.proc.dead {
 		t.Fatalf("stats %+v dead=%v", s, w.proc.dead)
 	}
 	w.Close()

@@ -1,6 +1,6 @@
 # 靈犀注音（0c）：Linux Fcitx5
 
-這個 addon 載入在 fcitx5 行程裡，只做按鍵轉換與顯示；所有輸入法行為都在行程外的 `0c-server`（Go）。addon 第一次需要時自動啟動 server；server 當掉時，下一個按鍵會自動重連並重播這次組字的請求，組字不會遺失；server 無法使用時按鍵直接放行，不會卡住應用程式。
+這個 addon 載入在 fcitx5 行程裡，只做按鍵轉換與顯示；所有輸入法行為都在行程外的 `0c-server`（C17）。addon 第一次需要時自動啟動 server；server 當掉時，下一個按鍵會自動重連並重播這次組字的請求，組字不會遺失；server 無法使用時按鍵直接放行，不會卡住應用程式。
 
 ## 建置與安裝（全部裝在家目錄，不寫入系統目錄）
 
@@ -15,8 +15,8 @@ GNOME／Yaru 會替 Kimpanel 的狀態圖示再加左右留白。完整套件與
 兩種安裝方式共用 `~/.local/share/0c/gnome/kimpanel-spacing.js` 片段及 `kimpanel-spacing.json` 雜湊紀錄，讓完整套件安裝器能辨認並撤回 `make upgrade` 加入的修正；`make upgrade` 不改寫完整套件收據。回復降版時，若接線仍相容，會補回原修正區塊並保留其他修改；已更換接線或另行修改修正區塊則保留原檔。
 
 ```sh
-sudo apt install libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev   # 只有這一步需要 sudo
-make test           # 以真的 0c-server 測試用戶端（不需要上面的套件）
+sudo apt install build-essential python3 libssl-dev libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev   # 只有這一步需要 sudo
+make test           # Go 編譯測試字典，C17 引擎執行測試，不需要 Fcitx5 開發套件
 make                # 建出 build/lib0c.so
 make install        # 0c-server → ~/.local/bin；addon → ~/.local/lib/fcitx5、~/.local/share/fcitx5
 make install-data   # 桌面預算版資料包 → ~/.local/share/zuin/data（需要先依 data/README 準備資料）
@@ -106,6 +106,8 @@ gdbus call --session --dest org.fcitx.Fcitx5 --object-path /controller --method 
 - 失焦（點到別處、換視窗）時，組字由 Fcitx5 前端或應用程式自己照畫面送出（GTK／Qt 前端的 `ClientUnfocusCommit`，其他前端由 Fcitx5 伺服器端送出），外殼只讓核心完成同一段組字、不再提交。未打完的注音（快照分段的 `unfinished`，#322）與加詞標示的【】一樣標 `DontCommit`，所以只送出已組好的字，跟切換輸入法、核心的 commit 請求一致；Fcitx5 5.1.7（fcitx5-gtk 5.1.1、fcitx5-qt 5.1.4）起的 GTK3／GTK4／Qt5／Qt6 前端與伺服器端提交都照這個旗標。按 Enter 照畫面原樣送出。
 - Tab 補全顯示在提示列，不放進應用程式的組字區。應用程式不顯示組字、組字改畫在面板上時，提示列（含通知、候選標題與頁碼）移到組字下面另起一列，不與組字擠在同一列（#136）。一般建議接在目前字形後；同音替換由使用者按 Tab 要求，明示「小龍 → 小籠包」，再次 Tab 才接受，不跨手選鎖定。見 上下文候選與同音補全。個人補全依選字行為、上下文、近期與跨日使用證據調整，沒有固定「打滿幾次」門檻；較久沒用的偏好會逐漸衰減，詞條仍保留。見 個人詞彙設計。
 
+開發版的 `make install` 和 `make upgrade` 把 `cmd/0c-update` 另建為 `~/.local/bin/0c-vocab-api`，開啟本機詞庫 API 時才由引擎啟動。這樣開發版不會覆寫正式套件的更新工具。完整套件和系統安裝直接使用引擎旁的 `0c-update`。
+
 ## 隔離桌面驗收
 
 已有完整預覽包時，在 repo 根目錄執行：
@@ -114,9 +116,11 @@ gdbus call --session --dest org.fcitx.Fcitx5 --object-path /controller --method 
 python3 platforms/linux-fcitx5/test/desktop_test.py --bundle <解壓套件目錄>
 ```
 
+要驗證換版，另加 `--shell-update <新版套件.tar.gz> --shell-updater <新版的 0c-update> --shell-fault <故障版套件.tar.gz>`。新版與故障版以 `--preview --e2etest` 建置，故障版另加 `--e2e-fault version-mismatch`。測試會用 Go 建置本機簽章索引工具及 HTTPS 服務，並用 Fcitx5 拼音驗證其他輸入法組字時不重啟。
+
 需要 bubblewrap、Xvfb、D-Bus、Fcitx5 及 GTK3 輸入模組、Python GI、libXtst。工具以私有家目錄掛載、PID／網路／IPC namespace、D-Bus 與 Xvfb 執行；不變更目前的桌面或個人詞庫。結果自動寫入 `build/linux/validation/`，也可用 `--result` 指定新目錄。
 
-檢查全新設定安裝、GTK 中文提交／取消／候選／Tab／右 Shift／密碼欄位、預設關閉 trace，以及更新、回復、解除安裝保留詞庫。這是現有系統函式庫上的 X11／GTK 驗收，不代表其他發行版、Wayland 或 ARM64 已驗證。
+檢查全新設定安裝、GTK 中文提交／失焦提交／取消／候選／Tab／右 Shift／密碼欄位、預設關閉 trace，以及更新、回復、解除安裝保留詞庫。這是現有系統函式庫上的 X11／GTK 驗收，不代表其他發行版、Wayland 或 ARM64 已驗證。
 
 切換中英的 Shift 按下與放開都必須交還應用程式（#165：GNOME Wayland 上 VS Code 經 GNOME Shell 的 IBus 介面收鍵，放開被吃掉就以為 Shift 沒放開）。不需要套件，在拋棄式容器裡用建好的 `lib0c.so` 驗：
 

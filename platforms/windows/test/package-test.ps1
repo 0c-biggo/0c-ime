@@ -9,48 +9,25 @@ $server = Join-Path $bundle "0c-server.exe"
 if ($LASTEXITCODE -ne 0) { throw "套件驗證失敗" }
 & $server -check-data -data (Join-Path $bundle "data")
 if ($LASTEXITCODE -ne 0) { throw "字典驗證失敗" }
-$temp = Join-Path ([IO.Path]::GetTempPath()) ("0c-test-" + [guid]::NewGuid().ToString("N"))
-New-Item -ItemType Directory $temp | Out-Null
-$pipe = "\\.\pipe\0c-test-" + [guid]::NewGuid().ToString("N")
-$previousPipe = $env:ZUIN_TEST_PIPE
-$process = $null
 Push-Location $root
 try {
     go test ./...
     if ($LASTEXITCODE -ne 0) { throw "Go 測試失敗" }
+    $oldNativeBin = $env:ZC_NATIVE_BIN
+    try {
+        $env:ZC_NATIVE_BIN = $bundle
+        go test -count=1 -run '^TestVocabOffline' ./cmd/0c-update
+        if ($LASTEXITCODE -ne 0) { throw "套件引擎離線詞彙測試失敗" }
+        go test -tags nativegolden -count=1 ./cmd/0c-cli ./cmd/0c-reading-eval ./cmd/0c-cross-eval ./cmd/0c-context-recall-eval ./cmd/0c-context-eval ./cmd/0c-recall-eval ./cmd/0c-incremental-cases ./cmd/0c-single-gate ./cmd/0c-personal-sim ./cmd/0c-personal-eval ./cmd/0c-eval ./cmd/0c-fuzzy-eval ./internal/fuzzyeval ./internal/nativeinput ./internal/eval ./internal/datapack ./core/behavior
+        if ($LASTEXITCODE -ne 0) { throw "套件引擎 CLI 測試失敗" }
+        go test -tags nativegolden -count=1 -run '^TestPortFuzzyEval$' ./internal/nativecheck
+        if ($LASTEXITCODE -ne 0) { throw "模糊音神經評測失敗" }
+    } finally { $env:ZC_NATIVE_BIN = $oldNativeBin }
     go vet ./...
     if ($LASTEXITCODE -ne 0) { throw "Go vet 失敗" }
-    $arguments = @('-data', ('"' + (Join-Path $bundle "data") + '"'),
-                   '-user', ('"' + (Join-Path $temp "user.json") + '"'), '-socket', $pipe)
-    $process = Start-Process -FilePath $server -ArgumentList $arguments -PassThru -NoNewWindow `
-        -RedirectStandardOutput (Join-Path $temp "server.out") -RedirectStandardError (Join-Path $temp "server.err")
-    # 等待此測試自己的管道；避免 cargo 測試在 server 啟動前連線。
-    $ready = $false
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
-        if ($process.HasExited) { throw "測試引擎提前結束：$(Get-Content (Join-Path $temp 'server.err') -Raw)" }
-        $client = [IO.Pipes.NamedPipeClientStream]::new('.', $pipe.Substring(9), [IO.Pipes.PipeDirection]::InOut)
-        try { $client.Connect(1000); $ready = $true; break } catch [TimeoutException] { } finally { $client.Dispose() }
-    }
-    if (-not $ready) { throw "測試管道啟動逾時" }
-    $env:ZUIN_TEST_PIPE = $pipe
-    Push-Location (Join-Path $root "platforms\windows")
-    try {
-        # Windows PowerShell 5.1 在外層重新導向紀錄時，會把 Cargo 的一般 stderr
-        # 編譯進度視為 NativeCommandError；仍以 Cargo 的結束碼判斷測試結果。
-        $savedErrorAction = $ErrorActionPreference
-        try {
-            $ErrorActionPreference = 'Continue'
-            cargo test --locked --release --target x86_64-pc-windows-msvc
-        } finally { $ErrorActionPreference = $savedErrorAction }
-        if ($LASTEXITCODE -ne 0) { throw "Rust／管道整合測試失敗" }
-    } finally { Pop-Location }
+    & (Join-Path $PSScriptRoot 'session-test.ps1') -BundleDir $bundle
     # 測試引擎（含內附神經 worker）執行後，套件內容不得改變；否則安裝後的收據核對會失敗。
     & $updater verify -bundle $bundle
     if ($LASTEXITCODE -ne 0) { throw "執行後套件內容改變（例如寫入 bytecode）" }
     Write-Host "套件、Go 與 Rust 管道測試通過；TSF 桌面操作與註冊／回復仍須另外驗收。"
-} finally {
-    $env:ZUIN_TEST_PIPE = $previousPipe
-    if ($null -ne $process -and -not $process.HasExited) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue }
-    Pop-Location
-    Write-Host "測試資料與紀錄：$temp"
-}
+} finally { Pop-Location }

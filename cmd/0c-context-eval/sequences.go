@@ -2,15 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/layout"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
 	"github.com/0c-biggo/0c-ime/internal/eval"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
 type sequenceCase struct {
@@ -27,7 +26,7 @@ type sequenceCase struct {
 	} `json:"steps"`
 }
 
-func runSequences(data, path string) error {
+func runSequences(server, data, path string) (err error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -36,34 +35,29 @@ func runSequences(data, path string) error {
 	if err = json.Unmarshal(b, &cases); err != nil {
 		return err
 	}
-	loaded, err := datadir.Open(data)
+	input, err := nativeinput.OpenEvaluator(server, data)
 	if err != nil {
 		return err
 	}
-	provenance := eval.Provenance(data)
+	defer func() { err = errors.Join(err, input.Close()) }()
+	provenance := eval.NativeProvenance(data, input.ServerPath())
 	failures := 0
 	for _, c := range cases {
-		e := engine.New(loaded.Model.Lex, loaded.Model.LM)
-		id := e.OpenSession()
-		do := func(r proto.Request) proto.Snapshot {
-			s, err := e.Do(id, r)
-			if err != nil {
-				panic(err)
-			}
-			return s
+		// 舊版 engine.New 使用固定預設權重，不採用資料包的前文權重。
+		if err := input.Fresh(0.1); err != nil {
+			return err
 		}
+		do := input.Do
 		var steps []map[string]any
 		pass := true
 		for i, step := range c.Steps {
-			var snap proto.Snapshot
-			for _, y := range zhuyin.ParseReading(step.Reading) {
+			ys := zhuyin.ParseReading(step.Reading)
+			for _, y := range ys {
 				if !y.Legal() {
 					return fmt.Errorf("%s step %d 非法讀音 %s", c.ID, i, y)
 				}
-				for _, k := range layout.Standard.Keys(y) {
-					snap = do(proto.Request{Type: proto.Key, Key: string(k)})
-				}
 			}
+			snap := input.Type(ys)
 			if selection := step.Select; selection != nil {
 				do(proto.Request{Type: proto.Cursor, To: selection.At})
 				snap = do(proto.Request{Type: proto.Candidates, Length: len([]rune(selection.Text))})
@@ -82,6 +76,9 @@ func runSequences(data, path string) error {
 					}
 					snap = do(proto.Request{Type: proto.Page, Index: cl.Page + 1})
 				}
+				if err := input.Err(); err != nil {
+					return err
+				}
 				if !found {
 					return fmt.Errorf("%s step %d 找不到候選 %s", c.ID, i, selection.Text)
 				}
@@ -91,6 +88,9 @@ func runSequences(data, path string) error {
 			if step.Request != nil {
 				snap = do(*step.Request)
 			}
+			if err := input.Err(); err != nil {
+				return err
+			}
 			got := snap.Text()
 			if snap.Commit != "" {
 				got = snap.Commit
@@ -99,13 +99,17 @@ func runSequences(data, path string) error {
 			pass = pass && ok
 			steps = append(steps, map[string]any{"step": i, "shown": got, "want": step.Want, "checked": step.Want != "", "pass": ok})
 		}
-		if c.NoLearning && e.Model.Store.Total != 0 {
+		total, err := input.Total()
+		if err != nil {
+			return err
+		}
+		if c.NoLearning && total != 0 {
 			pass = false
 		}
 		if !pass {
 			failures++
 		}
-		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"id": c.ID, "runtime": provenance, "personal_loaded": false, "semantic_selection": true, "steps": steps, "learned_weight": e.Model.Store.Total, "pass": pass}); err != nil {
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"id": c.ID, "runtime": provenance, "personal_loaded": false, "semantic_selection": true, "steps": steps, "learned_weight": total, "pass": pass}); err != nil {
 			return err
 		}
 	}

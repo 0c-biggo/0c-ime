@@ -379,6 +379,9 @@ func updateTaskXML(username, uid, base string) string {
 // engineTaskXML：登入時立即以穩定副本執行 `engine`，引擎在使用者第一次打字前就常駐。
 // 沙箱應用程式（Windows 搜尋框等 AppContainer）裡的 TSF DLL 不能啟動程式，只能連上已在執行的引擎。
 // 優先順序 4 是一般；引擎由 startEngine 明確以一般優先順序啟動。
+// 引擎管道就緒後，工作還在處理候選窗。這時若版本檢查失敗，回復原版會再叫一次工作。
+// IgnoreNew 會回報已接受卻丟掉第二次啟動（事件 322）。排隊又可能等滿上一輪的 15 秒。
+// 允許登入工作同時執行，由 ensureEngine 檢查管道，引擎本身仍以寫入鎖和獨佔管道限制單一實例。
 func engineTaskXML(username, uid, base string) string {
 	command, args := launchCommand(base, "engine")
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>
@@ -389,7 +392,7 @@ func engineTaskXML(username, uid, base string) string {
   </Triggers>
   <Principals><Principal id="Author"><UserId>%[2]s</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>

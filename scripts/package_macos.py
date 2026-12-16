@@ -126,11 +126,7 @@ def build(args):
             make.append(f"NEURAL_DIR={neural}")
         if settings_app:
             make.append(f"SETTINGS_APP={settings_app.resolve()}")
-        env = dict(target, GOFLAGS=f"-ldflags=-X=main.buildVersion={args.version}")
-        if os.sep in args.go:
-            # The Makefile builds 0c-server with the go found on PATH.
-            env["PATH"] = str(Path(args.go).resolve().parent) + os.pathsep + env.get("PATH", "")
-        subprocess.run(make, check=True, env=env)
+        subprocess.run(make, check=True)
         subprocess.run([str(PLATFORM / "build/0c-server"), "-check-data", "-data", str(sealed)], check=True)
         # ditto keeps the signature intact; the bundle contains no links.
         subprocess.run(["ditto", str(PLATFORM / "build/0c.app"), str(stage / "0c.app")], check=True)

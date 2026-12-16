@@ -1,8 +1,15 @@
 package main
 
-import "path/filepath"
+import (
+	"path/filepath"
 
-func installedDataDir(string) string { return filepath.Join(installedApp(), "Contents/Resources/data") }
+	"github.com/0c-biggo/0c-ime/internal/enginedir"
+)
 
-// activeDataDir：macOS 只有一種安裝，照 dataPackDir 的找法。
-func activeDataDir(string) (string, bool) { return "", false }
+func offlineEngine(base string) (string, string) {
+	if exe, data, ok := enginedir.Resolve(base); ok {
+		return exe, data
+	}
+	app := installedApp()
+	return filepath.Join(app, "Contents/MacOS/0c-server"), filepath.Join(app, "Contents/Resources/data")
+}

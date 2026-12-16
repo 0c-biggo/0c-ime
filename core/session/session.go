@@ -290,11 +290,10 @@ type Session struct {
 	nearShown       map[int]string // 近音保底時避開沒有字的音節、其餘各段照常解出的字（decodeAroundUnreadable）
 	rejected        []personal.RejectedSeg
 	paused          bool
-	private         bool         // 敏感欄位組字持續到清空，切回普通欄位也不把殘留文字學進去
-	localBlocked    bool         // 暫停／敏感狀態進入後，本次組字不恢復暫時證據
-	english         bool         // 英文模式：有組字時英數留在組字區，空白時交還應用程式
-	autoLog         []AutoChange // 目前顯示路徑中的自動近音修正（診斷用，每次重新解碼時重建）
-	nearReading     bool         // 精確讀音解不出路徑，目前只因近音可成詞而收進組字；顯示保底（已顯示的字照舊，其餘原樣注音）
+	private         bool // 敏感欄位組字持續到清空，切回普通欄位也不把殘留文字學進去
+	localBlocked    bool // 暫停／敏感狀態進入後，本次組字不恢復暫時證據
+	english         bool // 英文模式：有組字時英數留在組字區，空白時交還應用程式
+	nearReading     bool // 精確讀音解不出路徑，目前只因近音可成詞而收進組字；顯示保底（已顯示的字照舊，其餘原樣注音）
 
 	path           []decode.Seg
 	basePath       []decode.Seg // 不含暫時證據的路徑，鄰詞證據不得從自己的推測反覆累加
@@ -674,13 +673,6 @@ func (s *Session) capsLockChanged(on bool) (bool, string) {
 	}
 	return true, commit
 }
-
-// CapsLockOn 回報外殼最近一次 caps_lock 請求是開啟（#173；設定關閉時一律 false）。全部共用時引擎據此讓 Caps Lock
-// 開著的輸入框不跟上別的輸入框切回的注音。
-func (s *Session) CapsLockOn() bool { return s.capsLock }
-
-// EnglishMode 回報目前是否為英文模式（引擎在「全部共用」時用來同步各輸入框，#115）。
-func (s *Session) EnglishMode() bool { return s.english }
 
 func (s *Session) key(k string) (handled bool, commit string) {
 	if s.paletteUndo != nil && k != proto.KeyBackspace {
@@ -1873,7 +1865,7 @@ func (s *Session) selectCandidate(id int) bool {
 	}
 	start, length := s.cand.span(id)
 	c := s.cand.items[id].Entry
-	shown, auto := s.path, s.autoLog
+	shown := s.path
 	var rejected *[]personal.RejectedSeg
 	if s.nineSegTouches(start, start+length) {
 		// 自動切字：照選的詞的讀音切開、固定那幾顆鍵，詞的字數可以跟原本的音節數不同（nine_segment.go）。
@@ -1886,7 +1878,7 @@ func (s *Session) selectCandidate(id int) bool {
 		}
 		s.cand = cand
 		var rej []personal.RejectedSeg
-		shown, auto, rej = reshown(shown, auto, start, length, n, c.Surface)
+		shown, rej = reshown(shown, start, length, n, c.Surface)
 		rejected = &rej
 		length = n
 	}
@@ -1903,20 +1895,20 @@ func (s *Session) selectCandidate(id int) bool {
 		}
 	}
 	s.cand = nil
-	s.lockSelectionShown(start, lock, c.Correction, shown, auto, rejected)
+	s.lockSelectionShown(start, lock, c.Correction, shown, rejected)
 	return true
 }
 
 // lockSelection 鎖定手選的詞並重新解碼；被換掉的原區段記下來供學習使用。
 func (s *Session) lockSelection(start int, lock decode.Lock, correction bool) {
-	s.lockSelectionShown(start, lock, correction, s.path, s.autoLog, nil)
+	s.lockSelectionShown(start, lock, correction, s.path, nil)
 }
 
-// lockSelectionShown 同 lockSelection，shown、auto 是使用者選字時畫面上的路徑與自動修正；rejected 非 nil 時是
+// lockSelectionShown 同 lockSelection，shown 是使用者選字時畫面上的路徑；rejected 非 nil 時是
 // 被換掉的詞（自動切字改了切法時，呼叫端用 reshown 換到新的位置），nil 時照 shown 找。
-func (s *Session) lockSelectionShown(start int, lock decode.Lock, correction bool, shown []decode.Seg, auto []AutoChange, rejected *[]personal.RejectedSeg) {
+func (s *Session) lockSelectionShown(start int, lock decode.Lock, correction bool, shown []decode.Seg, rejected *[]personal.RejectedSeg) {
 	end := start + lock.Len
-	shown, auto = slices.Clone(shown), slices.Clone(auto)
+	shown = slices.Clone(shown)
 	if rejected != nil {
 		s.rejected = append(s.rejected, *rejected...)
 	} else {
@@ -1932,7 +1924,7 @@ func (s *Session) lockSelectionShown(start int, lock decode.Lock, correction boo
 		}
 	}
 	s.locks[start] = lock
-	s.refreshSelection(shown, auto, decode.Seg{Word: lock.Word, Start: start, End: end, Correction: correction, Matched: lock.Matched})
+	s.refreshSelection(shown, decode.Seg{Word: lock.Word, Start: start, End: end, Correction: correction, Matched: lock.Matched})
 }
 
 // fixWord 是不經候選視窗的手選：觸控從句首清單點詞時，外殼已經知道詞與位置，
@@ -1950,7 +1942,7 @@ func (s *Session) fixWord(start, length int, word string) bool {
 	saved := *s
 	s.syls, s.locks = slices.Clone(s.syls), maps.Clone(s.locks)
 	s.literals, s.displayed = maps.Clone(s.literals), maps.Clone(s.displayed)
-	s.rejected, s.autoLog = slices.Clone(s.rejected), slices.Clone(s.autoLog)
+	s.rejected = slices.Clone(s.rejected)
 	fail := func() bool {
 		*s = saved
 		return false
@@ -2220,7 +2212,6 @@ func (s *Session) reset() {
 	s.displayed = nil
 	s.nearShown = nil
 	s.nearReading = false
-	s.autoLog = nil
 }
 
 func (s *Session) snapshot() proto.Snapshot {

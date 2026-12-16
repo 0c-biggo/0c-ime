@@ -31,6 +31,13 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 ROLES = ("installer", "archive")
 
 
+def release_stage(version, channel):
+    """1.0.0 起正式版沿用既有更新通道，顯示階段由版本決定。"""
+    if channel == "public-beta" and re.fullmatch(r"[1-9][0-9]*\.[0-9]+\.[0-9]+", version):
+        return "stable"
+    return channel
+
+
 def check_item(version, item):
     """官網原樣顯示項目：只允許純文字與使用 https 完整網址的行內連結。"""
     for _, url in LINK.findall(item):
@@ -187,8 +194,9 @@ def build(feed, uploads, changelog, published, withdrawn_reason=None, history=No
     version = feed["version"]
     if not changelog or changelog[0]["version"] != version:
         raise ValueError(f"CHANGELOG.md 最新的已上架版本須為 {version}（目前為 {changelog[0]['version'] if changelog else '無'}）")
-    if feed["channel"] != changelog[0]["stage"]:
-        raise ValueError(f"索引通道 {feed['channel']} 與 CHANGELOG 的 {changelog[0]['stage']} 不符")
+    stage = release_stage(version, feed["channel"])
+    if stage != changelog[0]["stage"]:
+        raise ValueError(f"{version} 在 {feed['channel']} 的發布階段應為 {stage}，與 CHANGELOG 的 {changelog[0]['stage']} 不符")
     platforms = {}
     for name, url, digest, size in uploads:
         kind = classify(name, version)

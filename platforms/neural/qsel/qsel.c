@@ -275,6 +275,12 @@ static int map_file(const char *path, uint8_t **out, size_t *len) {
         errno = e;
         return QSEL_EIO;
     }
+    /* 32 位元平台：off_t 可能是 64 位元（_FILE_OFFSET_BITS=64），size_t 只有 32 位元，轉型會截斷成只映射前段 */
+    if ((uintmax_t)st.st_size > SIZE_MAX) {
+        close(fd);
+        errno = EFBIG;
+        return QSEL_EIO;
+    }
     void *p = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_SHARED, fd, 0);
     int e = errno;
     close(fd);
@@ -586,7 +592,7 @@ static void dequant(const q4mat *w, int n0, int nr, float *panel) {
     if (nr < NT) memset(panel + (size_t)nr * w->k, 0, (size_t)(NT - nr) * w->k * 4);
 }
 
-static size_t xt_floats(int rows, int k) { return (size_t)((rows + 7) / 8) * 8 * (size_t)k; }
+static uint64_t xt_floats(uint64_t rows, uint64_t k) { return (rows + 7) / 8 * 8 * k; }
 
 #ifndef QSEL_ACCELERATE
 /* Activations go k-major in tiles of 8 rows: tile t is rows 8t..8t+7 as [k][8],
@@ -1211,40 +1217,45 @@ typedef struct {
         sm, logits, total;
 } layout_t;
 
-static size_t al(size_t n) { return (n + 63) & ~(size_t)63; }
+static uint64_t al(uint64_t n) { return (n + 63) & ~(uint64_t)63; }
 
+/* 各區段的大小與位移用 uint64_t 算：維度都有上限（MAX_L、D ≤ 4096、inter ≤ 16384、vocab ≤ 2^24、
+ * threads ≤ 64、RN ≤ MAX_TARGETS），單項乘積不超過 2^34，合計也遠小於 2^64；但 32 位元平台的 size_t
+ * 只有 32 位元，合計可能放不下。放不下時 total 設成 SIZE_MAX，配置一定失敗（QSEL_ENOMEM），
+ * 不會配置一塊被截斷的小緩衝再寫出界。 */
 static void plan(const qsel_model *m, int64_t L, int64_t P, int64_t RN, int64_t nnz, layout_t *w) {
-    size_t D = (size_t)m->D, T = (size_t)m->threads, half = (size_t)m->hd / 2;
-    size_t kmax = (size_t)(m->inter > m->D ? m->inter : m->D);
-    size_t chunks = m->kind == QSEL_SELECT ? ((size_t)m->vocab + VCHUNK - 1) / VCHUNK : 0;
-    size_t mrows = (size_t)(L < MLP_ROWS ? L : MLP_ROWS);
-    size_t off = 0;
-#define AT(f, bytes) do { w->f = off; off += al(bytes); } while (0)
-    AT(x, (size_t)L * D * 4);
-    AT(h, (size_t)L * D * 4);
-    AT(q, (size_t)L * D * 4);
-    AT(k, (size_t)L * D * 4);
-    AT(v, (size_t)L * D * 4);
+    uint64_t D = (uint64_t)m->D, T = (uint64_t)m->threads, half = (uint64_t)m->hd / 2;
+    uint64_t kmax = (uint64_t)(m->inter > m->D ? m->inter : m->D);
+    uint64_t chunks = m->kind == QSEL_SELECT ? ((uint64_t)m->vocab + VCHUNK - 1) / VCHUNK : 0;
+    uint64_t mrows = (uint64_t)(L < MLP_ROWS ? L : MLP_ROWS);
+    uint64_t off = 0;
+    memset(w, 0, sizeof *w);
+#define AT(f, bytes) do { w->f = (size_t)off; off += al(bytes); } while (0)
+    AT(x, (uint64_t)L * D * 4);
+    AT(h, (uint64_t)L * D * 4);
+    AT(q, (uint64_t)L * D * 4);
+    AT(k, (uint64_t)L * D * 4);
+    AT(v, (uint64_t)L * D * 4);
     {
-        size_t a = xt_floats((int)L, (int)D), b = xt_floats((int)mrows, m->inter);
+        uint64_t a = xt_floats((uint64_t)L, D), b = xt_floats(mrows, (uint64_t)m->inter);
         AT(xt, (a > b ? a : b) * 4);
     }
-    AT(mlp_up, mrows * 2 * (size_t)m->inter * 4);
-    AT(mlp_gate, mrows * (size_t)m->inter * 4);
+    AT(mlp_up, mrows * 2 * (uint64_t)m->inter * 4);
+    AT(mlp_gate, mrows * (uint64_t)m->inter * 4);
     AT(panels, T * ACC_NT * kmax * 4);
-    AT(rowbuf, T * (size_t)L * 4);
-    AT(cosv, (size_t)L * half * 4);
-    AT(sinv, (size_t)L * half * 4);
-    AT(rowptr, ((size_t)L + 1) * 4);
-    AT(cols, (size_t)nnz * 4);
-    AT(tsort, (size_t)RN * 3 * 4);
+    AT(rowbuf, T * (uint64_t)L * 4);
+    AT(cosv, (uint64_t)L * half * 4);
+    AT(sinv, (uint64_t)L * half * 4);
+    AT(rowptr, ((uint64_t)L + 1) * 4);
+    AT(cols, (uint64_t)nnz * 4);
+    AT(tsort, (uint64_t)RN * 3 * 4);
     AT(tstart, (chunks + 1) * 4);
-    AT(tlogit, (size_t)RN * 4);
-    AT(mx, chunks * (size_t)P * 4);
-    AT(sm, chunks * (size_t)P * 4);
-    AT(logits, T * (size_t)P * VCHUNK * 4);
+    AT(tlogit, (uint64_t)RN * 4);
+    AT(mx, chunks * (uint64_t)P * 4);
+    AT(sm, chunks * (uint64_t)P * 4);
+    AT(logits, T * (uint64_t)P * VCHUNK * 4);
 #undef AT
-    w->total = off;
+    w->total = off > SIZE_MAX ? SIZE_MAX : (size_t)off;
 }
 
 size_t qsel_workspace_bytes(const qsel_model *m, int64_t L, int64_t P, int64_t R, int64_t N) {
@@ -1257,10 +1268,20 @@ size_t qsel_workspace_bytes(const qsel_model *m, int64_t L, int64_t P, int64_t R
 
 #define PC_TOK 5 /* id、base、tone、type、position */
 
-/* 快取現在佔的 bytes。 */
+/* rows 列 key、value 的 bytes（每列 layers × 2 × D 個 float）。rows ≤ MAX_L、layers ≤ 32、D ≤ 4096，
+ * 最多 2^32：32 位元平台的 size_t 放不下，這時回傳 0，呼叫端當成配置失敗。 */
+static int kv_bytes(const qsel_model *m, int rows, size_t *out) {
+    uint64_t n = (uint64_t)rows * (uint64_t)m->layers * 2 * (uint64_t)m->D * 4;
+    if (n > SIZE_MAX) return 0;
+    *out = (size_t)n;
+    return 1;
+}
+
+/* 快取現在佔的 bytes（放不下 size_t 時回報 SIZE_MAX；實際上配置不到這麼大）。 */
 static size_t prefix_bytes(const qsel_model *m) {
-    size_t r = (size_t)m->pc_rows;
-    return (size_t)m->pc_alloc * m->layers * 2 * m->D * 4 + r * (PC_TOK * 8 + 4) + r * r;
+    uint64_t r = (uint64_t)m->pc_rows;
+    uint64_t n = (uint64_t)m->pc_alloc * (uint64_t)m->layers * 2 * (uint64_t)m->D * 4 + r * (PC_TOK * 8 + 4) + r * r;
+    return n > SIZE_MAX ? SIZE_MAX : (size_t)n;
 }
 
 /* 這次呼叫前面幾列可以直接拿快取的 key、value。每一層只把一列跟遮罩允許的列混在一起，
@@ -1417,7 +1438,8 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
         }
         keep = prefix_keep(m->pc_max, L, rowptr, cols); /* >= c：c 以前的列都不看 c 以後 */
         if (keep > m->pc_alloc) {
-            float *kv = realloc(m->pc_kv, (size_t)keep * m->layers * 2 * D * 4);
+            size_t bytes;
+            float *kv = kv_bytes(m, keep, &bytes) ? realloc(m->pc_kv, bytes) : NULL;
             if (kv) m->pc_kv = kv, m->pc_alloc = keep;
             else keep = prefix_keep(m->pc_alloc, L, rowptr, cols); /* 放得下的部分，仍 >= c */
         }

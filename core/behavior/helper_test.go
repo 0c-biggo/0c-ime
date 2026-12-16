@@ -2,30 +2,28 @@
 package behavior
 
 import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
 	"github.com/0c-biggo/0c-ime/core/layout"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/lm"
-	"github.com/0c-biggo/0c-ime/core/personal"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
 const toy = "../../testdata/toy/"
 
-// useReference 為真時改用參考實作（lexicon.Mem、lm.Mem），見 TestReferenceImplementation。
-var useReference bool
-
-// user 模擬一位使用者：只透過協定請求與引擎互動。
+// user 透過相同的協定請求操作參考輸入框或 C 服務。
 type user struct {
-	tb   testing.TB
-	e    *engine.Engine
-	id   uint64
-	keys int // 累計按鍵數
+	tb testing.TB
+	backend
+	trace *bufio.Scanner
+	keys  int
 }
 
 type extra struct {
@@ -33,64 +31,52 @@ type extra struct {
 	prw, uni         float64
 }
 
-func newUser(tb testing.TB, p personal.Params, extras ...extra) *user {
-	tb.Helper()
-	lf, err := os.Open(toy + "lexicon.tsv")
+type userFactory func(testing.TB, ...extra) *user
+
+// 同一案例的輸入框依實際操作順序共用逐鍵紀錄。每行為舊引擎的 [請求, 快照]。
+// 在逐鍵檢查之外，案例仍以候選選字，核對學習、提交文字與存檔內容。
+func recordedUsers(t *testing.T) userFactory {
+	t.Helper()
+	f, err := os.Open(filepath.Join("testdata", t.Name()+".jsonl.gz"))
 	if err != nil {
-		tb.Fatal(err)
+		t.Fatal(err)
 	}
-	defer lf.Close()
-	lex, err := lexicon.Load(lf)
+	t.Cleanup(func() { f.Close() })
+	r, err := gzip.NewReader(f)
 	if err != nil {
-		tb.Fatal(err)
+		t.Fatal(err)
 	}
-	mf, err := os.Open(toy + "lm.tsv")
-	if err != nil {
-		tb.Fatal(err)
-	}
-	defer mf.Close()
-	sys, err := lm.Load(mf)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	for _, x := range extras {
-		lex.Add(lexicon.Entry{Surface: x.surface, Reading: zhuyin.ParseReading(x.reading), PRW: x.prw})
-		sys.SetUni(x.surface, x.uni)
-	}
-	var e *engine.Engine
-	if useReference {
-		e = engine.New(lex, sys)
-	} else {
-		// 預設走與正式資料包相同的路徑：建成緊湊格式、編碼、再解碼
-		var es []lexicon.Entry
-		lex.Walk(func(x lexicon.Entry) { es = append(es, x) })
-		built, err := lexicon.Build(es)
-		if err != nil {
-			tb.Fatal(err)
+	rows := bufio.NewScanner(r)
+	t.Cleanup(func() {
+		defer r.Close()
+		if rows.Scan() {
+			t.Errorf("有未執行的按鍵 %s", rows.Text())
 		}
-		clex, err := lexicon.Decode(built.Encode())
-		if err != nil {
-			tb.Fatal(err)
+		if err := rows.Err(); err != nil {
+			t.Error(err)
 		}
-		lmb, err := lm.BuildCompact(sys.Entries())
-		if err != nil {
-			tb.Fatal(err)
-		}
-		clm, err := lm.DecodeCompact(lmb.Encode())
-		if err != nil {
-			tb.Fatal(err)
-		}
-		e = engine.New(clex, clm)
+	})
+	return func(tb testing.TB, extras ...extra) *user {
+		u := newUser(tb, extras...)
+		u.trace = rows
+		return u
 	}
-	e.Model.P = p
-	return &user{tb: tb, e: e, id: e.OpenSession()}
 }
 
-func (u *user) do(r proto.Request) proto.Snapshot {
+func (u *user) do(req proto.Request) proto.Snapshot {
 	u.tb.Helper()
-	snap, err := u.e.Do(u.id, r)
-	if err != nil {
-		u.tb.Fatal(err)
+	snap := u.handle(req)
+	if u.trace != nil {
+		raw, err := json.Marshal([2]any{req, snap})
+		if err != nil {
+			u.tb.Fatal(err)
+		}
+		if !u.trace.Scan() {
+			u.tb.Fatalf("沒有對應的逐鍵紀錄 %s %v", raw, u.trace.Err())
+		}
+		if !bytes.Equal(raw, u.trace.Bytes()) {
+			u.tb.Fatalf("逐鍵結果 %s，預期 %s", raw, u.trace.Text())
+		}
 	}
 	return snap
 }

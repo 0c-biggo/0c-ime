@@ -282,11 +282,13 @@ func DecodeBigrams(data []byte) (*Bigrams, error) {
 		if at+4 > len(text) {
 			return nil, fail
 		}
-		lefts := int(binary.LittleEndian.Uint32(data[at:]))
+		raw := binary.LittleEndian.Uint32(data[at:])
 		at += 4
-		if lefts > MaxBigramPairs || lefts > len(text) {
+		// 先用原始無號值檢查再轉 int：32 位元平台上 int(uint32) 會把過大的數量變成負數
+		if uint64(raw) > MaxBigramPairs || uint64(raw) > uint64(len(text)) {
 			return nil, fail
 		}
+		lefts := int(raw)
 		t := &b.tables[kind]
 		t.lefts = make([]string, 0, lefts)
 		t.start = make([]uint32, 0, lefts+1)

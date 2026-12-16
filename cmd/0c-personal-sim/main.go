@@ -13,21 +13,20 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"math/rand"
 	"os"
 	"sort"
 	"strings"
-	"sync"
 
-	"github.com/0c-biggo/0c-ime/core/engine"
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/personal"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 	"github.com/0c-biggo/0c-ime/internal/eval"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
 type kase struct{ Cat, Text string }
@@ -56,28 +55,20 @@ func readCases(path string) ([]kase, error) {
 
 // user 是在一個會學習的 session 上打字、改錯的模擬使用者。
 type user struct {
-	e      *engine.Engine
-	id     uint64
+	e      *nativeinput.Evaluator
 	reader eval.Reader
 	// 統計
 	sentences, typed, clean, picks, unfixed, missed int
 }
 
 func (u *user) do(r proto.Request) proto.Snapshot {
-	s, err := u.e.Do(u.id, r)
-	if err != nil {
-		panic(err)
-	}
-	return s
+	return u.e.Do(r)
 }
 
 func (u *user) typeSyllable(y zhuyin.Syllable) proto.Snapshot {
 	var snap proto.Snapshot
-	for _, r := range string(y) {
+	for _, r := range eval.Symbols(y) {
 		snap = u.do(proto.Request{Type: proto.Symbol, Symbol: string(r)})
-	}
-	if y.ToneOf() == 1 {
-		snap = u.do(proto.Request{Type: proto.Symbol, Symbol: string(zhuyin.Tone1)})
 	}
 	return snap
 }
@@ -168,113 +159,130 @@ type result struct {
 }
 
 func main() {
-	data := flag.String("data", "build/data", "資料包目錄")
-	start := flag.String("user", "", "起始個人資料（唯讀）；空白為空白個人資料")
-	history := flag.String("history", "", "歷史文字：每行一句，或「類別<TAB>文字」")
-	casesFile := flag.String("cases", "", "評測案例 TSV：類別<TAB>文字")
-	miss := flag.Float64("miss", 0.1, "看到錯字也直接送出的句子比例")
-	seed := flag.Int64("seed", 1, "亂數種子")
-	perDay := flag.Int("per-day", 200, "每打幾句把時鐘往後推一天")
-	saveUser := flag.String("save-user", "", "另存學到的個人資料（不覆蓋既有檔案）")
-	details := flag.String("details", "", "每個案例的結果 JSONL（不覆蓋既有檔案）")
-	workers := flag.Int("workers", 8, "評測的平行引擎數")
-	habitLift := flag.Float64("habit-lift", -1, "讀音習慣的分數上限；負值用預設，0 停用（#218）")
-	flag.Parse()
-	check := func(err error) {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) (retErr error) {
+	fs := flag.NewFlagSet("0c-personal-sim", flag.ContinueOnError)
+	server := fs.String("server", "", "C 引擎路徑（預設使用 ZC_NATIVE_BIN 或工具同目錄）")
+	data := fs.String("data", "build/data", "資料包目錄")
+	start := fs.String("user", "", "起始個人資料（唯讀）；空白為空白個人資料")
+	history := fs.String("history", "", "歷史文字：每行一句，或「類別<TAB>文字」")
+	casesFile := fs.String("cases", "", "評測案例 TSV：類別<TAB>文字")
+	miss := fs.Float64("miss", 0.1, "看到錯字也直接送出的句子比例")
+	seed := fs.Int64("seed", 1, "亂數種子")
+	perDay := fs.Int("per-day", 200, "每打幾句把時鐘往後推一天")
+	saveUser := fs.String("save-user", "", "另存學到的個人資料（不覆蓋既有檔案）")
+	details := fs.String("details", "", "每個案例的結果 JSONL（不覆蓋既有檔案）")
+	workers := fs.Int("workers", 8, "評測的平行引擎數")
+	habitLift := fs.Float64("habit-lift", -1, "讀音習慣的分數上限；負值用預設，0 停用（#218）")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	lex, lm, err := datapack.OpenCompact(*data)
+	if err != nil {
+		return err
+	}
+	var initial []byte
+	if *start != "" {
+		initial, err = os.ReadFile(*start)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return err
 		}
 	}
-	e, err := datadir.Open(*data)
-	check(err)
-	if *start != "" {
-		f, err := os.Open(*start)
-		check(err)
-		s, err := personal.LoadStore(f)
-		f.Close()
-		check(err)
-		e.Model.Store = s
+	e, err := nativeinput.OpenEvaluator(*server, *data)
+	if err != nil {
+		return err
 	}
-	if *habitLift >= 0 {
-		e.Model.P.HabitLift = *habitLift
+	defer func() { retErr = errors.Join(retErr, e.Close()) }()
+	now, err := e.Simulate(initial, *habitLift)
+	if err != nil {
+		return err
 	}
-	const day = 86400
-	now := e.Model.Store.Time
-	if !e.Model.Store.TimeSet {
-		now = 1790000000
-	}
-	e.Model.AdvanceTime(now)
-	u := &user{e: e, id: e.OpenSession(), reader: eval.NewReader(e.Model.Lex.(*lexicon.Compact), e.Model.LM)}
+	u := &user{e: e, reader: eval.NewReader(lex, lm)}
 	if *history != "" {
 		hist, err := readCases(*history)
-		check(err)
+		if err != nil {
+			return err
+		}
 		rng := rand.New(rand.NewSource(*seed))
 		for i, h := range hist {
 			if *perDay > 0 && i > 0 && i%*perDay == 0 {
-				now += day
-				e.Model.AdvanceTime(now)
+				now += 86400
+				if err := e.Advance(now); err != nil {
+					return err
+				}
 			}
 			u.write(h.Text, rng.Float64() < *miss)
+			if err := e.Err(); err != nil {
+				return err
+			}
 		}
 		fmt.Printf("歷史：%d 句、%d 音節；打完就對 %d 句（%.2f%%）；手選 %d 次（每百音節 %.2f）；沒注意送出 %d 句；改不好 %d 句\n",
 			u.sentences, u.typed, u.clean, 100*float64(u.clean)/float64(max(1, u.sentences)), u.picks,
 			100*float64(u.picks)/float64(max(1, u.typed)), u.missed, u.unfixed)
 	}
-	store := e.Model.Store
+	if *saveUser == "" && *casesFile == "" {
+		return nil
+	}
+	store, err := e.Store()
+	if err != nil {
+		return err
+	}
+	if err = e.Close(); err != nil {
+		return err
+	}
 	if *saveUser != "" {
-		f, err := os.OpenFile(*saveUser, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		check(err)
-		check(store.Clone().Save(f))
-		check(f.Close())
+		if err := writeNew(*saveUser, func(w io.Writer) error { _, err := w.Write(store); return err }); err != nil {
+			return err
+		}
 	}
 	if *casesFile == "" {
-		return
+		return nil
 	}
 	cases, err := readCases(*casesFile)
-	check(err)
-	results := make([]*result, len(cases))
-	next := make(chan int)
-	var wg sync.WaitGroup
-	for range max(1, *workers) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			x, err := datadir.Open(*data)
-			check(err)
-			x.Model.Store = store.Clone()
-			x.Model.P = e.Model.P
-			reader := eval.NewReader(x.Model.Lex.(*lexicon.Compact), x.Model.LM)
-			t := eval.NewTypist(x)
-			for i := range next {
-				syls, ok := reader.Annotate(cases[i].Text)
-				if !ok {
-					continue
+	if err != nil {
+		return err
+	}
+	setup := func(e *nativeinput.Evaluator) error {
+		_, err := e.Simulate(store, *habitLift)
+		return err
+	}
+	results, err := nativeinput.Evaluate(*server, *data, *workers, cases, setup, func(e *nativeinput.Evaluator, c kase) ([]result, error) {
+		syls, ok := u.reader.Annotate(c.Text)
+		if !ok {
+			return nil, nil
+		}
+		worker := user{e: e}
+		for _, y := range syls {
+			worker.typeSyllable(y)
+		}
+		got := worker.do(proto.Request{Type: proto.Commit}).Commit
+		return []result{{c.Cat, c.Text, got}}, nil
+	})
+	if err != nil {
+		return err
+	}
+	if *details != "" {
+		err = writeNew(*details, func(w io.Writer) error {
+			enc := json.NewEncoder(w)
+			for _, r := range results {
+				if err := enc.Encode(r); err != nil {
+					return err
 				}
-				got, _, _ := t.Replay(cases[i].Text, syls)
-				results[i] = &result{cases[i].Cat, cases[i].Text, got}
 			}
-		}()
+			return nil
+		})
+		if err != nil {
+			return err
+		}
 	}
-	for i := range cases {
-		next <- i
-	}
-	close(next)
-	wg.Wait()
 	type agg struct{ n, exact int }
 	by := map[string]*agg{}
-	var w *bufio.Writer
-	if *details != "" {
-		f, err := os.OpenFile(*details, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		check(err)
-		defer f.Close()
-		w = bufio.NewWriter(f)
-		defer w.Flush()
-	}
 	for _, r := range results {
-		if r == nil {
-			continue
-		}
 		a := by[r.Cat]
 		if a == nil {
 			a = &agg{}
@@ -283,10 +291,6 @@ func main() {
 		a.n++
 		if r.Got == r.Want {
 			a.exact++
-		}
-		if w != nil {
-			b, _ := json.Marshal(r)
-			w.Write(append(b, '\n'))
 		}
 	}
 	cats := make([]string, 0, len(by))
@@ -298,4 +302,19 @@ func main() {
 		a := by[c]
 		fmt.Printf("%-16s %6d 句  整句正確 %6d（%.2f%%）\n", c, a.n, a.exact, 100*float64(a.exact)/float64(a.n))
 	}
+	return nil
+}
+
+func writeNew(path string, write func(io.Writer) error) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(f)
+	err = write(w)
+	err = errors.Join(err, w.Flush(), f.Close())
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return err
 }

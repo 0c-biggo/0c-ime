@@ -1,6 +1,6 @@
 # qsel: the selection model without onnxruntime (README.md); 桌面另跑 fp32 選字與補標點。
 #
-#   make test                      library + tests on a random small model (numpy)
+#   make test                      size arithmetic (qsel_sizes_test.c), then library + tests on a random small model (numpy)
 #   make test-asan                 the same tests on a build with AddressSanitizer＋UndefinedBehaviorSanitizer (Linux, gcc/clang)
 #   make fuzz [FUZZ_SECONDS=40]    sanitizer-built 0c-neural against mutated requests and damaged model files (qsel_fuzz.py)
 #   make bench                     qsel_bench for this machine
@@ -9,6 +9,7 @@
 #   make parity MODEL=<dir with model.onnx, model.onnx.data> PREPARE=<sequence-prepare-v2/fixtures.json>
 #                                  convert, then compare with onnxruntime (needs onnx, onnxruntime)
 #
+# 建置旗標照慣例取 CPPFLAGS、CFLAGS、LDFLAGS（發行版的強化選項由此傳入）。
 # x86-64 把 qsel.c 編兩份（一般 C 與 AVX2＋FMA），qsel_dispatch.c 依 CPU 選用；QSEL_NO_AVX2=1 強制一般 C 版。
 BUILD ?= ../../../build/qsel
 CC ?= cc
@@ -35,31 +36,38 @@ all: $(BUILD)/libqsel.so $(BUILD)/qsel_bench $(BUILD)/0c-neural
 
 $(BUILD)/qsel.o: $(SRC)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -fPIC -c -o $@ qsel.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -c -o $@ qsel.c
 $(BUILD)/qsel_base.o: $(SRC)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -fPIC -DQSEL_VARIANT=base -c -o $@ qsel.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -DQSEL_VARIANT=base -c -o $@ qsel.c
 $(BUILD)/qsel_avx2.o: $(SRC)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -fPIC -mavx2 -mfma -DQSEL_VARIANT=avx2 -c -o $@ qsel.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -mavx2 -mfma -DQSEL_VARIANT=avx2 -c -o $@ qsel.c
 $(BUILD)/qsel_dispatch.o: $(SRC)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -fPIC -c -o $@ qsel_dispatch.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -c -o $@ qsel_dispatch.c
 
 $(BUILD)/libqsel.so: $(QSEL_OBJS)
-	$(CC) $(CFLAGS) -fPIC -shared -o $@ $(QSEL_OBJS) $(LDLIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -fPIC -shared -o $@ $(QSEL_OBJS) $(LDLIBS)
 
 # 0c-neural：0c-server 啟動的原生 worker（worker.c）。內嵌原始碼的 SHA-256（依 WORKER_SOURCES 的順序串起來算，
 # 跟 build_windows.cmd、scripts/hf_models.py 相同），打包時核對出貨的 worker 是這份原始碼建的。
 WORKER_SOURCES = worker.c qsel.c qsel.h qsel_variant.h qsel_dispatch.c qsel_win.h
 SOURCE_SHA = $(shell cat $(WORKER_SOURCES) | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64)
 $(BUILD)/0c-neural: $(WORKER_SOURCES) $(QSEL_OBJS)
-	$(CC) $(CFLAGS) -DQSEL_SOURCE_SHA='"$(SOURCE_SHA)"' -o $@ worker.c $(QSEL_OBJS) $(LDLIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DQSEL_SOURCE_SHA='"$(SOURCE_SHA)"' -o $@ worker.c $(QSEL_OBJS) $(LDLIBS)
+
+# 大小計算的回歸測試（qsel_sizes_test.c 把 qsel.c 整份編進來測內部函式）。用 64 位元 off_t 建置，
+# 32 位元平台才測得到「檔案大小放不下 size_t」：不開時 fstat 對 2 GiB 以上的檔案直接失敗。
+$(BUILD)/qsel_sizes_test: qsel_sizes_test.c $(SRC)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -D_FILE_OFFSET_BITS=64 -UNDEBUG -o $@ qsel_sizes_test.c $(LDLIBS)
 
 $(BUILD)/qsel_bench: qsel_bench.c $(QSEL_OBJS)
 	$(CC) $(CFLAGS) -o $@ qsel_bench.c $(QSEL_OBJS) $(LDLIBS)
 
-test: $(BUILD)/libqsel.so
+test: $(BUILD)/libqsel.so $(BUILD)/qsel_sizes_test
+	$(BUILD)/qsel_sizes_test
 	$(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so
 ifneq ($(filter x86_64-%,$(ARCH)),)
 	QSEL_NO_AVX2=1 $(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so

@@ -4,39 +4,30 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 
-	"github.com/0c-biggo/0c-ime/core/layout"
-	"github.com/0c-biggo/0c-ime/core/personal"
-	"github.com/0c-biggo/0c-ime/core/proto"
-	"github.com/0c-biggo/0c-ime/core/rerank"
-	"github.com/0c-biggo/0c-ime/core/session"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/nativeinput"
 )
 
-type capture struct{ request *rerank.Request }
-
-func (c *capture) Score(r rerank.Request) ([]float64, error) { c.request = &r; return nil, nil }
 func main() {
+	server := flag.String("server", "", "C 引擎路徑（預設使用 ZC_NATIVE_BIN 或工具同目錄）")
 	data := flag.String("data", "", "系統資料包")
 	input := flag.String("input", "", "既有開發資料 JSONL")
 	output := flag.String("output", "", "新輸出 JSONL")
 	partial := flag.Bool("allow-partial", false, "診斷等長前綴候選；不刪掉候選")
 	split := flag.String("split", "dev", "資料分割；dev/calibration/test，輸出仍不含模型評分")
 	flag.Parse()
-	if err := run(*data, *input, *output, *partial, *split); err != nil {
+	if err := run(*server, *data, *input, *output, *partial, *split); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
-func run(data, input, output string, partial bool, split string) (retErr error) {
-	eng, err := datadir.Open(data)
-	if err != nil {
-		return err
-	}
+
+func run(server, data, input, output string, partial bool, split string) (retErr error) {
 	in, err := os.Open(input)
 	if err != nil {
 		return err
@@ -46,12 +37,17 @@ func run(data, input, output string, partial bool, split string) (retErr error) 
 	if err != nil {
 		return err
 	}
-	defer out.Close()
 	defer func() {
+		retErr = errors.Join(retErr, out.Close())
 		if retErr != nil {
 			_ = os.Remove(output)
 		}
 	}()
+	eng, err := nativeinput.OpenEvaluator(server, data)
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, eng.Close()) }()
 	scan := bufio.NewScanner(in)
 	scan.Buffer(make([]byte, 4096), 1<<20)
 	writer := json.NewEncoder(out)
@@ -83,12 +79,9 @@ func run(data, input, output string, partial bool, split string) (retErr error) 
 		if len(row.Targets) != 1 || len([]rune(row.Targets[0])) != len(row.Query.Reading) {
 			return fmt.Errorf("unaligned input")
 		}
-		s := session.New(personal.NewModel(eng.Model.Source(), eng.Model.LM))
-		if eng.DocumentContextWeight != nil {
-			s.Opt.DocumentContextWeight = *eng.DocumentContextWeight
+		if err := eng.FreshCapture(partial); err != nil {
+			return err
 		}
-		observer := &capture{}
-		s.Rerank = rerank.Options{Scorer: observer, AllowPartial: partial}
 		target := []rune(row.Targets[0])
 		reading := []zhuyin.Syllable{}
 		for i, item := range row.Query.Reading {
@@ -97,14 +90,13 @@ func run(data, input, output string, partial bool, split string) (retErr error) 
 			}
 			syl := zhuyin.Syllable(item.Base).WithTone(item.Tone)
 			reading = append(reading, syl)
-			observer.request = nil
-			var snap proto.Snapshot
-			for _, key := range layout.Standard.Keys(syl) {
-				snap = s.Handle(proto.Request{Type: proto.Key, Key: string(key)})
+			snap, request, err := eng.CaptureSyllable(syl)
+			if err != nil {
+				return fmt.Errorf("%s 第 %d 音節：%w", row.ID, i+1, err)
 			}
-			record := map[string]any{"publisher": row.Publisher, "date": row.Date, "cohort": row.Cohort, "case_id": row.ID, "group_id": row.Group, "prefix": i + 1, "target": string(target[:i+1]), "production": snap.Text(), "reading": reading, "dictionary_sha256": row.Query.Dictionary, "request": observer.request}
-			if observer.request != nil && observer.request.Candidates[0].Text != snap.Text() {
-				return fmt.Errorf("candidate/session mismatch")
+			record := map[string]any{"publisher": row.Publisher, "date": row.Date, "cohort": row.Cohort, "case_id": row.ID, "group_id": row.Group, "prefix": i + 1, "target": string(target[:i+1]), "production": snap.Text(), "reading": reading, "dictionary_sha256": row.Query.Dictionary, "request": request}
+			if request != nil && (len(request.Candidates) < 2 || request.Candidates[0].Text != snap.Text()) {
+				return fmt.Errorf("%s 第 %d 音節：candidate/session mismatch", row.ID, i+1)
 			}
 			if err = writer.Encode(record); err != nil {
 				return err

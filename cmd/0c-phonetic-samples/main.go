@@ -10,9 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
-	"github.com/0c-biggo/0c-ime/internal/datadir"
+	"github.com/0c-biggo/0c-ime/internal/datapack"
 	"github.com/0c-biggo/0c-ime/internal/eval"
 )
 
@@ -56,11 +55,11 @@ func readingString(ys []zhuyin.Syllable) string {
 	return strings.Join(parts, " ")
 }
 func run(input, output, reference string) error {
-	ref, err := datadir.Open(reference)
+	lex, sys, err := datapack.OpenCompact(reference)
 	if err != nil {
 		return err
 	}
-	reader := eval.NewReader(ref.Model.Lex.(*lexicon.Compact), ref.Model.LM)
+	reader := eval.NewReader(lex, sys)
 	in, err := os.Open(input)
 	if err != nil {
 		return err

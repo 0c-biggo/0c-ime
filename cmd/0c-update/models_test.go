@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/models"
-	"github.com/0c-biggo/0c-ime/internal/neural"
+	"github.com/0c-biggo/0c-ime/internal/neural/bundle"
 	"github.com/0c-biggo/0c-ime/internal/neural/qsel"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 	upstream "github.com/0c-biggo/0c-ime/models"
@@ -77,7 +77,7 @@ func newModelsFixture(t *testing.T) *modelsFixture {
 	share := filepath.Join(root, "usr/share/0c")
 	data := filepath.Join(share, "data")
 	writeModelFile(t, filepath.Join(data, "manifest.json"), []byte(`{"dictionary":"a"}`+"\n"))
-	writeModelFile(t, filepath.Join(share, "neural", neural.WorkerName()), []byte("#"))
+	writeModelFile(t, filepath.Join(share, "neural", bundle.WorkerName()), []byte("#"))
 	os.MkdirAll(base, 0o700)
 
 	files := map[string][]byte{}
@@ -181,7 +181,7 @@ func TestModelsStatusWithoutModels(t *testing.T) {
 	if len(st.Downloads) != 2 || st.Downloads[0].Role != "select" || st.Downloads[1].Role != "punct" {
 		t.Fatalf("downloads %+v", st.Downloads)
 	}
-	if !st.Runtime.OK || st.Runtime.Worker != neural.SourceBundled {
+	if !st.Runtime.OK || st.Runtime.Worker != bundle.SourceBundled {
 		t.Fatalf("runtime %+v", st.Runtime)
 	}
 	if len(st.Models) != 2 || st.Models[0].Role != "select" || st.Models[1].Label != "補標點" {
@@ -342,7 +342,7 @@ func TestModelsDownloadRemoveAndReload(t *testing.T) {
 	if f.env.store().LoadRemind().Stopped != models.StopDownloaded {
 		t.Fatal("下載後不再提醒")
 	}
-	// 引擎的找法找得到（neural.Find 的個人目錄）
+	// 引擎的找法找得到（bundle.Find 的個人目錄）
 	if _, err := os.Stat(filepath.Join(f.env.base, "models", st.Dictionary, "select", "manifest.json")); err != nil {
 		t.Fatal(err)
 	}

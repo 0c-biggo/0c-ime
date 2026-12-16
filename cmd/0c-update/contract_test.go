@@ -48,6 +48,7 @@ type fakeEngine struct {
 	gone      bool
 	composing string
 	info      map[string]string
+	reset     func() error
 }
 
 func (f *fakeEngine) dial(time.Duration) (net.Conn, error) {
@@ -72,6 +73,12 @@ func (f *fakeEngine) dial(time.Duration) (net.Conn, error) {
 			f.gone = true
 		}
 		f.mu.Unlock()
+		if request.Op == ipc.OpResetPersonal && f.reset != nil {
+			if err := f.reset(); err != nil {
+				ipc.WriteFrame(server, ipc.Reply{Error: err.Error()})
+				return
+			}
+		}
 		ipc.WriteFrame(server, ipc.Reply{OK: true, Info: info})
 	}()
 	return client, nil

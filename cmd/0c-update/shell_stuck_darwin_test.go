@@ -29,11 +29,9 @@ func TestMacInstallGuardProceedsOnceStuckShellIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	exe, sock := filepath.Join(dir, "0c-server"), filepath.Join(dir, "e.sock")
-	if out, err := exec.Command("go", "build", "-o", exe, "../0c-server").CombinedOutput(); err != nil {
-		t.Fatalf("build engine: %v %s", err, out)
-	}
-	process := exec.Command(exe, "-data", "../../testdata/toy", "-user", filepath.Join(dir, "user.json"), "-socket", sock, "-idle-exit", "0")
+	exe, data := guardEngine(t, dir)
+	sock := filepath.Join(dir, "e.sock")
+	process := exec.Command(exe, "-data", data, "-user", filepath.Join(dir, "user.json"), "-socket", sock, "-idle-exit", "0")
 	if err := process.Start(); err != nil {
 		t.Fatal(err)
 	}

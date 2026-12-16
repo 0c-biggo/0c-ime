@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/personal"
+	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/internal/transcript"
 )
 
 var update = flag.Bool("update", false, "以目前的行為重寫 golden transcript")
@@ -28,7 +29,10 @@ func TestTranscripts(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out bytes.Buffer
-			if err := newUser(t, personal.DefaultParams()).e.Replay(bytes.NewReader(in), &out); err != nil {
+			u := newUser(t)
+			if err := transcript.Replay(bytes.NewReader(in), &out, func(r proto.Request) (proto.Snapshot, error) {
+				return u.do(r), nil
+			}); err != nil {
 				t.Fatal(err)
 			}
 			golden := strings.TrimSuffix(req, ".req.jsonl") + ".golden.jsonl"

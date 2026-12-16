@@ -189,8 +189,12 @@ do {
     stats.noteKey()
     check(!FileManager.default.fileExists(atPath: path.path), "ordinary counts are coalesced, not written per key")
     clock.addTimeInterval(30)
+    stats.writer.suspend()
     stats.noteSleep()
-    check(FileManager.default.fileExists(atPath: path.path), "sleep writes right away")
+    check(!FileManager.default.fileExists(atPath: path.path), "sleep queues the snapshot without waiting for disk")
+    stats.writer.resume()
+    stats.writer.sync {}
+    check(FileManager.default.fileExists(atPath: path.path), "sleep bypasses the normal write delay")
     clock.addTimeInterval(3600)
     stats.noteWake()
     stats.noteActivate()
@@ -198,6 +202,7 @@ do {
     for i in 0..<(ShellStats.maxApps + 5) { stats.noteFloating(bundle: "app.\(i)", field: false) }
     stats.noteFloating(bundle: "app.0", field: true)
     stats.noteFloating(bundle: nil, field: false)
+    stats.writer.sync {}
     let object = try JSONSerialization.jsonObject(with: Data(contentsOf: path)) as! [String: Any]
     check(object["schema"] as? Int == 1, "schema")
     check(object["activations"] as? Int == 2 && object["deactivations"] as? Int == 1 && object["keys"] as? Int == 2, "totals")
@@ -217,6 +222,7 @@ do {
     stats.noteSecureInputReleased()
     clock.addTimeInterval(60)
     stats.noteSecureInputStuck(warned: false)
+    stats.writer.sync {}
     let after = try JSONSerialization.jsonObject(with: Data(contentsOf: path)) as! [String: Any]
     let secure = after["secure_input"] as! [String: Any]
     check(secure["stuck"] as? Int == 2 && secure["warnings"] as? Int == 1, "secure input counts \(secure)")
@@ -252,6 +258,7 @@ do {
         stats.noteStall("source.\(i)", since: started)
     }
     stats.write()
+    stats.writer.sync {}
     let object = try JSONSerialization.jsonObject(with: Data(contentsOf: path)) as! [String: Any]
     let stalls = object["main_thread_stalls"] as! [String: Any]
     let sources = stalls["sources"] as! [String: Int]

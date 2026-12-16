@@ -1,7 +1,6 @@
 package session
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -11,34 +10,6 @@ import (
 	"github.com/0c-biggo/0c-ime/core/input"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
-
-// AutoChange 說明目前顯示的一處自動近音修正，供診斷與評測；不進快照、不進學習，也不影響行為。
-type AutoChange struct {
-	Start, End int      // 音節位置，半開區間
-	Text       string   // 這一處顯示的字
-	Typed      string   // 使用者打的讀音（空白分隔）
-	Matched    string   // 詞庫實際走的讀音
-	Rules      []string // 用到的配對代號，每個換音音節各列一次，聲母配對在前
-	Cost       float64  // 通道成本（每次換音 fuzzy.SwapCost）
-	Gain       float64  // 近音路徑分數減統計首選分數；Required 時為 0
-	Threshold  float64  // 當時要求的門檻；Required 時為 0
-	Required   bool     // 精確讀音讀不出來而一定換音，不經過門檻
-}
-
-// String 是一行診斷文字：顯示的字、位置、打的音與實際讀音、配對、成本，以及通過門檻的依據。
-func (c AutoChange) String() string {
-	why := fmt.Sprintf("領先 %.1f ≥ 門檻 %.1f", c.Gain, c.Threshold)
-	if c.Required {
-		why = "必須換音（精確讀音讀不出來）"
-	}
-	return fmt.Sprintf("%s [%d,%d) 打 %s → 讀 %s；%s；成本 %.1f；%s", c.Text, c.Start, c.End, c.Typed, c.Matched, strings.Join(c.Rules, "＋"), c.Cost, why)
-}
-
-// AutoChanges 回傳目前顯示路徑中的自動近音修正；沒有時為 nil。回傳的是複本。
-func (s *Session) AutoChanges() []AutoChange {
-	s.refresh()
-	return slices.Clone(s.autoLog)
-}
 
 // autoBlock 是原音首選與近音路徑不同的一處（相對於字面符號分段起點的音節位置，半開區間）。
 type autoBlock struct{ from, to int }
@@ -53,7 +24,6 @@ type autoBlock struct{ from, to int }
 // auto 模式下這些音節一定換成近音讀音，整段才有字可顯示。
 // 不修改任何解碼器設定的最終狀態；解出的路徑只改顯示，不進學習（Seg.Matched）。
 func (s *Session) autoFuzzy() {
-	s.autoLog = nil
 	auto := s.Fuzzy.AutoOnly()
 	if !auto.Enabled() || len(s.syls) == 0 || s.english {
 		return
@@ -159,7 +129,7 @@ func (s *Session) autoRange(auto fuzzy.Config, lat input.Lattice, start, end int
 	}
 	d.MaxCost = fuzzy.MaxWordCost
 	near, _ := d.Best(wide, locks, prefix)
-	var chosen []chosenBlock // 自願換音、通過門檻的處（必須換音的位置不計）
+	var chosen []autoBlock // 自願換音、通過門檻的處（必須換音的位置不計）
 	for _, b := range diffBlocks(base, near) {
 		if overlapsLock(locks, b) {
 			continue
@@ -170,7 +140,7 @@ func (s *Session) autoRange(auto fuzzy.Config, lat input.Lattice, start, end int
 			continue
 		}
 		if need := s.Opt.FuzzyAuto.ThresholdFor(b.to-b.from, swaps, neuralTouched(base, statTop, b)); score-s0 >= need {
-			chosen = append(chosen, chosenBlock{b, score - s0, need})
+			chosen = append(chosen, b)
 		}
 	}
 	shift := func(path []decode.Seg) []decode.Seg {
@@ -184,24 +154,20 @@ func (s *Session) autoRange(auto fuzzy.Config, lat input.Lattice, start, end int
 		if len(required) == 0 && !missing {
 			return nil, false, false
 		}
-		s.logAuto(start, base, syls, required, required, nil)
+
 		return shift(base), true, true // 沒有自願的改動：原音路徑（含必須換音的位置）
 	}
-	picked := make([]autoBlock, len(chosen))
-	for i, c := range chosen {
-		picked[i] = c.autoBlock
-	}
-	blocks := mergeBlocks(append(slices.Clone(required), picked...))
+	blocks := mergeBlocks(append(slices.Clone(required), chosen...))
 	final, _ := d.Best(keepReadings(widenBlocks(auto, rel, syls, blocks)), locks, prefix)
 	path, ok := splice(base, final, blocks)
 	if !ok {
 		if len(required) > 0 || missing {
-			s.logAuto(start, base, syls, required, required, nil)
+
 			return shift(base), true, true
 		}
 		return nil, false, false
 	}
-	s.logAuto(start, path, syls, blocks, required, chosen)
+
 	return shift(path), true, true
 }
 
@@ -247,49 +213,6 @@ func (s *Session) completedExactReadings(start, end int) []bool {
 		}
 	}
 	return stable
-}
-
-// chosenBlock 是通過門檻的一處，連同當時的領先分數與要求的門檻。
-type chosenBlock struct {
-	autoBlock
-	gain, need float64
-}
-
-// logAuto 把這一段實際套用的區塊記進 autoLog（診斷用）。path 的位置相對於分段起點 start。
-func (s *Session) logAuto(start int, path []decode.Seg, syls []zhuyin.Syllable, applied, required []autoBlock, chosen []chosenBlock) {
-	matched := slices.Clone(syls) // 每個位置實際走的音節
-	for _, g := range path {
-		if g.Matched == "" {
-			continue
-		}
-		for k, y := range zhuyin.ParseReading(g.Matched) {
-			if at := g.Start + k; at < len(matched) {
-				matched[at] = y
-			}
-		}
-	}
-	for _, b := range applied {
-		ch := AutoChange{Start: start + b.from, End: start + b.to,
-			Typed:   strings.TrimSpace(zhuyin.Key(syls[b.from:b.to])),
-			Matched: strings.TrimSpace(zhuyin.Key(matched[b.from:b.to])), Required: true}
-		for _, g := range path {
-			if g.Start >= b.from && g.End <= b.to {
-				ch.Text += g.Word
-			}
-		}
-		for i := b.from; i < b.to; i++ {
-			for _, r := range fuzzy.Rules(syls[i], matched[i]) {
-				ch.Rules = append(ch.Rules, r.ID())
-				ch.Cost += fuzzy.SwapCost
-			}
-		}
-		for _, c := range chosen {
-			if c.from < b.to && b.from < c.to && (ch.Required || c.gain > ch.Gain) {
-				ch.Required, ch.Gain, ch.Threshold = false, c.gain, c.need
-			}
-		}
-		s.autoLog = append(s.autoLog, ch)
-	}
 }
 
 // neuralTouched 回報顯示路徑 shown 在區塊 b 內是否與統計首選不同（神經改過）。

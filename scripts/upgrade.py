@@ -28,6 +28,7 @@ INSTALL_HOME = Path.home()
 BASE = INSTALL_HOME / ".local/share/zuin"
 FILES = {
     "build/0c-server": INSTALL_HOME / ".local/bin/0c-server",
+    "build/0c-vocab-api": INSTALL_HOME / ".local/bin/0c-vocab-api",
     "build/0c-trace": INSTALL_HOME / ".local/bin/0c-trace",
     "build/lib0c.so": INSTALL_HOME / ".local/lib/fcitx5/lib0c.so",
     "0c-addon.conf": INSTALL_HOME / ".local/share/fcitx5/addon/0c.conf",
@@ -69,14 +70,14 @@ def preflight():
         raise RuntimeError("需要 Python 3.9 以上及支援 pidfd 的 Linux 核心。")
     fd = os.pidfd_open(os.getpid())
     os.close(fd)
-    for tool in ("git", "go", "make", "g++", "pkg-config", "fcitx5"):
+    for tool in ("git", "go", "make", "cc", "g++", "pkg-config", "fcitx5"):
         if not shutil.which(tool):
             raise RuntimeError(f"缺少建置工具：{tool}")
     for path, legacy in ((FILES["build/0c-server"], LEGACY_SERVER), (FILES["build/lib0c.so"], LEGACY_ADDON),
                          (BASE / "data/manifest.json", None)):
         if not path.is_file() and not (legacy and legacy.is_file()):
             raise RuntimeError(f"找不到既有安裝：{path}；首次安裝請依 README 操作。")
-    run("pkg-config", "--exists", "Fcitx5Core", "Fcitx5Utils", "Fcitx5Config")
+    run("pkg-config", "--exists", "Fcitx5Core", "Fcitx5Utils", "Fcitx5Config", "libcrypto")
 
 
 def pull():
@@ -330,7 +331,7 @@ def apply():
     run("go", "test", "./...")
     run("go", "vet", "./...")
     # Force rebuild: timestamps alone miss deleted sources and Git build metadata.
-    run("make", "-C", str(PLATFORM), "-B", "all", "test", "build/0c-trace")
+    run("make", "-C", str(PLATFORM), "-B", "all", "test", "build/0c-trace", "build/0c-vocab-api")
     check_data()
     fcitx = processes("fcitx5")
     if len(fcitx) > 1:

@@ -18,7 +18,7 @@
 | 圖示與圖片素材 | CC BY-SA 4.0，Funmula Co., Limited | 符合 |
 | Go 相依模組 | MIT、BSD-2-Clause、BSD-3-Clause | 符合 |
 | Rust 相依 crate（設定程式、Windows 外殼） | MIT、Apache-2.0、MPL-2.0、Unicode-3.0 等 | 符合 |
-| 內附第三方程式碼：nlohmann/json | MIT | 符合 |
+| 內附第三方程式碼：nlohmann/json、yyjson | MIT | 符合 |
 | 推論執行環境：NumPy、ONNX Runtime | BSD-3-Clause、MIT | 符合（Debian main 已收錄） |
 | 詞庫來源（`data/`） | CC BY-SA 4.0、CC BY 4.0、MIT、政府資料開放授權條款第 1 版 | 符合 |
 | 簡體轉換字典（`internal/simplified/opencc`） | Apache-2.0 | 符合 |
@@ -66,6 +66,8 @@ go-winio 只用於 Windows 的 named pipe，Linux 與 macOS 的執行檔不含�
 
 `platforms/linux-fcitx5/third_party/nlohmann/json.hpp` 為 MIT。Debian 打包時可改用系統的 `nlohmann-json3-dev`。
 
+`core/native/third_party/yyjson/`（yyjson 0.12.0，0.9.0 起供 C 引擎讀寫 JSON）為 MIT。
+
 ### 詞庫來源
 
 `data/sources/ledger.tsv` 列出的每個來源都標為可散布，授權全文在 `data/sources/licenses/`：
@@ -109,9 +111,9 @@ go-winio 只用於 Windows 的 named pipe，Linux 與 macOS 的執行檔不含�
 
 - **上游 tarball**：0.2.3 起 `0c-ime-<版本>.tar.xz` 不含模型，可直接當 Debian 的上游 tarball；0c-ime-data 的詞對統計可當 component tarball。0.2.2 以前的 tarball 含模型，要以 `Files-Excluded: models/select models/punct` 重新打包成 `+dfsg` 版本。
 - **自動更新**：Linux 安裝後 `0c-update` 會建立 systemd user timer，從 `s3.biggo.com` 取得已簽章的更新並自行安裝。Debian 套件由 apt 管理更新，需要能在建置或安裝時關閉自動更新與更新提示。
-- **內嵌的第三方副本**：`nlohmann/json.hpp`（Debian：`nlohmann-json3-dev`）與 `internal/simplified/opencc` 的 OpenCC 字典（Debian：`opencc` 1.4.2）。Debian 偏好使用系統套件，至少要在 `debian/copyright` 逐一列出。
+- **內嵌的第三方副本**：`nlohmann/json.hpp`（Debian：`nlohmann-json3-dev`）、`core/native/third_party/yyjson` 與 `internal/simplified/opencc` 的 OpenCC 字典（Debian：`opencc` 1.4.2）。Debian 偏好使用系統套件，至少要在 `debian/copyright` 逐一列出。
 - **設定程式**：`platforms/settings` 使用 Tauri 2；`tauri`、`wry`、`tao` 等 crate 目前不在 Debian，要先打包這些 crate，或第一版不含設定程式。
-- **工具鏈與執行相依**：`go.mod` 要求 Go 1.26（Debian sid 為 1.27）；神經推論 worker（`platforms/neural/qsel`，0.2.19 起）是 C11 程式，只需要 C 編譯器與 pthreads，不依賴 Python 或 ONNX Runtime（`platforms/neural/requirements.txt` 只給開發時的對拍工具用）。
+- **工具鏈與執行相依**：`go.mod` 要求 Go 1.26（Debian sid 為 1.27）；0.9.0 起常駐引擎 `0c-server` 是 C17 程式，建置需要 C 編譯器、`make`、`python3`、`awk` 與 `libssl-dev`（連結 libcrypto），自動更新與網路工作仍由 Go 的 `0c-update` 處理；神經推論 worker（`platforms/neural/qsel`，0.2.19 起）是 C11 程式，只需要 C 編譯器與 pthreads，不依賴 Python 或 ONNX Runtime（`platforms/neural/requirements.txt` 只給開發時的對拍工具用）。
 - **測試金鑰**：`testdata/e2e/` 的私鑰只供測試（見該目錄 README），lintian 會提出警告，需要 override 並說明。
 
 ## 維持方式

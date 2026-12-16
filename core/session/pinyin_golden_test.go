@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"math/rand"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -15,62 +14,6 @@ import (
 	"github.com/0c-biggo/0c-ime/core/session"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
-
-// #324：漢語拼音打聲調時，每打完一個音節的快照（組字、游標、候選、補全）都跟用注音打同一個讀音完全相同，
-// 送出的文字也相同。拼音只是另一種按鍵，選字全交給同一個引擎。詞庫同 plainSessionGolden 的亂數詞庫。
-func TestPinyinMatchesZhuyin(t *testing.T) {
-	m, words := goldenSessionModel()
-	rng := rand.New(rand.NewSource(324))
-	zs, ps := session.New(m), session.New(m)
-	ps.SetLayout(layout.Pinyin)
-	compared := 0
-	for range 200 {
-		var reading []zhuyin.Syllable
-		for range 1 + rng.Intn(3) {
-			reading = append(reading, words[rng.Intn(len(words))].Reading...)
-		}
-		typable := true
-		for _, y := range reading {
-			typable = typable && layout.Pinyin.Keys(y) != ""
-		}
-		if !typable {
-			continue
-		}
-		for _, y := range reading {
-			var zsnap, psnap proto.Snapshot
-			for _, k := range layout.Standard.Keys(y) {
-				zsnap = zs.Handle(proto.Request{Type: proto.Key, Key: string(k)})
-			}
-			for _, k := range layout.Pinyin.Keys(y) {
-				psnap = ps.Handle(proto.Request{Type: proto.Key, Key: string(k)})
-			}
-			zsnap.Revision, psnap.Revision = 0, 0
-			if !reflect.DeepEqual(zsnap, psnap) {
-				t.Fatalf("%v 打到 %s：注音 %+v\n拼音 %+v", reading, y, zsnap, psnap)
-			}
-			compared++
-		}
-		if rng.Intn(3) == 0 { // 開候選選第二個，兩邊一樣
-			zsnap := zs.Handle(proto.Request{Type: proto.Key, Key: proto.KeyDown})
-			psnap := ps.Handle(proto.Request{Type: proto.Key, Key: proto.KeyDown})
-			if zsnap.Candidates != nil && len(zsnap.Candidates.Items) > 1 {
-				zsnap = zs.Handle(proto.Request{Type: proto.Key, Key: "2"})
-				psnap = ps.Handle(proto.Request{Type: proto.Key, Key: "2"})
-			}
-			if zsnap.Text() != psnap.Text() {
-				t.Fatalf("%v 選字後：注音 %q、拼音 %q", reading, zsnap.Text(), psnap.Text())
-			}
-		}
-		z := zs.Handle(proto.Request{Type: proto.Key, Key: proto.KeyEnter}).Commit
-		p := ps.Handle(proto.Request{Type: proto.Key, Key: proto.KeyEnter}).Commit
-		if z != p || z == "" {
-			t.Fatalf("%v 送出：注音 %q、拼音 %q", reading, z, p)
-		}
-	}
-	if compared < 300 {
-		t.Fatalf("只比較了 %d 個音節", compared)
-	}
-}
 
 // 拼音鍵盤的快照基準：亂數詞庫上打 120 段，混著打聲調、不打聲調、隔音符號、空白、退格、Esc、方向鍵、開候選選字與送出，
 // 兩種設定（聲調選填關、開）。每一筆是那一段所有快照 JSON 的雜湊；改動拼音鍵盤的行為時要確認差異是預期的再重新產生：

@@ -14,6 +14,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/decode"
 	"github.com/0c-biggo/0c-ime/core/rerank"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
+	"github.com/0c-biggo/0c-ime/internal/neural/bundle"
 )
 
 func TestContractsAndContextPolicy(t *testing.T) {
@@ -344,7 +345,7 @@ func TestStartupFailureReason(t *testing.T) {
 		t.Fatalf("plain error reason %q", got)
 	}
 	// 找不到 worker 執行檔（安裝不完整）是缺少推論環境。
-	_, err := start(exec.Command(filepath.Join(t.TempDir(), WorkerName())), m, 20*time.Millisecond)
+	_, err := start(exec.Command(filepath.Join(t.TempDir(), bundle.WorkerName())), m, 20*time.Millisecond)
 	if got := startupReason(err); got != ReasonRuntimeMissing {
 		t.Fatalf("missing worker: reason %q (%v)", got, err)
 	}
