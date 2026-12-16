@@ -4,7 +4,7 @@
 
 | 目錄 | 模型 | 授權 |
 |---|---|---|
-| `select/` | [0c-sequence-d512](https://huggingface.co/Funmula/0c-sequence-d512)，D512 PF512／2026-09-26 | MIT |
+| `select/` | [0c-sequence-d512](https://huggingface.co/Funmula/0c-sequence-d512)，D512 cv2／2026-11-11 | MIT |
 | `punct/` | [0c-punct-d512](https://huggingface.co/Funmula/0c-punct-d512)，D512 e60k／2026-09-30 | MIT |
 
 每個目錄包含 `model.onnx`、`vocab.json`、`manifest.json`、`LICENSE` 與上游 `README.md`。Git 只保存固定清單，權重由發佈工具加入模型 tarball，不使用 Git LFS。
