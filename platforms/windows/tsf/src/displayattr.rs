@@ -5,7 +5,7 @@
 //!
 //! 游標所在的字（#394）：除了加詞標示，另有一份外觀相同、屬性（bAttr）改成 TF_ATTR_TARGET_CONVERTED 的版本。
 //! 比照微軟注音經系統相容層（CUAS）給 IMM32 程式（Excel）的組字屬性與分段（見 `style_ranges`）：以前整段都是
-//! ATTR_INPUT、注音整串一段，跟微軟注音不同。
+//! ATTR_INPUT、注音整串一段，跟微軟注音不同。游標字的屬性只在 Excel 標（`marks_target`，#416：Qt 程式把它畫成黑框）。
 use std::cell::Cell;
 
 use windows::Win32::Foundation::COLORREF;
@@ -175,7 +175,13 @@ pub struct StyledRange {
 /// - 有加詞標示時，標示本身就是目標（TF_ATTR_TARGET_CONVERTED），不另外標。
 /// 微軟注音：台北 → [INPUT, TARGET]、分段 [0,1,2]；← 一次同樣是 北；再 ← 到最前面 → 台北整個詞 [TARGET, TARGET]、
 /// 分段 [0,2]；台北ㄊㄞ → [INPUT, INPUT, INPUT, TARGET]、分段 [0,2,3,4]。
-pub fn style_ranges(segments: &[crate::session::Segment], cursor: usize) -> Option<Vec<StyledRange>> {
+///
+/// `mark_target` 為 false 時不標目標（分段照舊），見 `marks_target`。
+pub fn style_ranges(
+    segments: &[crate::session::Segment],
+    cursor: usize,
+    mark_target: bool,
+) -> Option<Vec<StyledRange>> {
     struct Unit {
         start: i32,
         end: i32,
@@ -203,7 +209,7 @@ pub fn style_ranges(segments: &[crate::session::Segment], cursor: usize) -> Opti
         }
     }
     let total = start;
-    if total > 0 && !units.iter().any(|u| u.kind == Kind::Marked) {
+    if mark_target && total > 0 && !units.iter().any(|u| u.kind == Kind::Marked) {
         let cursor = i32::try_from(cursor).unwrap_or(i32::MAX);
         if cursor >= total {
             if let Some(last) = units.last_mut() {
@@ -235,6 +241,21 @@ pub fn style_ranges(segments: &[crate::session::Segment], cursor: usize) -> Opti
         }
     }
     Some(ranges)
+}
+
+/// 這個宿主要不要標游標所在的字（TF_ATTR_TARGET_CONVERTED）：只有 Excel（#394 為它的下拉清單自動完成而加）。
+///
+/// 經系統相容層的 IMM32 程式依 GCS_COMPATTR 畫組字：Qt 5／6（LINE 等）把 ATTR_TARGET_CONVERTED 那段畫成
+/// 選取反白（文字色當背景）並隱藏游標（qtbase qwindowsinputcontext.cpp 的 getCompositionStringConvertedRange／
+/// intermediateMarkup），打字時游標前的字一直是黑框、看不到游標（#416）；微軟注音在這些程式裡也是這樣。
+/// TSF 原生的宿主照顯示屬性的外觀畫，bAttr 不影響。所以其他程式維持 0.2.16 以前全標 TF_ATTR_INPUT 的做法
+/// （同新酷音、小狼毫、PIME），只有 Excel 照微軟注音。
+pub fn marks_target() -> bool {
+    target_host(crate::log::exe_name())
+}
+
+fn target_host(exe: &str) -> bool {
+    exe.eq_ignore_ascii_case("EXCEL.EXE")
 }
 
 #[implement(ITfDisplayAttributeInfo)]
@@ -390,7 +411,7 @@ mod tests {
             style: style.into(),
         })
         .collect::<Vec<_>>();
-        let ranges = style_ranges(&segments, 10).unwrap();
+        let ranges = style_ranges(&segments, 10, true).unwrap();
         // 有加詞標示時不另外標目標；還沒打完的注音（pending）自成一段。
         assert_eq!(
             ranges
@@ -446,7 +467,11 @@ mod tests {
     }
 
     fn kinds(parts: &[(&str, &str)], cursor: usize) -> Vec<(i32, i32, Kind)> {
-        style_ranges(&segments(parts), cursor)
+        kinds_for(parts, cursor, true)
+    }
+
+    fn kinds_for(parts: &[(&str, &str)], cursor: usize, mark_target: bool) -> Vec<(i32, i32, Kind)> {
+        style_ranges(&segments(parts), cursor, mark_target)
             .unwrap()
             .iter()
             .map(|r| (r.start, r.end, r.kind))
@@ -530,6 +555,31 @@ mod tests {
         );
         // 空組字。
         assert_eq!(kinds(&[], 0), vec![]);
+    }
+
+    #[test]
+    fn only_excel_marks_the_target() {
+        // #416：Qt（LINE）把目標畫成反白並隱藏游標；只有 Excel 標目標，其他宿主全是 INPUT、分段照舊。
+        assert!(target_host("EXCEL.EXE"));
+        assert!(target_host("excel.exe"));
+        for exe in ["LINE.exe", "notepad.exe", "WINWORD.EXE", "chrome.exe", "?", ""] {
+            assert!(!target_host(exe), "{exe}");
+        }
+        assert_eq!(kinds_for(&[("台北", "normal")], 2, false), vec![(0, 2, Kind::Input)]);
+        assert_eq!(kinds_for(&[("台北", "normal")], 0, false), vec![(0, 2, Kind::Input)]);
+        assert_eq!(
+            kinds_for(&[("台北", "normal"), ("ㄊㄞ", "pending")], 4, false),
+            vec![(0, 2, Kind::Input), (2, 3, Kind::Input), (3, 4, Kind::Input)]
+        );
+        assert_eq!(
+            kinds_for(&[("你", "locked"), ("好", "corrected")], 2, false),
+            vec![(0, 1, Kind::Locked), (1, 2, Kind::Corrected)]
+        );
+        // 加詞標示本身的屬性不變（#123 起就是目標，外觀也是選取色）。
+        assert_eq!(
+            kinds_for(&[("台", "normal"), ("北市", "marked")], 3, false),
+            vec![(0, 1, Kind::Input), (1, 3, Kind::Marked)]
+        );
     }
 
     #[test]
