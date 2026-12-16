@@ -89,11 +89,12 @@ func TestMixedKnownAlnumThenDigitKeys(t *testing.T) {
 }
 
 // #249 第三項不切的：切出的字後面再接數字是更長的型號（DDR5＋5600），詞的最後一個數字鍵連後段也組得成字（B504 站、Q187 吧），
-// #241 前段沒有數字的（RX104 辦），以 1 2 5 結尾的英數詞後面接數字鍵開頭的字（SATA的、PS電、Q的）照舊。
+// #241 前段沒有數字的（RX104 辦），以 1 2 5 結尾的英數詞後面接數字鍵開頭的字（SATA的、PS電）照舊。
+// Q的 以前整串照字面，GitHub #120 起由 mixedAfterLetter 切開。
 func TestMixedKnownAlnumThenDigitKeysKeeps(t *testing.T) {
 	checkKnownAlnum(t, []struct{ keys, want string }{
 		{"DDR55600", "DDR55600"}, {"F12 ", "F12 "}, {"RX104", "RX辦"},
-		{"SATA2k7", "SATA的"}, {"PS2u04", "PS電"}, {"Q2k7", "Q2k7"},
+		{"SATA2k7", "SATA的"}, {"PS2u04", "PS電"}, {"Q2k7", "Q的"},
 	})
 	for _, keys := range []string{"B504", "Q187"} {
 		s := knownAlnumSession()

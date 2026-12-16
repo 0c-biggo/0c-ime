@@ -856,10 +856,18 @@ func (s *Session) mixedAfterToken(raw, key string, tone rune) (int, zhuyin.Sylla
 
 // mixedAfterLetter（#241）：單一個大寫字母接注音（V了、G盤、A爛、Q了），在其他切法都沒有時才看：後段是其餘全部的按鍵，
 // 至少兩鍵、由字母開始（F104、T184、A87 是型號），只接聲調鍵。Nv也 是 Nv＋也，不是 N＋寫。
+// 後段由數字鍵開始時（L的 的 2k7、M號到 的 2l4；GitHub #120）也可能是型號，要有字母、組成常用字（mixedUnknownWordFloor）才切。
 func (s *Session) mixedAfterLetter(raw, key string, tone rune) (int, zhuyin.Syllable, bool) {
 	var best mixedCut
-	if key != " " && len(raw) >= 3 && raw[0] >= 'A' && raw[0] <= 'Z' && raw[1] >= 'a' && raw[1] <= 'z' {
+	if key == " " || len(raw) < 3 || raw[0] < 'A' || raw[0] > 'Z' {
+		return 0, "", false
+	}
+	isLower := func(r rune) bool { return r >= 'a' && r <= 'z' }
+	switch {
+	case isLower(rune(raw[1])):
 		s.tryMixedCut(&best, raw, 1, tone, mixedRareFloor)
+	case raw[1] >= '0' && raw[1] <= '9' && strings.ContainsFunc(raw[2:], isLower):
+		s.tryMixedCut(&best, raw, 1, tone, mixedUnknownWordFloor)
 	}
 	return best.at, best.syl, best.at > 0
 }
