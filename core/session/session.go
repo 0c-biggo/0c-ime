@@ -169,6 +169,10 @@ type Session struct {
 	// 後方模式游標移到所選詞的結尾，前方模式往後移一個字（同新酷音 autoShiftCur），句尾時不動。
 	// 零值游標留在原處。符號、Emoji 與原樣注音本來就插入在游標處、游標停在它們後面，不受影響。
 	AdvanceAfterSelect bool
+	// RightAcceptsRewrite 由宿主依使用者設定「→ 也接受改字建議」（預設關）：游標在組字最後時，→ 除了往後補的補全，
+	// 也接受畫面上那個會改已打文字的建議（同音替換預覽、神經次佳提示、注音與英文的拼字修正），同 Tab。
+	// 零值時這些建議只有 Tab 能接受。只在 Tab 本來就接受補全的輸入習慣生效。
+	RightAcceptsRewrite bool
 	// SelectionKeys 由宿主依使用者設定（#112）：候選窗每一頁第 1–10 項的選字鍵，例如 1234qweras。
 	// 空字串或不合用的值為 1234567890。數字 1–0 不論設定都照位置選字。
 	SelectionKeys string
@@ -303,6 +307,7 @@ type Session struct {
 	sug            *suggest.Suggestion
 	keySug         suggest.Suggestion // 這個按鍵請求開始時畫面上可以接受的補全（沒有時是零值）；句尾的 → 只接受它（#338）
 	keySyls        int                // 同時的音節數；這一鍵收完了別的音節就不再接受
+	keyRewrite     bool               // 同時畫面上有神經次佳提示或注音拼字修正（RightAcceptsRewrite 開著時句尾的 → 只接受按鍵前已顯示的）
 	previewRewrite bool               // 使用者要求的同音替換預覽；下一個非 Tab 操作即清除
 	cand           *candState
 	rev            int
@@ -434,9 +439,12 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 	case proto.Key:
 		// 記下按鍵前畫面上可以接受的補全：還有未打完的注音或九宮格待定的鍵時沒有（這一鍵會先收完那個音節，
 		// 之後的補全使用者還沒看到，原本顯示的也已經不接在組字最後），句尾的 → 只接受記下的這個（#338）。
-		s.keySug, s.keySyls = suggest.Suggestion{}, len(s.syls)
-		if s.sug != nil && s.comp.Empty() && !s.keysPending() {
-			s.keySug = *s.sug
+		s.keySug, s.keySyls, s.keyRewrite = suggest.Suggestion{}, len(s.syls), false
+		if s.comp.Empty() && !s.keysPending() {
+			if s.sug != nil {
+				s.keySug = *s.sug
+			}
+			s.keyRewrite = s.hint != nil || s.phonetic != nil
 		}
 		if editsPending(r.Key) {
 			// 編輯鍵作用在未打完的注音（或九宮格的鍵）上：Backspace 刪一個、Esc 清掉，不先收成音節再整個刪掉。
@@ -935,6 +943,10 @@ func (s *Session) key(k string) (handled bool, commit string) {
 		// 中英混打的英文（比方說arc → archlinux）同上：句尾的 → 接受往後補的補全。拼字修正（recieve → receive）
 		// 會改已打的字，仍只有 Tab 能接受。
 		if k == proto.KeyRight && s.mixedRightAccepts() {
+			return true, ""
+		}
+		// 「→ 也接受改字建議」開著時，上面留給 Tab 的那幾種（會改已打文字的建議）句尾的 → 也接受。
+		if k == proto.KeyRight && s.rightAcceptsRewrite() {
 			return true, ""
 		}
 		s.flushMixed()
@@ -1993,6 +2005,25 @@ func (s *Session) shownBeforeKey(g *suggest.Suggestion) bool {
 		}
 	}
 	return true
+}
+
+// rightAcceptsRewrite：RightAcceptsRewrite 開著、游標在組字最後時，→ 接受按鍵前畫面上那個會改已打文字的建議
+// （顯示的優先順序同快照：混打英文的拼字修正、注音拼字修正、同音替換預覽、神經次佳提示），同 Tab。
+// 跟往後補的補全一樣，只接受按鍵前已經顯示的，而且只在 Tab 本來就接受補全的輸入習慣。
+func (s *Session) rightAcceptsRewrite() bool {
+	if !s.RightAcceptsRewrite || !s.tabAcceptsCompletion() || s.english || s.cand != nil || !s.comp.Empty() || s.keysPending() ||
+		s.cursor != len(s.syls) || len(s.syls) != s.keySyls {
+		return false
+	}
+	switch {
+	case s.mixed.raw != "":
+		return s.mixedSuggestion() != "" && s.acceptMixed()
+	case s.phonetic != nil:
+		return s.keyRewrite && s.acceptPhonetic()
+	case s.sug != nil:
+		return s.sug.Replace != "" && s.shownBeforeKey(s.sug) && s.accept()
+	}
+	return s.keyRewrite && s.hint != nil && s.acceptHint()
 }
 
 func (s *Session) accept() bool {

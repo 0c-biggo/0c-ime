@@ -244,3 +244,15 @@ func TestSharedModeAcrossSessions(t *testing.T) {
 		t.Fatal("各自的模式")
 	}
 }
+
+// 使用者開啟「→ 也接受改字建議」時，之後開的每個 session 都照設定；預設關閉。
+func TestOpenSessionCarriesRightAcceptsRewrite(t *testing.T) {
+	e := testEngine()
+	if e.Session(e.OpenSession()).RightAcceptsRewrite {
+		t.Fatal("預設 → 不接受改字建議")
+	}
+	e.RightAcceptsRewrite = true
+	if !e.Session(e.OpenSession()).RightAcceptsRewrite {
+		t.Fatal("session 沒有帶到 → 接受改字建議的設定")
+	}
+}
