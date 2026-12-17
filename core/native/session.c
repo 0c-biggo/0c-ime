@@ -1378,7 +1378,7 @@ static bool render(zc_session *s, zc_snapshot *out) {
             (strpbrk(temp,"0123456789") || !strcmp(temp,".") || !strcmp(temp,","))) {
             size_t cut;
             bool raw;
-            if (mixed_tone(mixed_before(s),temp,' ',AUTO,&cut,&s->hint,&raw) && !raw)
+            if (mixed_tone(mixed_before(s),temp,' ',AUTO,&cut,&s->hint,&raw)==MIXED_RESOLVED && !raw)
                 out->reading_hint=(zc_hint){out->cursor-len+cut,len-cut,s->hint.text};
         }
     }
@@ -2831,7 +2831,7 @@ static void revise_digits(zc_session *s, char k) {
             zc_syllable y;
             size_t cut;
             bool raw;
-            if (mixed_tone(mixed_before(s),s->latin,k,AUTO,&cut,&y,&raw)) return;
+            if (mixed_tone(mixed_before(s),s->latin,k,AUTO,&cut,&y,&raw)==MIXED_RESOLVED) return;
         }
     }
     size_t end=s->cursor-colon, at=end;
@@ -3020,9 +3020,10 @@ static void type_mixed(zc_session *s, char k) {
         bool resolved=false;
         if (n && !literal_word) {
             mixed_context context=mixed_before(s);
-            resolved=mixed_tone(context,s->latin,k,s->choice,&split,&y,&raw);
+            mixed_tone_result result=mixed_tone(context,s->latin,k,s->choice,&split,&y,&raw);
+            resolved=result==MIXED_RESOLVED;
             // 數字已由上一鍵判斷為原文時，後面的空白不再把它當聲調。
-            if (!resolved && !raw && s->choice==AUTO && !strpbrk(s->latin,"6347") &&
+            if (result==MIXED_NO_MATCH && s->choice==AUTO && !strpbrk(s->latin,"6347") &&
                 mixed_retyped_reading(context,joined,true,&y)) {
                 split=0;
                 resolved=true;

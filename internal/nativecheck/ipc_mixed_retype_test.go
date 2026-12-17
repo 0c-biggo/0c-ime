@@ -51,6 +51,9 @@ func retypeData(t *testing.T) string {
 		"我": "ㄨㄛˇ", "想": "ㄒㄧㄤˇ", "科": "ㄎㄜ", "柯": "ㄎㄜ", "可": "ㄎㄜˇ",
 		"女": "ㄋㄩˋ", "哏": "ㄏㄣ", "黑": "ㄏㄟ", "濘": "ㄋㄥˋ", "能": "ㄋㄥˊ", "俺": "ㄢˇ",
 		"有": "ㄧㄡˇ", "糗": "ㄑㄧㄡˇ",
+		"綜": "ㄗㄨㄥ", "結": "ㄐㄧㄝˊ",
+		"豆": "ㄉㄡˋ", "軸": "ㄓㄡˊ", "閃": "ㄕㄢˇ", "染": "ㄖㄢˇ", "嗨": "ㄏㄞ", "摳": "ㄎㄡ", "口": "ㄎㄡˇ", "扣": "ㄎㄡˋ", "咖": "ㄎㄚ",
+		"威": "ㄨㄟ", "微": "ㄨㄟ", "窩": "ㄨㄛ", "渦": "ㄨㄛ",
 	} {
 		lex.Add(lexicon.Entry{Surface: word, Reading: zhuyin.ParseReading(reading), PRW: 1})
 		sys.SetUni(word, 1e-3)
@@ -62,6 +65,11 @@ func TestMixedRetypeProtectsLiteralAndBoundary(t *testing.T) {
 	for _, tc := range []struct{ keys, want string }{
 		{"sdk ", "sdk "}, {"sdk3 ", "sdk3 "}, {"sdk3", "sdk3"}, {"gcp ", "gcp "}, {"cio ", "cio "}, {"tsm4", "tsm4"},
 		{"ji3sdk3", "我sdk3"}, {"ws/403", "ws/403"}, {"fju.3", "fj有"},
+		// 句點後又改按另一個韻母，沒有數字尾碼或縮寫句點。
+		{"ru.,6", "結"}, {"yj./ ", "綜"},
+		{"w2.4", "w2.4"}, {"w2.40", "w2.40"}, {"r5.6mm", "r5.6mm"}, {"ji3w2.4", "我w2.4"},
+		{"g903", "g903"}, {"g903hero", "g903hero"}, {"g9030", "g9030"}, {"ji3g903", "我g903"}, {"b-03", "b-03"},
+		{"c89 ", "c89 "}, {"cd. ", "cd. "}, {"sd8 ", "sd8 "}, {"cd.3", "cd.3"}, {"sd.4", "sd.4"},
 	} {
 		s := openMixed(t, retypeData)
 		shown := s.typeKeys(tc.keys).Text()
@@ -74,6 +82,7 @@ func TestMixedRetypeProtectsLiteralAndBoundary(t *testing.T) {
 func TestMixedRetypeCanChooseEitherReading(t *testing.T) {
 	for _, tc := range []struct{ keys, pick string }{
 		{"sdk", "柯"}, {"sdk", "科"}, {"sdk3", "可"}, {"sdk3", "s可"}, {"ws/4", "濘"},
+		{"w2.4", "豆"}, {"g903", "閃"}, {"b-03", "染"}, {"c89", "嗨"}, {"cd.", "摳"}, {"cd.3", "口"},
 	} {
 		s := openMixed(t, retypeData)
 		s.typeKeys(tc.keys)
@@ -110,6 +119,36 @@ func TestMixedRetypeCanRestoreOriginalKeys(t *testing.T) {
 		s.send(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[1].ID})
 		if got := s.key(proto.KeyEnter).Commit; got != keys {
 			t.Errorf("%q 還原後送出 %q", keys, got)
+		}
+	}
+}
+
+// 一聲在空白之前按 ↓，最後一鍵仍是韻母。選字後應能從第二項還原，不多加空白。
+func TestMixedRetypeRestoreAfterManualFirstTone(t *testing.T) {
+	for _, tc := range []struct{ keys, pick string }{{"jio", "威"}, {"jki", "窩"}, {"sdk", "科"}} {
+		s := openMixed(t, retypeData)
+		s.typeKeys(tc.keys)
+		snap := s.key(proto.KeyDown)
+		if snap.Candidates == nil {
+			t.Fatalf("%q 沒有候選", tc.keys)
+		}
+		i := slices.Index(itemTexts(snap), tc.pick)
+		if i < 0 {
+			t.Fatalf("%q 沒有 %q", tc.keys, tc.pick)
+		}
+		s.send(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[i].ID})
+		snap = s.key(proto.KeyDown)
+		if snap.Candidates == nil {
+			t.Fatalf("%q 選字後沒有候選", tc.keys)
+		}
+		items := itemTexts(snap)
+		if len(items) < 2 || items[1] != tc.keys {
+			t.Errorf("%q 第二項應為原按鍵，實際 %q", tc.keys, items)
+			continue
+		}
+		s.send(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[1].ID})
+		if got := s.key(proto.KeyEnter).Commit; got != tc.keys {
+			t.Errorf("%q 還原後送出 %q", tc.keys, got)
 		}
 	}
 }

@@ -21,8 +21,10 @@ zc_syllable mixed_spelling(const char *raw, char tone);
 enum { MIXED_KEY_CAP=3*2+2 };
 bool mixed_retyped_reading(mixed_context ctx, const char *keys, bool automatic, zc_syllable *out);
 bool mixed_show_phonetic(mixed_context ctx, const char *raw, mixed_choice choice, zc_syllable *out);
-bool mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choice,
-                size_t *split, zc_syllable *out, bool *literal);
+// 只有斷詞無解時才重試；刻意保留的英文與數字不自動改錯。
+typedef enum { MIXED_NO_MATCH, MIXED_KEEP, MIXED_RESOLVED } mixed_tone_result;
+mixed_tone_result mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choice,
+                             size_t *split, zc_syllable *out, bool *literal);
 bool mixed_tone_candidate(mixed_context ctx, const char *raw, size_t *split, zc_syllable *out);
 bool mixed_token(const char *raw);
 bool mixed_keys_second(const char *keys, bool single);

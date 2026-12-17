@@ -57,6 +57,8 @@ bool mixed_keys_second(const char *keys, bool single) {
     size_t n=strlen(keys);
     if (n<2) return false;
     if (n>4) return true; // 重按改錯，仍讓使用者選回完整按鍵
+    // 手選一聲可能沒有按空白，這時末鍵仍是注音的一部分。
+    if (!strchr(" 6347",keys[n-1])) return !ordered(keys);
     char base[5];
     memcpy(base,keys,n);
     base[n-1]=0;
@@ -112,6 +114,18 @@ static zc_class slot(char key) {
     return zc_class_of(zc_press(&c,ZC_STANDARD,key).symbol);
 }
 
+static bool number_like(const char *raw, bool prev) {
+    for (; *raw; ++raw) {
+        if (digit(*raw)) prev=true;
+        else {
+            if (!prev || !strchr(".,:/-",*raw) ||
+                (raw[1] ? !digit(raw[1]) : !strchr(".,",*raw))) return false;
+            prev=false;
+        }
+    }
+    return true;
+}
+
 // 正常斷詞無解才嘗試改錯。↓ 也能用同一條路徑明確選字，末尾沒聲調時試一聲。
 bool mixed_retyped_reading(mixed_context ctx, const char *keys, bool automatic, zc_syllable *out) {
     size_t n=strlen(keys);
@@ -127,7 +141,16 @@ bool mixed_retyped_reading(mixed_context ctx, const char *keys, bool automatic, 
     // 三個字母接聲調鍵只自動修正介音起頭的情形（uji3、jki3）。
     if (automatic) {
         size_t alpha=strspn(body,"abcdefghijklmnopqrstuvwxyz");
-        if (!letters(body) || (alpha && body[alpha]=='/')) return false;
+        if (!letters(body)) return false;
+        // 字母後的型號數字、連字號編號、路徑及縮寫句點只提供手選。
+        if (alpha && alpha<n) {
+            const char *suffix=body+alpha;
+            if (*suffix=='/') return false;
+            // 句點後改按其他韻母（ru.,6）仍可改錯。句點結尾或接數字才保留。
+            if (*suffix=='.' && (!suffix[1] || digit(suffix[1]))) return false;
+            if (*suffix=='-') ++suffix;
+            if (*suffix && number_like(suffix,false)) return false;
+        }
         if (alpha==n && (tone==' ' || (n==3 && slot(*body)!=ZC_MEDIAL))) return false;
     }
 
@@ -203,18 +226,6 @@ bool mixed_show_phonetic(mixed_context ctx, const char *raw, mixed_choice choice
     zc_english_candidate candidate;
     bool prior=n==1 ? word(ctx,raw) : zc_english_prefix(ctx.english,raw,1,&candidate)>0;
     return !prior || ((n>1 || (*raw|32)!='a') && reachable(ctx,mixed_spelling(raw,' ')));
-}
-
-static bool number_like(const char *raw, bool prev) {
-    for (; *raw; ++raw) {
-        if (digit(*raw)) prev=true;
-        else {
-            if (!prev || !strchr(".,:/-",*raw) ||
-                (raw[1] ? !digit(raw[1]) : !strchr(".,",*raw))) return false;
-            prev=false;
-        }
-    }
-    return true;
 }
 
 static double probe(mixed_context ctx, const zc_syllable *ys, size_t n, bool num, bool system) {
@@ -427,11 +438,11 @@ static bool late_initial(mixed_context ctx, const char *raw, char tone, zc_sylla
     return exp(probe(ctx,&alone,1,true,false)) < 3*exp(follow);
 }
 
-bool mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choice,
-                size_t *split, zc_syllable *out, bool *literal) {
+mixed_tone_result mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choice,
+                             size_t *split, zc_syllable *out, bool *literal) {
     *split=0;
     *literal=false;
-    if (choice==AS_TYPED || !*raw) return false;
+    if (choice==AS_TYPED || !*raw) return MIXED_KEEP;
     size_t n=strlen(raw);
     bool digits=strspn(raw,"0123456789")==n, alpha=letters(raw);
     bool english_number=false;
@@ -442,17 +453,17 @@ bool mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choi
         full[n+1]=0;
         zc_english_info e;
         if (token(full)==TOKEN || (tone!=' ' && zc_english_lookup(ctx.english.personal,full,&e) &&
-            e.known && !strcmp(e.text,full))) return false;
+            e.known && !strcmp(e.text,full))) return MIXED_KEEP;
         if (tone==' ') {
             if (!alpha) {
                 for (size_t i=1; i<n && !digit(raw[i-1]); ++i) {
                     const char *rest=raw+i;
                     if (!strpbrk(rest,"0123456789") || (number_like(rest,false) && raw[n-1]!='.')) continue;
-                    if (reading(ctx,rest,tone,out)) { *split=i; return true; }
+                    if (reading(ctx,rest,tone,out)) { *split=i; return MIXED_RESOLVED; }
                 }
             }
-            if (ctx.digit_before && n==1 && alpha && reading(ctx,raw,tone,out) && score(ctx,*out)<1e-4) return false;
-            if (n==1 && (*raw|32)=='a' && word(ctx,raw)) return false;
+            if (ctx.digit_before && n==1 && alpha && reading(ctx,raw,tone,out) && score(ctx,*out)<1e-4) return MIXED_KEEP;
+            if (n==1 && (*raw|32)=='a' && word(ctx,raw)) return MIXED_KEEP;
             if (!alpha && !ctx.n) {
                 bool punct=n==1 && strchr(".,",*raw) && !ctx.ascii_before;
                 zc_syllable first=mixed_spelling(raw,' ');
@@ -463,25 +474,25 @@ bool mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choi
                     digit_word=zc_next(ctx.d,&it,&e);
                 }
                 if (!digit_word && (!strpbrk(raw,"0123456789") ||
-                    (!ctx.malformed_number && number_like(raw,ctx.digit_before) && raw[n-1]!='.') || !reachable(ctx,mixed_spelling(raw,' ')))) return false;
+                    (!ctx.malformed_number && number_like(raw,ctx.digit_before) && raw[n-1]!='.') || !reachable(ctx,mixed_spelling(raw,' ')))) return MIXED_KEEP;
             }
         } else {
-            if (digits && (ctx.number_before || (!ctx.n && !ordered(raw)))) return false;
-            if (!alpha && ctx.number_before && !ctx.malformed_number && number_like(full,ctx.digit_before)) return false;
-            if (!alpha && tone=='7' && strpbrk(raw,"0123456789") && !reachable(ctx,mixed_spelling(raw,tone))) return false;
+            if (digits && (ctx.number_before || (!ctx.n && !ordered(raw)))) return MIXED_KEEP;
+            if (!alpha && ctx.number_before && !ctx.malformed_number && number_like(full,ctx.digit_before)) return MIXED_KEEP;
+            if (!alpha && tone=='7' && strpbrk(raw,"0123456789") && !reachable(ctx,mixed_spelling(raw,tone))) return MIXED_KEEP;
             if (tone=='7' && n==1 && slot(*raw)==ZC_INITIAL) {
                 zc_syllable neutral=mixed_spelling(raw,tone);
-                if (!reachable_from(ctx,neutral,2) && score(ctx,neutral)<5e-6) return false;
+                if (!reachable_from(ctx,neutral,2) && score(ctx,neutral)<5e-6) return MIXED_KEEP;
             }
             size_t end=n;
             while (end && !letter(raw[end-1])) --end;
             english_number=end && end<n && strpbrk(full+end,".,:") && !strchr(full+end,'/') &&
                            number_like(full+end,false) && !(swapped(ctx,raw) && reading(ctx,raw,tone,out));
-            if (english_number && !ctx.n) return false;
+            if (english_number && !ctx.n) return MIXED_KEEP;
         }
         if (reversed(ctx,raw)) {
             if (tone==' ') {
-                if (!ctx.n) return false;
+                if (!ctx.n) return MIXED_KEEP;
             } else {
                 cut best={0};
                 for (size_t i=strspn(raw,"0123456789.,:/-"); i; --i)
@@ -489,31 +500,31 @@ bool mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choi
                 if (best.at && !late_initial(ctx,raw,tone,best.y)) {
                     *split=best.at;
                     *out=best.y;
-                    return true;
+                    return MIXED_RESOLVED;
                 }
                 if (!ctx.n && reading(ctx,raw,tone,out) &&
                     !(n==2 && letter(*raw) && digit(raw[1]) && slot(raw[1])==ZC_INITIAL &&
-                      common(ctx,*out,1e-4))) return false;
+                      common(ctx,*out,1e-4))) return MIXED_KEEP;
             }
         }
     }
     if (reading(ctx,raw,tone,out)) {
-        if (choice==AUTO && !alpha && tone!=' ' && rare(ctx,*out)) return false;
+        if (choice==AUTO && !alpha && tone!=' ' && rare(ctx,*out)) return MIXED_KEEP;
         if (choice==AUTO && alpha && tone==' ' && strpbrk(raw,"0123456789")) {
             matches it=zc_matches(ctx.d,out,1);
             zc_entry e;
             if (zc_next(ctx.d,&it,&e) && rare(ctx,*out)) {
                 *literal=true; // 保留英數，未經手選
-                return false;
+                return MIXED_KEEP;
             }
         }
-        return true;
+        return MIXED_RESOLVED;
     }
-    if (english_number || (choice==AUTO && word(ctx,raw))) return false;
-    if (boundary(ctx,raw,tone,split,out)) return true;
-    if (tone!=' ' && choice!=PHONETIC) return false;
-    if (!mixed_show_phonetic(ctx,raw,choice,out)) return false;
+    if (english_number || (choice==AUTO && word(ctx,raw))) return MIXED_KEEP;
+    if (boundary(ctx,raw,tone,split,out)) return MIXED_RESOLVED;
+    if (tone!=' ' && choice!=PHONETIC) return MIXED_NO_MATCH;
+    if (!mixed_show_phonetic(ctx,raw,choice,out)) return MIXED_NO_MATCH;
     *out=mixed_spelling(raw,tone);
     *literal=true;
-    return *out->text!=0;
+    return *out->text ? MIXED_RESOLVED : MIXED_KEEP;
 }
