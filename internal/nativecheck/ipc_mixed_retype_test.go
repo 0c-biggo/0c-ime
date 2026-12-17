@@ -55,6 +55,9 @@ func retypeData(t *testing.T) string {
 		"豆": "ㄉㄡˋ", "軸": "ㄓㄡˊ", "閃": "ㄕㄢˇ", "染": "ㄖㄢˇ", "嗨": "ㄏㄞ", "摳": "ㄎㄡ", "口": "ㄎㄡˇ", "扣": "ㄎㄡˋ", "咖": "ㄎㄚ",
 		"你": "ㄋㄧˇ", "說": "ㄕㄨㄛ", "下": "ㄒㄧㄚˋ", "亞": "ㄧㄚˋ",
 		"要": "ㄧㄠˋ", "翹": "ㄑㄧㄠˋ", "遠": "ㄩㄢˇ", "犬": "ㄑㄩㄢˇ",
+		"的": "ㄉㄜ˙", "笑": "ㄒㄧㄠˋ", "印": "ㄧㄣˋ", "信": "ㄒㄧㄣˋ", "應": "ㄧㄥˋ", "性": "ㄒㄧㄥˋ",
+		"起": "ㄑㄧˇ", "七": "ㄑㄧ", "起來": "ㄑㄧ˙ ㄌㄞ˙", "現": "ㄒㄧㄢˋ", "控": "ㄎㄨㄥˋ", "康": "ㄎㄤ", "切": "ㄑㄧㄝ",
+		"我下": "ㄨㄛˇ ㄒㄧㄚˋ", "我的": "ㄨㄛˇ ㄉㄜ˙", "的笑容": "ㄉㄜ˙ ㄒㄧㄠˋ ㄖㄨㄥˊ",
 		"東": "ㄉㄨㄥ", "西": "ㄒㄧ", "東西": "ㄉㄨㄥ ㄒㄧ",
 		"威": "ㄨㄟ", "微": "ㄨㄟ", "窩": "ㄨㄛ", "渦": "ㄨㄛ",
 	} {
@@ -161,7 +164,11 @@ func TestMixedRetypeChineseContext(t *testing.T) {
 	for _, tc := range []struct{ keys, want string }{
 		{"sju3", "sju3"}, {"ji3vu;3sju3", "我想你"}, {"ji3vu;3fgji ", "我想說"},
 		{"ji3 sju3", "我 sju3"}, {"hello sju3", "hello sju3"}, {"123 sju3", "123 sju3"},
-		{"cvu84", "cv亞"}, {"ji3cvu84", "我下"},
+		{"cvu84", "cv亞"}, {"ji3cvu84", "我下"}, {"ji3vu;3cvu84", "我想cv亞"},
+		{"ji32k7cvul4", "我的cv要"}, {"ji32k7cvup4", "我的cv印"}, {"ji3cvu/4", "我cv應"},
+		{"ji3sdj/403", "我sdj/403"}, {"ji3cvu04", "我cvu04"},
+		{"ji3dfu7.0", "我dfu7.0"}, {"ji3dfu3.0", "我dfu3.0"}, {"ji3dfu3.txt", "我dfu3.txt"}, {"ji3dfu3.txt ", "我dfu3.txt "},
+		{"cd; ", "cd; "}, {"fju, ", "fju, "}, {"dfu, ", "dfu, "}, {"ji3dfu, ", "我dfu, "},
 		{"ji3vju ", "我vju "}, {"2j/ vju ", "東西"},
 		{"ji3fjul4", "我fj要"}, {"ji3fjm03", "我fj遠"}, {"ji3fju.3", "我fj有"},
 		{"ji3vu;3sdk ", "我想sdk "}, {"ji3vu;3sdk3", "我想sdk3"}, {"ji3vu;3g903", "我想g903"},
@@ -191,5 +198,35 @@ func TestMixedRetypeContextRestoreKeepsPrefix(t *testing.T) {
 	s.send(proto.Request{Type: proto.Select, Index: m.Candidates.Items[i].ID})
 	if got := s.key(proto.KeyEnter).Commit; got != "我sju3" {
 		t.Errorf("還原後送出 %q", got)
+	}
+}
+
+// 只有句點後的英數才撤銷先前的推測，明確選定的字必須保留。
+func TestMixedRetypeFileExtensionKeepsManualChoice(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		s := openMixed(t, retypeData)
+		if got := s.typeKeys("ji3dfu3").Text(); got != "我起" {
+			t.Fatalf("改錯後 %q", got)
+		}
+		want := "我dfu3.txt"
+		if manual {
+			m := s.key(proto.KeyDown)
+			if m.Candidates == nil {
+				t.Fatal("沒有候選")
+			}
+			i := slices.Index(itemTexts(m), "起")
+			if i < 0 {
+				t.Fatalf("找不到起 %q", itemTexts(m))
+			}
+			s.send(proto.Request{Type: proto.Select, Index: m.Candidates.Items[i].ID})
+			want = "我起.txt"
+		}
+		if got := s.typeKeys(".").Text(); got != "我起." {
+			t.Fatalf("句點後 %q", got)
+		}
+		shown := s.typeKeys("txt").Text()
+		if got := s.key(proto.KeyEnter).Commit; shown != want || got != want {
+			t.Errorf("手選 %v，顯示 %q，送出 %q，預期 %q", manual, shown, got, want)
+		}
 	}
 }

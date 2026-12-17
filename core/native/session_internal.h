@@ -36,7 +36,7 @@ typedef struct {
     size_t next_index; // 基準路徑中緊鄰手選詞的完整詞條，0 表示沒有，其他為 index+1
     bool local_match, segmentation;
     zc_source source;
-    bool tracked, assisted, explicit_pick, suggested;
+    bool tracked, assisted, explicit_pick, suggested, retyped;
     char keys[MIXED_KEY_CAP];
     enum { KEY_DEFAULT, KEY_PICKED, KEY_APPLIED, KEY_DECLINED } zhuyin_key;
     char literal_key[8], extra_key;

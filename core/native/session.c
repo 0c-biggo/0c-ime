@@ -2973,7 +2973,21 @@ static bool half_bracket(const zc_session *s, char key, bool fallback, bool *pai
     return fallback;
 }
 
+// dfu3 可能暫時解成「起」。句點後再接英數時，將未鎖定的自動改錯接回原文。
+static void restore_retyped_token(zc_session *s, char k) {
+    if (!s->cursor || s->choice!=AUTO || *s->accepted || s->latin[1]) return;
+    if (!strchr("0123456789abcdefghijklmnopqrstuvwxyz",k|32)) return;
+    const cell *c=&s->cells[s->cursor-1];
+    if (!c->retyped || *c->fixed || *c->literal) return;
+    size_t n=strlen(c->keys);
+    if (!n || !strchr("3467",c->keys[n-1]) || strspn(c->keys,"abcdefghijklmnopqrstuvwxyz0123456789")!=n) return;
+    memcpy(s->latin,c->keys,n);
+    strcpy(s->latin+n,".");
+    zc_erase_cell(s,s->cursor-1);
+}
+
 static void type_mixed(zc_session *s, char k) {
+    if (*s->latin=='.') restore_retyped_token(s,k);
     size_t n=strlen(s->latin);
     if (*s->accepted || n==64) {
         flush_latin(s,false);
@@ -3017,7 +3031,7 @@ static void type_mixed(zc_session *s, char k) {
             clear_latin(s);
             return;
         }
-        bool resolved=false;
+        bool resolved=false, retyped=false;
         if (n && !literal_word) {
             mixed_context context=mixed_before(s);
             mixed_tone_result result=mixed_tone(context,s->latin,k,s->choice,&split,&y,&raw);
@@ -3030,13 +3044,14 @@ static void type_mixed(zc_session *s, char k) {
             if ((result==MIXED_NO_MATCH || retry_split) && s->choice==AUTO && !strpbrk(s->latin,"6347") &&
                 mixed_retyped_reading(context,joined,mode,&corrected)) {
                 y=corrected;
+                retyped=true;
                 split=0;
                 resolved=true;
             }
         }
         if (resolved) {
             if (split) insert_ascii(s,s->latin,split,0,false);
-            cell c={.reading=y};
+            cell c={.reading=y,.retyped=retyped};
             memcpy(c.keys,s->latin+split,n-split);
             c.keys[n-split]=k;
             if (raw && n==1 && k==' ' && s->choice==PHONETIC) c.zhuyin_key=KEY_PICKED;
