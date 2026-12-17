@@ -53,6 +53,9 @@ func retypeData(t *testing.T) string {
 		"有": "ㄧㄡˇ", "糗": "ㄑㄧㄡˇ",
 		"綜": "ㄗㄨㄥ", "結": "ㄐㄧㄝˊ",
 		"豆": "ㄉㄡˋ", "軸": "ㄓㄡˊ", "閃": "ㄕㄢˇ", "染": "ㄖㄢˇ", "嗨": "ㄏㄞ", "摳": "ㄎㄡ", "口": "ㄎㄡˇ", "扣": "ㄎㄡˋ", "咖": "ㄎㄚ",
+		"你": "ㄋㄧˇ", "說": "ㄕㄨㄛ", "下": "ㄒㄧㄚˋ", "亞": "ㄧㄚˋ",
+		"要": "ㄧㄠˋ", "翹": "ㄑㄧㄠˋ", "遠": "ㄩㄢˇ", "犬": "ㄑㄩㄢˇ",
+		"東": "ㄉㄨㄥ", "西": "ㄒㄧ", "東西": "ㄉㄨㄥ ㄒㄧ",
 		"威": "ㄨㄟ", "微": "ㄨㄟ", "窩": "ㄨㄛ", "渦": "ㄨㄛ",
 	} {
 		lex.Add(lexicon.Entry{Surface: word, Reading: zhuyin.ParseReading(reading), PRW: 1})
@@ -150,5 +153,43 @@ func TestMixedRetypeRestoreAfterManualFirstTone(t *testing.T) {
 		if got := s.key(proto.KeyEnter).Commit; got != tc.keys {
 			t.Errorf("%q 還原後送出 %q", tc.keys, got)
 		}
+	}
+}
+
+// 同一組按鍵只有緊接未送出的中文才放寬。空白、英數與已成立的英文分界仍保留。
+func TestMixedRetypeChineseContext(t *testing.T) {
+	for _, tc := range []struct{ keys, want string }{
+		{"sju3", "sju3"}, {"ji3vu;3sju3", "我想你"}, {"ji3vu;3fgji ", "我想說"},
+		{"ji3 sju3", "我 sju3"}, {"hello sju3", "hello sju3"}, {"123 sju3", "123 sju3"},
+		{"cvu84", "cv亞"}, {"ji3cvu84", "我下"},
+		{"ji3vju ", "我vju "}, {"2j/ vju ", "東西"},
+		{"ji3fjul4", "我fj要"}, {"ji3fjm03", "我fj遠"}, {"ji3fju.3", "我fj有"},
+		{"ji3vu;3sdk ", "我想sdk "}, {"ji3vu;3sdk3", "我想sdk3"}, {"ji3vu;3g903", "我想g903"},
+		{"ji3vu;3w2.4", "我想w2.4"}, {"ji3vu;3ws/403", "我想ws/403"},
+	} {
+		s := openMixed(t, retypeData)
+		shown := s.typeKeys(tc.keys).Text()
+		if got := s.key(proto.KeyEnter).Commit; shown != tc.want || got != tc.want {
+			t.Errorf("%q 顯示 %q，送出 %q，預期 %q", tc.keys, shown, got, tc.want)
+		}
+	}
+}
+
+func TestMixedRetypeContextRestoreKeepsPrefix(t *testing.T) {
+	s := openMixed(t, retypeData)
+	if got := s.typeKeys("ji3sju3").Text(); got != "我你" {
+		t.Fatalf("組字 %q", got)
+	}
+	m := s.key(proto.KeyDown)
+	if m.Candidates == nil {
+		t.Fatal("沒有候選")
+	}
+	i := slices.Index(itemTexts(m), "sju3")
+	if i < 0 {
+		t.Fatalf("候選沒有原按鍵 %q", itemTexts(m))
+	}
+	s.send(proto.Request{Type: proto.Select, Index: m.Candidates.Items[i].ID})
+	if got := s.key(proto.KeyEnter).Commit; got != "我sju3" {
+		t.Errorf("還原後送出 %q", got)
 	}
 }

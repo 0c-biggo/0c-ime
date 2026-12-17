@@ -126,8 +126,21 @@ static bool number_like(const char *raw, bool prev) {
     return true;
 }
 
-// 正常斷詞無解才嘗試改錯。↓ 也能用同一條路徑明確選字，末尾沒聲調時試一聲。
-bool mixed_retyped_reading(mixed_context ctx, const char *keys, bool automatic, zc_syllable *out) {
+static bool rare(mixed_context ctx, zc_syllable y);
+
+// 一般改錯保留縮寫、路徑和型號。中文後面再依重按位置及修正後的音節判斷。
+static bool ambiguous_retype(const char *body, size_t alpha, char tone) {
+    if (!alpha) return false;
+    const char *suffix=body+alpha;
+    if (!*suffix) return tone==' ' || (alpha==3 && slot(*body)!=ZC_MEDIAL);
+    if (*suffix=='/') return true;
+    // 句點之後改按其他韻母（ru.,6）仍可改錯。
+    if (*suffix=='.' && (!suffix[1] || digit(suffix[1]))) return true;
+    if (*suffix=='-') ++suffix;
+    return *suffix && number_like(suffix,false);
+}
+
+bool mixed_retyped_reading(mixed_context ctx, const char *keys, mixed_retype mode, zc_syllable *out) {
     size_t n=strlen(keys);
     if (n<3 || n>=MIXED_KEY_CAP) return false;
     char tone=' ';
@@ -137,21 +150,15 @@ bool mixed_retyped_reading(mixed_context ctx, const char *keys, bool automatic, 
     memcpy(body,keys,n);
     body[n]=0;
 
-    // 縮寫接空白或數字（sdk、tsm4）、路徑開頭（ws/4）與注音都有歧義。
-    // 三個字母接聲調鍵只自動修正介音起頭的情形（uji3、jki3）。
+    bool automatic=mode!=RETYPE_MANUAL;
+    bool ambiguous=false;
+    size_t alpha=0;
     if (automatic) {
-        size_t alpha=strspn(body,"abcdefghijklmnopqrstuvwxyz");
         if (!letters(body)) return false;
-        // 字母後的型號數字、連字號編號、路徑及縮寫句點只提供手選。
-        if (alpha && alpha<n) {
-            const char *suffix=body+alpha;
-            if (*suffix=='/') return false;
-            // 句點後改按其他韻母（ru.,6）仍可改錯。句點結尾或接數字才保留。
-            if (*suffix=='.' && (!suffix[1] || digit(suffix[1]))) return false;
-            if (*suffix=='-') ++suffix;
-            if (*suffix && number_like(suffix,false)) return false;
-        }
-        if (alpha==n && (tone==' ' || (n==3 && slot(*body)!=ZC_MEDIAL))) return false;
+        alpha=strspn(body,"abcdefghijklmnopqrstuvwxyz");
+        ambiguous=ambiguous_retype(body,alpha,tone);
+        // g903、w2.4、ws/403 等短前綴或多鍵尾碼，接在中文後也照原文。
+        if (ambiguous && (!ctx.n || (alpha<n && (alpha<3 || alpha+1!=n)))) return false;
     }
 
     char corrected[4]={0};
@@ -177,6 +184,8 @@ bool mixed_retyped_reading(mixed_context ctx, const char *keys, bool automatic, 
         last=cl;
     }
     if (!first || count<2 || mixed_token(keys) || mixed_token(body)) return false;
+    // 短按鍵要有介音才加強改錯，避免把 sdk、cio 當作聲母加韻母。
+    if (ambiguous && count<3 && (alpha<n || (last!=ZC_MEDIAL && slot(*body)!=ZC_MEDIAL))) return false;
     zc_english_info e;
     if (tone!=' ' && zc_english_lookup(ctx.english.personal,keys,&e) && e.known && !strcmp(e.text,keys))
         return false;
@@ -191,7 +200,13 @@ bool mixed_retyped_reading(mixed_context ctx, const char *keys, bool automatic, 
             phonetic=mixed_show_phonetic(ctx,body,AUTO,&shown);
         }
     }
-    return (!automatic || phonetic) && reading(ctx,corrected,tone,out);
+    if ((automatic && !phonetic) || !reading(ctx,corrected,tone,out)) return false;
+    // 已切出兩鍵英文時，只重判聲介韻齊全的音節。除非能跟前文組詞，
+    // 重按必須發生在這兩鍵之間，避免把「fj要」當作「翹」。
+    if (mode==RETYPE_SPLIT)
+        return count==3 && (first==1 ? !rare(ctx,*out) : reachable_from(ctx,*out,2));
+    // 空白也可能是英文分隔符。短音節的一聲必須能與前文組詞。
+    return !ambiguous || count==3 || tone!=' ' || reachable_from(ctx,*out,2);
 }
 
 static bool swapped(mixed_context ctx, const char *raw) {

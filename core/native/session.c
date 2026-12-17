@@ -2234,7 +2234,7 @@ static bool mixed_menu(zc_session *s) {
             s->tone_count=s->options-1;
         }
         // 保留原文與既有斷詞候選的位置。改錯的同音字另列四個，預設一頁可見。
-        if (s->choice==AUTO && mixed_retyped_reading(context,s->latin,false,&s->retyped)) {
+        if (s->choice==AUTO && mixed_retyped_reading(context,s->latin,RETYPE_MANUAL,&s->retyped)) {
             size_t before=s->options;
             if (!offer_mixed_reading(s,&s->retyped,0,4)) return false;
             s->retyped_count=s->options-before;
@@ -3022,9 +3022,14 @@ static void type_mixed(zc_session *s, char k) {
             mixed_context context=mixed_before(s);
             mixed_tone_result result=mixed_tone(context,s->latin,k,s->choice,&split,&y,&raw);
             resolved=result==MIXED_RESOLVED;
-            // 數字已由上一鍵判斷為原文時，後面的空白不再把它當聲調。
-            if (result==MIXED_NO_MATCH && s->choice==AUTO && !strpbrk(s->latin,"6347") &&
-                mixed_retyped_reading(context,joined,true,&y)) {
+            // 中文後的四鍵可能是兩鍵英文接注音，也可能是一個完整音節多按一鍵。
+            bool retry_split=context.n && resolved && !raw && split==2 && n==4;
+            mixed_retype mode=retry_split ? RETYPE_SPLIT : RETYPE_AUTO;
+            zc_syllable corrected;
+            // 已判斷為原文的聲調數字不在下一鍵重試。
+            if ((result==MIXED_NO_MATCH || retry_split) && s->choice==AUTO && !strpbrk(s->latin,"6347") &&
+                mixed_retyped_reading(context,joined,mode,&corrected)) {
+                y=corrected;
                 split=0;
                 resolved=true;
             }
