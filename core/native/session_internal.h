@@ -117,7 +117,7 @@ struct zc_session {
     zc_range kaomoji;
     mixed_choice choice;
     zc_syllable phonetic, tone_candidate, hint;
-    size_t tone_at, tone_count;
+    size_t tone_at, tone_count, retyped_count;
     zc_syllable retyped; // 混打清單中，原有帶聲調候選之後的改錯候選
     zc_syllable trial[2];
     char replacement[49];

@@ -2226,19 +2226,18 @@ static bool mixed_menu(zc_session *s) {
     s->menu_kind=MIXED_MENU;
     if (!offer_mixed(s,s->latin)) return false;
     s->tone_count=0;
-    s->retyped=(zc_syllable){0};
+    s->retyped_count=0;
     if (!*s->accepted) {
         mixed_context context=mixed_before(s);
         if (mixed_tone_candidate(context,s->latin,&s->tone_at,&s->tone_candidate)) {
             if (!offer_mixed_reading(s,&s->tone_candidate,s->tone_at,5)) return false;
             s->tone_count=s->options-1;
         }
-        // 保留原文與原有斷詞候選的順序，另列一個完整音節的改錯選項。
-        zc_syllable retry;
-        if (s->choice==AUTO && mixed_retyped_reading(context,s->latin,false,&retry)) {
+        // 保留原文與既有斷詞候選的位置。改錯的同音字另列四個，預設一頁可見。
+        if (s->choice==AUTO && mixed_retyped_reading(context,s->latin,false,&s->retyped)) {
             size_t before=s->options;
-            if (!offer_mixed_reading(s,&retry,0,1)) return false;
-            if (s->options>before) s->retyped=retry;
+            if (!offer_mixed_reading(s,&s->retyped,0,4)) return false;
+            s->retyped_count=s->options-before;
         }
     }
     zc_syllable y=mixed_spelling(s->latin,0);
@@ -2646,8 +2645,7 @@ static bool choose_item(zc_session *s, size_t id) {
     if (palette(s)) return choose_palette(s,o);
     if (s->menu_kind==ENGLISH_MENU) {
         strcpy(s->accepted,o.word);
-    } else if (s->menu_kind==MIXED_MENU && id &&
-               (id<=s->tone_count || (*s->retyped.text && id==s->tone_count+1))) {
+    } else if (s->menu_kind==MIXED_MENU && id && id<=s->tone_count+s->retyped_count) {
         bool retry=id>s->tone_count;
         size_t at=retry ? 0 : s->tone_at;
         insert_ascii(s,s->latin,at,0,false);

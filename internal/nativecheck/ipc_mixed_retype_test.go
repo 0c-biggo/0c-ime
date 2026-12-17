@@ -48,7 +48,7 @@ func retypeData(t *testing.T) string {
 	t.Helper()
 	lex, sys := lexicon.NewMem(), lm.NewMem()
 	for word, reading := range map[string]string{
-		"我": "ㄨㄛˇ", "想": "ㄒㄧㄤˇ", "科": "ㄎㄜ", "可": "ㄎㄜˇ",
+		"我": "ㄨㄛˇ", "想": "ㄒㄧㄤˇ", "科": "ㄎㄜ", "柯": "ㄎㄜ", "可": "ㄎㄜˇ",
 		"女": "ㄋㄩˋ", "哏": "ㄏㄣ", "黑": "ㄏㄟ", "濘": "ㄋㄥˋ", "能": "ㄋㄥˊ", "俺": "ㄢˇ",
 		"有": "ㄧㄡˇ", "糗": "ㄑㄧㄡˇ",
 	} {
@@ -73,7 +73,7 @@ func TestMixedRetypeProtectsLiteralAndBoundary(t *testing.T) {
 
 func TestMixedRetypeCanChooseEitherReading(t *testing.T) {
 	for _, tc := range []struct{ keys, pick string }{
-		{"sdk", "科"}, {"sdk3", "可"}, {"sdk3", "s可"}, {"ws/4", "濘"},
+		{"sdk", "柯"}, {"sdk", "科"}, {"sdk3", "可"}, {"sdk3", "s可"}, {"ws/4", "濘"},
 	} {
 		s := openMixed(t, retypeData)
 		s.typeKeys(tc.keys)
