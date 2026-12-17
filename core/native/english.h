@@ -21,6 +21,9 @@ typedef struct {
     double weight;
 } zc_english_candidate;
 
+// 大千與英文共用實體鍵位。
+bool zc_key_adjacent(char a, char b);
+
 // 結果寫入 out，最多 min(limit,32) 筆，不借用詞典或個人資料。
 size_t zc_english_prefix(zc_english_view view, const char *typed, size_t limit, zc_english_candidate *out);
 size_t zc_english_correct(zc_english_view view, const char *typed, size_t limit, zc_english_candidate *out);
