@@ -17,6 +17,7 @@ typedef enum { AUTO, AS_TYPED, PHONETIC } mixed_choice;
 // 輕聲找不到字或詞頭，但一聲有字時改用一聲。
 bool zc_reachable_reading(mixed_context ctx, zc_syllable *out);
 zc_syllable mixed_spelling(const char *raw, char tone);
+bool mixed_retyped_spelling(mixed_context ctx, const char *raw, char corrected[4]);
 bool mixed_show_phonetic(mixed_context ctx, const char *raw, mixed_choice choice, zc_syllable *out);
 bool mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choice,
                 size_t *split, zc_syllable *out, bool *literal);

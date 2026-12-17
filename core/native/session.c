@@ -3001,12 +3001,29 @@ static void type_mixed(zc_session *s, char k) {
             clear_latin(s);
             return;
         }
-        if (n && !literal_word && mixed_tone(mixed_before(s),s->latin,k,s->choice,&split,&y,&raw)) {
-            if (split) insert_ascii(s,s->latin,split,0,false);
+        const char *spelling=s->latin;
+        char corrected[4];
+        mixed_context context=mixed_before(s);
+        bool resolved=false;
+        if (n && !literal_word) {
+            if (s->choice==AUTO && !mixed_token(joined) &&
+                mixed_retyped_spelling(context,spelling,corrected)) {
+                y=mixed_spelling(corrected,k);
+                if (zc_reachable_reading(context,&y)) {
+                    spelling=corrected;
+                    split=0;
+                    resolved=true;
+                }
+            }
+            if (!resolved) resolved=mixed_tone(context,spelling,k,s->choice,&split,&y,&raw);
+        }
+        if (resolved) {
+            if (split) insert_ascii(s,spelling,split,0,false);
             cell c={.reading=y};
-            memcpy(c.keys,s->latin+split,n-split);
-            c.keys[n-split]=k;
-            if (raw && n==1 && k==' ' && s->choice==PHONETIC) c.zhuyin_key=KEY_PICKED;
+            size_t len=strlen(spelling+split);
+            memcpy(c.keys,spelling+split,len);
+            c.keys[len]=k;
+            if (raw && len==1 && k==' ' && s->choice==PHONETIC) c.zhuyin_key=KEY_PICKED;
             if (raw) raw_syllable(s,c);
             else finish_reading(s,c);
             clear_latin(s);

@@ -111,6 +111,61 @@ static zc_class slot(char key) {
     return zc_class_of(zc_press(&c,ZC_STANDARD,key).symbol);
 }
 
+// 聲調前再按同類注音符號就覆蓋前一個，corrected 是改好的按鍵。
+bool mixed_retyped_spelling(mixed_context ctx, const char *raw, char corrected[4]) {
+    if (!raw[0] || !raw[1] || mixed_token(raw) || word(ctx,raw)) return false;
+
+    char keys[ZC_FINAL+1]={0};
+    bool retyped[ZC_FINAL+1]={0};
+    size_t before=0;
+    zc_class last=ZC_INITIAL;
+    // 改錯照聲母、介音、韻母往後打，每類最多換一次，且換成另一個鍵。順序倒回
+    // （ok、lisa）、重按同一鍵（nina）或連換多次（abc1）多半是英文。
+    for (const char *key=raw; *key; ++key) {
+        zc_class cl=slot(*key);
+        if (cl<ZC_INITIAL || cl>ZC_FINAL || cl<last || keys[cl]==*key) return false;
+        last=cl;
+        if (keys[cl]) {
+            if (retyped[cl]) return false;
+            retyped[cl]=true;
+            if (!before) before=(size_t)(key-raw);
+        }
+        keys[cl]=*key;
+    }
+    if (!before) return false;
+    size_t n=0;
+    for (zc_class cl=ZC_INITIAL; cl<=ZC_FINAL; ++cl)
+        if (keys[cl]) corrected[n++]=keys[cl];
+    corrected[n]=0;
+    // 只剩換上的符號（ju3 是 ㄨㄧˇ）時當成打錯，照字面留下。
+    if (n<2) return false;
+
+    char prefix[65];
+    size_t length=strlen(raw);
+    if (length>=sizeof(prefix)) return false;
+    memcpy(prefix,raw,length+1);
+    prefix[before]=0;
+    zc_syllable shown;
+    bool started_phonetic=mixed_show_phonetic(ctx,prefix,AUTO,&shown);
+    prefix[before]=raw[before];
+    // 前段是英文字時保留英文，例如 in＋「我」。
+    for (size_t i=1; i<length; ++i) {
+        prefix[i]=0;
+        if (word(ctx,prefix)) return false;
+        prefix[i]=raw[i];
+    }
+    prefix[before]=0;
+    if (started_phonetic) return true;
+    // ㄍㄧ 等組合可能暫時顯示英數；改完能接成合法讀音時，仍可回到注音。
+    zc_syllable repaired=mixed_spelling(corrected,0);
+    if (!zc_legal_prefix(&repaired)) return false;
+    while (--before) {
+        prefix[before]=0;
+        if (mixed_show_phonetic(ctx,prefix,AUTO,&shown)) return true;
+    }
+    return false;
+}
+
 static bool swapped(mixed_context ctx, const char *raw) {
     size_t n=strlen(raw);
     if (n!=2 && n!=3) return false;
