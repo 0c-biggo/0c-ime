@@ -19,7 +19,7 @@ const shiftedSymbols = "~!@#$%^&*()_+{}|:\"<>?"
 // 風格本來就打半形原字元的鍵也照風格（#272，微軟參考的 " < > ?，microsoftRawPunctuation）：這個設定是「Shift 組合
 // 不打全形」，不是把已經是半形的鍵帽字元換成另一個字。
 // 跟沒開時的全形標點一樣：組字中插在游標處、留在組字區。沒在組字時，半形就是鍵帽字元的交還應用程式
-// （同 @ #，引擎的 idle_keys 也拿掉它們），不是的（< > "）由核心直接送出半形。
+// （同 @ #，引擎的 idle_keys 也拿掉它們），不是的（標準／倚天／許氏的 < > "）由核心直接送出半形。
 func (s *Session) halfwidthShift(k string) bool {
 	// 「所有符號鍵打半形」（#282）在 allSymbolsKey 處理；全形時兩者都不作用。
 	if !s.ShiftSymbolHalfwidth || s.AllSymbolsHalfwidth || s.fullWidth || s.english || len(k) != 1 || !strings.Contains(shiftedSymbols, k) {
@@ -45,6 +45,15 @@ func halfwidthPunct(p, k string) string {
 	return k
 }
 
+// shiftHalfwidth 回報排列 l 下 Shift 符號鍵 k 對應的半形字元：漢語拼音與小鶴雙拼維持鍵帽字元（< > "），
+// 其餘排列依 halfwidthPunct 轉成半形標點。
+func shiftHalfwidth(l layout.Layout, p, k string) string {
+	if layout.PinyinFamily(l) {
+		return k
+	}
+	return halfwidthPunct(p, k)
+}
+
 // halfwidthAlternative：設定開著時，未按 Shift 的標點鍵打出的全形標點按 ↓ 第二項是這一鍵的半形原字元
 // （[ → 「 的 ↓ 有 [），跟 Shift 符號打出的半形 ↓ 第二項是全形對稱。設定關閉時不附（#177）。
 func (s *Session) halfwidthAlternative(k, p string) bool {
@@ -53,7 +62,10 @@ func (s *Session) halfwidthAlternative(k, p string) bool {
 
 // insertHalfwidthShift 在游標處插入 Shift 符號鍵 k 的半形；↓ 第二項是這一鍵原本打的全形標點 p，
 // 鍵帽字元跟半形不同時（< > "）排在後面，< > 仍打得到。同組符號已經列了的不重複（& 的「＆」、^ 的「……」）。
-func (s *Session) insertHalfwidthShift(k, p string) { s.insertHalfwidth(halfwidthPunct(p, k), k, p) }
+// 漢語拼音與小鶴雙拼的 , . ; 不用 Shift，Shift＋, / . / ' 直接保留鍵帽字元 < > "。
+func (s *Session) insertHalfwidthShift(k, p string) {
+	s.insertHalfwidth(shiftHalfwidth(s.layout, p, k), k, p)
+}
 
 // insertHalfwidth 在游標處插入標點鍵 k 的半形 half，↓ 列出這一鍵原本的全形標點 p 與鍵帽字元 k（同組已列的不重複）。
 func (s *Session) insertHalfwidth(half, k, p string) {
@@ -72,14 +84,14 @@ func (s *Session) insertHalfwidth(half, k, p string) {
 
 // HalfwidthShiftKeys 回報設定「Shift＋符號打半形」開啟時，排列 l 裡改打半形、沒在組字時交還應用程式的按鍵（#258）：
 // 半形就是鍵帽字元的那些。引擎從 IdleKeys 拿掉它們，Windows 的 TestKeyDown 才不會吃掉之後又沒處理；
-// < > " 打的是 , . ;，由核心送出，照舊留在 IdleKeys。
+// 標準／倚天／許氏的 < > " 打的是 , . ;，由核心送出，照舊留在 IdleKeys。
 func HalfwidthShiftKeys(l layout.Layout) string {
 	if l == nil {
 		l = layout.Standard
 	}
 	var b strings.Builder
 	for _, r := range shiftedSymbols {
-		if p, ok := l.Punct(r); ok && halfwidthPunct(p, string(r)) == string(r) {
+		if p, ok := l.Punct(r); ok && shiftHalfwidth(l, p, string(r)) == string(r) {
 			b.WriteRune(r)
 		}
 	}

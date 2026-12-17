@@ -3179,7 +3179,7 @@ static int width_key(zc_session *s, char key, const char *punct, zc_snapshot *ou
         }
         if (!all && (strchr("_^",key) || (as_typed && !strchr("<>",key)))) return false;
     }
-    char half=all ? key : key=='<' ? ',' : key=='>' ? '.' : key=='"' ? ';' : key;
+    char half=(all || s->opt.layout>=ZC_PINYIN) ? key : key=='<' ? ',' : key=='>' ? '.' : key=='"' ? ';' : key;
     if (!composing(s)) {
         out->handled=half!=key;
         if (out->handled) {

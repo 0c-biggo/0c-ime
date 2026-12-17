@@ -846,8 +846,15 @@ func (s Settings) EffectiveCtrlPunctuation() bool {
 	return s.CtrlPunctuation || s.symbolWidth() == "all"
 }
 
-// EffectiveToneless 是引擎實際用的「不打聲調也能選字」：所有符號鍵打半形時暫停（#282）。
-func (s Settings) EffectiveToneless() bool { return s.Toneless && s.symbolWidth() != "all" }
+func (s Settings) pinyinFamily() bool {
+	return s.KeyboardLayout == LayoutPinyin || s.KeyboardLayout == LayoutXiaohe
+}
+
+// EffectiveToneless 是引擎實際用的「不打聲調也能選字」：標準／倚天／許氏在所有符號鍵打半形時暫停（#282），
+// 漢語拼音與小鶴雙拼不用標點鍵當注音鍵，不受影響。
+func (s Settings) EffectiveToneless() bool {
+	return s.Toneless && (s.pinyinFamily() || s.symbolWidth() != "all")
+}
 
 // disabledReason 回報某一項目前是否因其他設定而不起作用，以及給人讀的原因；空字串表示可用。
 // 中英混打與 = 開 Emoji 選單依標準排列設計，倚天 41 鍵時停用（#83）；許氏的聲調在字母鍵上，也停用混打，
@@ -882,7 +889,7 @@ func (s Settings) disabledReasonOn(goos, key string) string {
 			return allSymbolsCtrlReason
 		}
 	case "toneless":
-		if s.symbolWidth() == "all" {
+		if s.symbolWidth() == "all" && !s.pinyinFamily() {
 			return allSymbolsTonelessReason
 		}
 		// 標準排列、漢語拼音與小鶴雙拼生效（#150）：倚天 41 鍵的 ' 是 ㄘ、沒有分隔鍵，許氏一個鍵兼聲母、韻母與聲調。
@@ -909,7 +916,7 @@ func (s Settings) disabledReasonOn(goos, key string) string {
 	case "zhuyin-error-hint":
 		// 聲調選填（#150）與中英混打（#78）有自己處理沒有字的注音的方式，這一項不作用（#300）。
 		// 兩者本身停用（倚天、許氏、所有符號鍵打半形、輸入習慣衝突）時照常；聲調選填開著時混打也停用，原因寫聲調選填。
-		if s.Toneless && s.disabledReasonOn(goos, "toneless") == "" && s.KeyboardLayout != LayoutPinyin && s.KeyboardLayout != LayoutXiaohe {
+		if s.Toneless && s.disabledReasonOn(goos, "toneless") == "" && !s.pinyinFamily() {
 			return "不打聲調時關閉" // 漢語拼音與小鶴雙拼不打聲調時照樣用它提示收不成音節的聲調（#324）
 		}
 		if s.MixedInput && s.disabledReasonOn(goos, "mixed-input") == "" {

@@ -79,7 +79,7 @@ var idleStyles = []string{"0c", "microsoft", "chewing", "mcbopomofo", "macos"}
 
 func TestIdleKeysFullWidthMatchSession(t *testing.T) {
 	var cases []idleCase
-	for l := range 3 {
+	for l := range 5 {
 		for _, style := range idleStyles {
 			for _, letter := range []string{"", "inline", "commit", "lower"} {
 				for _, opts := range []idleCase{
@@ -100,7 +100,7 @@ func TestIdleKeysFullWidthMatchSession(t *testing.T) {
 
 func TestAllSymbolsHalfwidthReachesSessionsAndIdleKeys(t *testing.T) {
 	var cases []idleCase
-	for l := range 3 {
+	for l := range 5 {
 		for _, style := range idleStyles {
 			for _, mixed := range []bool{false, true} {
 				for _, emoji := range []bool{false, true} {
@@ -127,7 +127,7 @@ func TestShiftSymbolHalfwidthMicrosoftIdleKeys(t *testing.T) {
 func plainIdle(t *testing.T, shift, all bool) map[idleCase]string {
 	t.Helper()
 	var cases []idleCase
-	for l := range 3 {
+	for l := range 5 {
 		for _, mixed := range []bool{false, true} {
 			for _, emoji := range []bool{false, true} {
 				cases = append(cases, idleCase{layout: l, mixed: mixed, emoji: emoji, shift: shift, all: all})
