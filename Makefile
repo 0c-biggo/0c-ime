@@ -229,6 +229,8 @@ DATA         ?= assets/data
 FCITX5       ?= 1
 IBUS         ?= 1
 SETTINGS     ?= 1
+# NEURAL=0：不建也不裝神經推論程式 0c-neural（只支援 little-endian，例如 s390x 不能用），引擎以統計選字。
+NEURAL       ?= 1
 # 已建好的設定程式（例如 scripts/build_settings_linux.py 的輸出）；空的時候以 cargo 建置。
 SETTINGS_BIN ?=
 # 模型配對清單（#180）：0c-ime 原始碼 tarball 的 models/pairing.lock.json，綁定 assets/data。0c-update 從 Hugging Face
@@ -269,7 +271,7 @@ endef
 
 .PHONY: build build-server build-go build-neural build-fcitx5 build-settings install uninstall check-version
 
-build: build-server build-go build-neural $(if $(filter 1,$(FCITX5)),build-fcitx5) $(if $(filter 1,$(SETTINGS)),$(if $(SETTINGS_BIN),,build-settings))
+build: build-server build-go $(if $(filter 1,$(NEURAL)),build-neural) $(if $(filter 1,$(FCITX5)),build-fcitx5) $(if $(filter 1,$(SETTINGS)),$(if $(SETTINGS_BIN),,build-settings))
 
 check-version:
 	@test -n '$(VERSION)' || { echo '請指定 VERSION（例如 make VERSION=0.2.3；沒有 git 時無法自動取得）' >&2; exit 1; }
@@ -296,10 +298,10 @@ build-settings: check-version
 
 install: check-version
 	@test -f '$(DATA)/manifest.json' || { echo '找不到字典 $(DATA)/manifest.json；以 DATA=<字典目錄> 指定（0c-ime 原始碼 tarball 在 assets/data）' >&2; exit 1; }
-	@test -x $(SYSBUILD)/0c-server -a -x $(SYSBUILD)/qsel/0c-neural || { echo '請先執行 make build（以同樣的 PREFIX 與 VERSION）' >&2; exit 1; }
+	@test -x $(SYSBUILD)/0c-server $(if $(filter 1,$(NEURAL)),-a -x $(SYSBUILD)/qsel/0c-neural) || { echo '請先執行 make build（以同樣的 PREFIX 與 VERSION）' >&2; exit 1; }
 	install -Dm755 $(SYSBUILD)/0c-server $(DESTDIR)$(ZC_LIBEXEC)/0c-server
 	install -Dm755 $(SYSBUILD)/0c-update $(DESTDIR)$(ZC_LIBEXEC)/0c-update
-	install -Dm755 $(SYSBUILD)/qsel/0c-neural $(DESTDIR)$(ZC_LIBEXEC)/0c-neural
+	$(if $(filter 1,$(NEURAL)),install -Dm755 $(SYSBUILD)/qsel/0c-neural $(DESTDIR)$(ZC_LIBEXEC)/0c-neural)
 	install -Dm755 $(SYSBUILD)/0c-mcp $(DESTDIR)$(BINDIR)/0c-mcp
 	@# 設定、詞彙、模型的命令列入口要打得到；程式本身留在 libexec，判斷系統安裝時會解開連結
 	@if [ -e $(ZC_UPDATE_LINK) -o -L $(ZC_UPDATE_LINK) ] && ! { $(ours_link); }; then \

@@ -23,6 +23,7 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 | `FCITX5`、`IBUS`、`SETTINGS` | `1` | 設成 `0` 就不建、不裝那一項 |
 | `SETTINGS_BIN` | 空 | 已建好的 `0c-settings`；空的時候以 `cargo build --locked` 建置 |
 | `PAIRING_LOCK` | `models/pairing.lock.json` | 字典的模型配對清單（0c-ime 原始碼 tarball 內附，綁定 `assets/data`），裝到 `share/0c/neural/pairing.lock.json`；`DATA` 換成別的字典時下載的模型不會啟用（`install` 會提示），見[神經模型](#神經模型180) |
+| `NEURAL` | `1` | 設成 `0` 不建也不裝神經推論程式 `0c-neural`，引擎以統計選字。`0c-neural` 只支援 little-endian，s390x 這類 big-endian 平台要設成 `0`，並一起設 `MODEL_DOWNLOAD=0` |
 | `MODEL_DOWNLOAD` | `1` | 設成 `0` 關掉設定程式的「下載模型」與沒有模型時的提醒（寫進 `distribution.json` 的 `"model_download": false`；之後也可以直接改這個檔案） |
 | `FCITX5_ADDONDIR` | `PREFIX=/usr` 時是 `pkg-config --variable=libdir Fcitx5Core`/fcitx5（Debian：`/usr/lib/<triplet>/fcitx5`），否則 `$(LIBDIR)/fcitx5` | 不是 Fcitx5 自己的 addon 目錄時，addon 設定的 `Library` 寫絕對路徑 |
 | `IBUS_COMPONENTDIR` | `pkg-config --variable=datadir ibus-1.0`/ibus/component（沒有 `libibus-1.0-dev` 時 `/usr/share/ibus/component`），不隨 `PREFIX` | ibus-daemon 只讀它自己的元件目錄（設了 `IBUS_COMPONENT_PATH` 才讀別處；IBus 1.5.34 容器實測 `/usr/local/share/ibus/component` 不會被讀到），所以 `PREFIX=/usr/local` 也裝到這裡。要放在 `PREFIX` 底下就自己設 `IBUS_COMPONENTDIR`，並讓 ibus-daemon 的 `IBUS_COMPONENT_PATH` 包含它與 `/usr/share/ibus/component` |
