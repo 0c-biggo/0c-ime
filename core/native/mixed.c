@@ -55,7 +55,8 @@ static bool ordered(const char *raw) {
 
 bool mixed_keys_second(const char *keys, bool single) {
     size_t n=strlen(keys);
-    if (n<2 || n>4) return false;
+    if (n<2) return false;
+    if (n>4) return true; // 重按改錯，仍讓使用者選回完整按鍵
     char base[5];
     memcpy(base,keys,n);
     base[n-1]=0;
@@ -111,59 +112,63 @@ static zc_class slot(char key) {
     return zc_class_of(zc_press(&c,ZC_STANDARD,key).symbol);
 }
 
-// 聲調前再按同類注音符號就覆蓋前一個，corrected 是改好的按鍵。
-bool mixed_retyped_spelling(mixed_context ctx, const char *raw, char corrected[4]) {
-    if (!raw[0] || !raw[1] || mixed_token(raw) || word(ctx,raw)) return false;
+// 正常斷詞無解才嘗試改錯。↓ 也能用同一條路徑明確選字，末尾沒聲調時試一聲。
+bool mixed_retyped_reading(mixed_context ctx, const char *keys, bool automatic, zc_syllable *out) {
+    size_t n=strlen(keys);
+    if (n<3 || n>=MIXED_KEY_CAP) return false;
+    char tone=' ';
+    if (strchr("6347",keys[n-1])) tone=keys[--n];
+    if (n<3 || n>MIXED_KEY_CAP-2) return false;
+    char body[MIXED_KEY_CAP];
+    memcpy(body,keys,n);
+    body[n]=0;
 
-    char keys[ZC_FINAL+1]={0};
-    bool retyped[ZC_FINAL+1]={0};
-    size_t before=0;
-    zc_class last=ZC_INITIAL;
-    // 改錯照聲母、介音、韻母往後打，每類最多換一次，且換成另一個鍵。順序倒回
-    // （ok、lisa）、重按同一鍵（nina）或連換多次（abc1）多半是英文。
-    for (const char *key=raw; *key; ++key) {
-        zc_class cl=slot(*key);
-        if (cl<ZC_INITIAL || cl>ZC_FINAL || cl<last || keys[cl]==*key) return false;
-        last=cl;
-        if (keys[cl]) {
-            if (retyped[cl]) return false;
-            retyped[cl]=true;
-            if (!before) before=(size_t)(key-raw);
+    // 縮寫接空白或數字（sdk、tsm4）、路徑開頭（ws/4）與注音都有歧義。
+    // 三個字母接聲調鍵只自動修正介音起頭的情形（uji3、jki3）。
+    if (automatic) {
+        size_t alpha=strspn(body,"abcdefghijklmnopqrstuvwxyz");
+        if (!letters(body) || (alpha && body[alpha]=='/')) return false;
+        if (alpha==n && (tone==' ' || (n==3 && slot(*body)!=ZC_MEDIAL))) return false;
+    }
+
+    char corrected[4]={0};
+    size_t count=0, first=0;
+    zc_class last=ZC_NONE;
+    bool changed=false;
+    for (size_t i=0; i<n; ++i) {
+        zc_class cl=slot(body[i]);
+        if (cl<ZC_INITIAL || cl>ZC_FINAL || cl<last) return false;
+        if (cl==last) {
+            // 每類只換一次。第一次改錯須是鄰鍵，才自動套用到整個音節。
+            if (changed || body[i]==body[i-1]) return false;
+            if (!first) {
+                if (automatic && !zc_key_adjacent(body[i-1],body[i])) return false;
+                first=i;
+            }
+            changed=true;
+        } else {
+            ++count;
+            changed=false;
         }
-        keys[cl]=*key;
+        corrected[count-1]=body[i];
+        last=cl;
     }
-    if (!before) return false;
-    size_t n=0;
-    for (zc_class cl=ZC_INITIAL; cl<=ZC_FINAL; ++cl)
-        if (keys[cl]) corrected[n++]=keys[cl];
-    corrected[n]=0;
-    // 只剩換上的符號（ju3 是 ㄨㄧˇ）時當成打錯，照字面留下。
-    if (n<2) return false;
+    if (!first || count<2 || mixed_token(keys) || mixed_token(body)) return false;
+    zc_english_info e;
+    if (tone!=' ' && zc_english_lookup(ctx.english.personal,keys,&e) && e.known && !strcmp(e.text,keys))
+        return false;
 
-    char prefix[65];
-    size_t length=strlen(raw);
-    if (length>=sizeof(prefix)) return false;
-    memcpy(prefix,raw,length+1);
-    prefix[before]=0;
-    zc_syllable shown;
-    bool started_phonetic=mixed_show_phonetic(ctx,prefix,AUTO,&shown);
-    prefix[before]=raw[before];
-    // 前段是英文字時保留英文，例如 in＋「我」。
-    for (size_t i=1; i<length; ++i) {
-        prefix[i]=0;
-        if (word(ctx,prefix)) return false;
-        prefix[i]=raw[i];
+    // 保留已知英文與英文前綴。自動改錯前，至少曾顯示過注音。
+    bool phonetic=false;
+    for (size_t i=n; i; --i) {
+        body[i]=0;
+        if (word(ctx,body)) return false;
+        if (automatic && i<=first && !phonetic) {
+            zc_syllable shown;
+            phonetic=mixed_show_phonetic(ctx,body,AUTO,&shown);
+        }
     }
-    prefix[before]=0;
-    if (started_phonetic) return true;
-    // ㄍㄧ 等組合可能暫時顯示英數；改完能接成合法讀音時，仍可回到注音。
-    zc_syllable repaired=mixed_spelling(corrected,0);
-    if (!zc_legal_prefix(&repaired)) return false;
-    while (--before) {
-        prefix[before]=0;
-        if (mixed_show_phonetic(ctx,prefix,AUTO,&shown)) return true;
-    }
-    return false;
+    return (!automatic || phonetic) && reading(ctx,corrected,tone,out);
 }
 
 static bool swapped(mixed_context ctx, const char *raw) {

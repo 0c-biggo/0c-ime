@@ -147,17 +147,22 @@ typedef struct {
     uint8_t rows[WIDTH][WIDTH];
 } query;
 
-static bool adjacent(char a, char b) {
-    static const char *rows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
-    static const int offset[]={0,1,3};
+bool zc_key_adjacent(char a, char b) {
+    static const char *rows[]={"1234567890-","qwertyuiop","asdfghjkl;","zxcvbnm,./"};
+    static const int offset[]={0,1,2,4};
     int x=0,y=0,r=-1,s=-1;
-    for (int i=0; i<3; ++i) {
+    for (int i=0; i<4; ++i) {
         const char *p=strchr(rows[i],a), *q=strchr(rows[i],b);
         if (p) { x=(int)(p-rows[i])*4+offset[i]; r=i; }
         if (q) { y=(int)(q-rows[i])*4+offset[i]; s=i; }
     }
     if (r<0 || s<0) return false;
     return r==s ? abs(x-y)==4 : abs(r-s)==1 && abs(x-y)<=3;
+}
+
+// 英文拼字的替換成本只對字母套用鄰鍵權重。
+static bool adjacent(char a, char b) {
+    return letter(a) && letter(b) && zc_key_adjacent(a,b);
 }
 
 static double omit(const char *s, size_t j) {

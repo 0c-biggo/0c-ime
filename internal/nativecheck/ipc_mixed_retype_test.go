@@ -3,9 +3,13 @@
 package nativecheck
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/core/lexicon"
+	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
 // 中英混打時，聲調前再按同類注音（聲母、介音或韻母）就覆蓋前一個，不必按 Backspace。
@@ -36,6 +40,76 @@ func TestMixedRetypeKeepsEnglish(t *testing.T) {
 		s.typeKeys(tc.keys)
 		if snap := s.key(proto.KeyEnter); snap.Commit != tc.want {
 			t.Errorf("%q -> %q want %q", tc.keys, snap.Commit, tc.want)
+		}
+	}
+}
+
+func retypeData(t *testing.T) string {
+	t.Helper()
+	lex, sys := lexicon.NewMem(), lm.NewMem()
+	for word, reading := range map[string]string{
+		"我": "ㄨㄛˇ", "想": "ㄒㄧㄤˇ", "科": "ㄎㄜ", "可": "ㄎㄜˇ",
+		"女": "ㄋㄩˋ", "哏": "ㄏㄣ", "黑": "ㄏㄟ", "濘": "ㄋㄥˋ", "能": "ㄋㄥˊ", "俺": "ㄢˇ",
+		"有": "ㄧㄡˇ", "糗": "ㄑㄧㄡˇ",
+	} {
+		lex.Add(lexicon.Entry{Surface: word, Reading: zhuyin.ParseReading(reading), PRW: 1})
+		sys.SetUni(word, 1e-3)
+	}
+	return mixedData(t, lex, sys, nil)
+}
+
+func TestMixedRetypeProtectsLiteralAndBoundary(t *testing.T) {
+	for _, tc := range []struct{ keys, want string }{
+		{"sdk ", "sdk "}, {"sdk3 ", "sdk3 "}, {"sdk3", "sdk3"}, {"gcp ", "gcp "}, {"cio ", "cio "}, {"tsm4", "tsm4"},
+		{"ji3sdk3", "我sdk3"}, {"ws/403", "ws/403"}, {"fju.3", "fj有"},
+	} {
+		s := openMixed(t, retypeData)
+		shown := s.typeKeys(tc.keys).Text()
+		if commit := s.key(proto.KeyEnter).Commit; shown != tc.want || commit != tc.want {
+			t.Errorf("%q 顯示 %q，送出 %q，預期 %q", tc.keys, shown, commit, tc.want)
+		}
+	}
+}
+
+func TestMixedRetypeCanChooseEitherReading(t *testing.T) {
+	for _, tc := range []struct{ keys, pick string }{
+		{"sdk", "科"}, {"sdk3", "可"}, {"sdk3", "s可"}, {"ws/4", "濘"},
+	} {
+		s := openMixed(t, retypeData)
+		s.typeKeys(tc.keys)
+		snap := s.key(proto.KeyDown)
+		if snap.Candidates == nil {
+			t.Fatalf("%q 沒有候選", tc.keys)
+		}
+		items := itemTexts(snap)
+		i := slices.Index(items, tc.pick)
+		if i < 1 || items[0] != tc.keys {
+			t.Errorf("%q 候選 %q，應保留原文且可選 %q", tc.keys, items, tc.pick)
+			continue
+		}
+		s.send(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[i].ID})
+		if got := s.key(proto.KeyEnter).Commit; got != tc.pick {
+			t.Errorf("%q 選擇後送出 %q", tc.keys, got)
+		}
+	}
+}
+
+func TestMixedRetypeCanRestoreOriginalKeys(t *testing.T) {
+	for _, keys := range []string{"uji3", "jki3", "fvu;3", "fvmu;3", "fvmui;3"} {
+		s := mixedSession(t)
+		s.typeKeys(keys)
+		snap := s.key(proto.KeyDown)
+		if snap.Candidates == nil {
+			t.Fatalf("%q 沒有候選", keys)
+		}
+		items := itemTexts(snap)
+		if len(items) < 2 || items[1] != keys {
+			t.Errorf("%q 第二項應為原按鍵，實際 %q", keys, items)
+			continue
+		}
+		s.send(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[1].ID})
+		if got := s.key(proto.KeyEnter).Commit; got != keys {
+			t.Errorf("%q 還原後送出 %q", keys, got)
 		}
 	}
 }

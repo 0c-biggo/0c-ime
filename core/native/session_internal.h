@@ -37,7 +37,7 @@ typedef struct {
     bool local_match, segmentation;
     zc_source source;
     bool tracked, assisted, explicit_pick, suggested;
-    char keys[5];
+    char keys[MIXED_KEY_CAP];
     enum { KEY_DEFAULT, KEY_PICKED, KEY_APPLIED, KEY_DECLINED } zhuyin_key;
     char literal_key[8], extra_key;
     // 原樣注音逐字佔格。只在起點保留原讀音、字數與可否接回後續讀音。
@@ -118,6 +118,7 @@ struct zc_session {
     mixed_choice choice;
     zc_syllable phonetic, tone_candidate, hint;
     size_t tone_at, tone_count;
+    zc_syllable retyped; // 混打清單中，原有帶聲調候選之後的改錯候選
     zc_syllable trial[2];
     char replacement[49];
     size_t assisted;
