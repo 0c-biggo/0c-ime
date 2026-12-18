@@ -5,13 +5,21 @@ import (
 	"testing"
 )
 
-func TestXiaoheAllowsCandidateSpaceSelect(t *testing.T) {
+func TestPinyinFamilyAllowsCandidateSpaceSelect(t *testing.T) {
+	for _, layout := range []string{LayoutXiaohe, LayoutPinyin} {
+		t.Run(layout, func(t *testing.T) {
+			testCandidateSpaceSelect(t, layout)
+		})
+	}
+}
+
+func testCandidateSpaceSelect(t *testing.T, layout string) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	s := Default()
 	if err := s.ProfileAction("copy", "0c", "我的設定"); err != nil {
 		t.Fatalf("ProfileAction(copy): %v", err)
 	}
-	if err := s.Set("keyboard-layout", LayoutXiaohe); err != nil {
+	if err := s.Set("keyboard-layout", layout); err != nil {
 		t.Fatalf("Set(keyboard-layout): %v", err)
 	}
 	if err := s.Set("style-candidate-space", "select"); err != nil {
@@ -30,20 +38,29 @@ func TestXiaoheAllowsCandidateSpaceSelect(t *testing.T) {
 	p := back.Profiles()
 	for _, it := range p.Items {
 		if it.ID == p.Active && !it.Available {
-			t.Fatalf("Xiaohe should allow candidate_space=select, got unavailable: %s", it.Reason)
+			t.Fatalf("profile should allow candidate_space=select, got unavailable: %s", it.Reason)
 		}
 	}
 
-	// 其他排列仍不開放 candidate_space=select（切換排列時 Set 會拒絕）。
-	for _, other := range []string{LayoutETen, LayoutHsu, LayoutPinyin} {
+	// 在兩種拼音之間切換仍保留選字規則。
+	otherLayout := LayoutXiaohe
+	if layout == LayoutXiaohe {
+		otherLayout = LayoutPinyin
+	}
+	for _, other := range []string{otherLayout, layout} {
+		if err := back.Set("keyboard-layout", other); err != nil || back.ProfileRules().CandidateSpace != "select" {
+			t.Fatalf("切換到 %s 後應保留空白選字，得到 %+v, %v", other, back.ProfileRules(), err)
+		}
+	}
+	for _, other := range []string{LayoutETen, LayoutHsu} {
 		if err := back.Set("keyboard-layout", other); err == nil {
 			t.Fatalf("%s should reject candidate_space=select", other)
 		}
 	}
 
-	// 小鶴若改其他風格規則仍應被拒絕。
+	// 其他風格規則仍應被拒絕。
 	if err := back.Set("style-tab", "cycle"); err == nil {
-		t.Fatalf("Xiaohe should still reject non-default style-tab")
+		t.Fatalf("profile should still reject non-default style-tab")
 	}
 }
 

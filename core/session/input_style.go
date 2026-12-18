@@ -154,10 +154,6 @@ func (s *Session) styleKey(k string) (handled bool, commit string, done bool) {
 				return true, "", true
 			}
 		}
-		if s.InputStyle.CandidateTab == "grid" && k == proto.KeyRight && !s.styleGrid {
-			s.styleGrid = true
-			return true, "", true
-		}
 		return false, "", false
 	}
 	// Apple calls the backward-delete key Delete; accept both physical variants.

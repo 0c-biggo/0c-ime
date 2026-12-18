@@ -1,7 +1,7 @@
 #!/bin/bash
 # 由 smoke.sh 載入。#268：在真的 0c-settings（WebKitGTK）裡，點過選項再往下捲，每 15 秒的背景更新不能把畫面拉回那個選項。
 # WebKit 的 <input> 在排版前取得焦點時，排版後會另外捲進畫面且不理 preventScroll；按鈕（開關）不會，
-# 所以這裡用「鍵盤排列」的單選（第一個是已選的「標準」）。只截圖比對，不改設定。
+# 所以這裡用「鍵盤排列」的下拉選單（第一個是已選的「標準」）。只截圖比對，不改設定。
 new_home scroll
 rm "$(base_of scroll)/settings.json"   # 全新安裝：鍵盤頁最上面是「由風格決定」的提示與按鈕，接著是鍵盤排列
 launch scroll keyboard

@@ -103,6 +103,28 @@ func TestNativeCLI(t *testing.T) {
 		args = append(args, "-data", dir)
 		check("領先 19.0 ≥ 門檻 9.0")
 	})
+	// 拼音排列不用符號鍵輸入注音，所有符號半形不應取消聲調選填。
+	t.Run("toneless-all-symbols-halfwidth", func(t *testing.T) {
+		for _, tc := range []struct{ layout, keys, want string }{
+			{"xiaohe", "wo\n:q\n", "我｜"},
+			{"pinyin", "wo \n:q\n", "提交：我"},
+		} {
+			args := []string{"-keyboard-layout", tc.layout, "-all-symbols-halfwidth"}
+			if got := run(t, tc.keys, args...); strings.Contains(got, tc.want) {
+				t.Errorf("%s 未開啟聲調選填：%s", tc.layout, got)
+			}
+			if got := run(t, tc.keys, append(args, "-toneless")...); !strings.Contains(got, tc.want) {
+				t.Errorf("%s 應保留聲調選填：%s", tc.layout, got)
+			}
+		}
+		const keys = "ji\n\n:q\n"
+		if got := run(t, keys, "-toneless"); !strings.Contains(got, "提交：我") {
+			t.Fatal(got)
+		}
+		if got := run(t, keys, "-toneless", "-all-symbols-halfwidth"); strings.Contains(got, "提交：我") {
+			t.Fatalf("標準注音應暫停聲調選填：%s", got)
+		}
+	})
 	t.Run("right-accepts-rewrite", func(t *testing.T) {
 		keys := "recieve\n:k Right\n\n:q\n"
 		if got := run(t, keys, "-mixed-input"); !strings.Contains(got, "提交：recieve") {

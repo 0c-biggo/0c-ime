@@ -31,7 +31,7 @@ func searchableTexts(it Item) []string {
 		out = append(out, label)
 	}
 	for _, goos := range helpGOOS {
-		for _, hint := range valueHints(goos, it.Key) {
+		for _, hint := range Default().valueHints(goos, it.Key) {
 			out = append(out, hint)
 		}
 		switch it.Key {

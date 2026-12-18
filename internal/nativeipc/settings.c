@@ -186,7 +186,7 @@ static bool compatible(json *r, values v, zc_options o) {
     if (o.layout!=ZC_STANDARD) {
         if (o.candidate_page_size!=10) return false;
         for (size_t i=0; i<COUNT(rules); ++i) {
-            if (o.layout==ZC_XIAOHE && !strcmp(rules[i].name,"candidate_space")) continue;
+            if ((o.layout==ZC_PINYIN || o.layout==ZC_XIAOHE) && !strcmp(rules[i].name,"candidate_space")) continue;
             if (rules[i].initial &&
                 !yyjson_equals_str(yyjson_obj_get(r,rules[i].name),rules[i].initial)) return false;
         }

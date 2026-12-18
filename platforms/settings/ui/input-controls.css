@@ -1,0 +1,94 @@
+/* 輸入設定四頁。共用側欄和其他頁面的卡片、開關沿用 app.css。 */
+.input-page { container-type: inline-size; }
+.input-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.input-header button { max-width: 55%; overflow-wrap: anywhere; }
+.input-page h1 { font-size: 24px; }
+.input-page h2 { margin: 18px 2px 8px; font-size: 15px; }
+.input-page .lead { font-size: 13px; margin: 3px 0 15px; }
+.input-page .card { padding: 0 19px; border-radius: 14px; }
+.input-page .row { padding-block: 15px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.input-page .label { overflow-wrap: anywhere; }
+.input-page .desc { margin-top: 3px; }
+.input-page .row .badge { white-space: normal; font-size: 11px; }
+.input-page .switch.locked:not(:disabled) { opacity: 1; }
+.input-page .setting-select {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 10px;
+  min-width: 158px; max-width: 100%; cursor: pointer;
+}
+.input-page .setting-select:disabled, .input-page .segments:disabled { opacity: .55; cursor: default; }
+.input-page .segments {
+  flex-direction: row; flex-wrap: wrap; align-items: stretch; min-width: 0;
+  padding: 3px; border-radius: 9px; gap: 1px; border: 1px solid var(--line); background: var(--bg);
+}
+.input-page .segments label { position: relative; flex: 1 0 auto; }
+.segments input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.segments span {
+  text-align: center; flex: 1; min-width: 58px; padding: 5px 11px;
+  border-radius: 6px; color: var(--muted); font-size: 13px; font-weight: 500;
+}
+.segments input:checked + span {
+  background: var(--panel); color: var(--accent); font-weight: 700;
+  box-shadow: 0 1px 3px #102e3f28, 0 0 0 1px var(--line);
+}
+.segments input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.segments input:enabled:hover + span { color: var(--accent); }
+.segments input:disabled { cursor: default; }
+@media (forced-colors: active) {
+  .segments input:checked + span { outline: 2px solid Highlight; }
+}
+.input-page .tap-row { grid-template-columns: 1fr; position: relative; }
+.tap-row > :first-child { padding-right: 160px; }
+.tap-readout {
+  position: absolute; right: 0; top: 15px; display: flex; align-items: center; gap: 10px;
+  color: var(--accent); font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.tap-readout .link { font-size: 13px; font-weight: 500; }
+.tap-default { font-size: 13px; font-weight: 500; color: var(--muted); }
+.tap-scale { padding: 0 11px; }
+.tap-scale input { display: block; margin: 0; width: 100%; height: 27px; cursor: pointer; accent-color: var(--accent); }
+.tap-scale input:disabled { cursor: default; }
+.tap-ticks, #tap-guidance { display: flex; align-items: center; justify-content: space-between; }
+.tap-ticks { margin: 0 -11px; }
+.tap-ticks button {
+  width: 38px; padding: 0; font: 13px/24px system-ui; color: var(--muted);
+  border: 0; background: transparent; cursor: pointer;
+}
+.tap-ticks button:disabled { cursor: default; }
+.tap-ticks .current, .tap-ticks button:enabled:hover { font-weight: 700; color: var(--accent); }
+#tap-guidance { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+.setting-preview {
+  grid-column: 1 / -1; display: flex; gap: 16px; align-items: center;
+  background: var(--accent-soft); color: var(--hit-muted); padding: 14px 16px; border-radius: 9px; font-size: 13px;
+}
+.trial { margin-top: 13px; user-select: none; -webkit-user-select: none; }
+.trial-key {
+  flex: none; color: var(--accent); font: inherit; font-weight: 600;
+  background: var(--panel); cursor: pointer; padding: 6px 14px; touch-action: none;
+  border: 1px solid var(--line-strong); border-radius: 7px; box-shadow: 0 2px 0 var(--line-strong);
+}
+.trial-key:enabled:hover { border-color: var(--accent); }
+.trial-key.holding { transform: translateY(2px); color: var(--accent-text); background: var(--accent); box-shadow: none; }
+.trial-result { font-variant-numeric: tabular-nums; }
+.text-example { justify-content: center; flex-wrap: wrap; gap: 6px 14px; }
+.text-example span, .text-example strong { font-size: 16px; color: var(--text); }
+.text-example strong { color: var(--accent); }
+.candidate-caption { flex: none; display: grid; gap: 4px; }
+.candidate-example {
+  display: grid; max-width: 100%; overflow-x: auto; gap: 4px 8px; padding: 7px;
+  font-size: 15px; color: var(--text); background: var(--panel); border-radius: 8px; border: 1px solid var(--line);
+}
+.candidate-example.four { grid-template-columns: repeat(4, auto); }
+.candidate-example.five { grid-template-columns: repeat(5, auto); }
+.candidate-example.across { grid-auto-flow: column; }
+.candidate-example.large { font-size: 20px; }
+.candidate-example.extra-large { font-size: 26px; }
+.candidate-example span { padding: 1px 6px; white-space: nowrap; }
+.candidate-example span:first-child { border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
+.candidate-example small { color: var(--muted); margin-right: 6px; font-size: 13px; }
+@container (max-width: 610px) {
+  .input-page .row:has(.segments, .setting-select) { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .input-page .segments span { padding-inline: 6px; }
+  .tap-row > :first-child { padding-right: 0; }
+  .tap-readout { position: static; justify-content: flex-end; }
+}

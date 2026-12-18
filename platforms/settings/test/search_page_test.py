@@ -197,7 +197,7 @@ class SearchTests:
 
     def test_shortcut_focuses_the_box_and_selects_its_text(self):
         self.open("keyboard")
-        self.page.locator('[data-focus="cjk-latin-space:off"]').focus()
+        self.page.locator('[data-focus="cjk-latin-space"]').focus()
         self.shortcut()
         self.assertEqual(self.js("document.activeElement.id"), "search-input")
         self.page.keyboard.type("標點")
@@ -225,9 +225,9 @@ class SearchTests:
         self.page.locator("#search-key").wait_for()
         self.page.wait_for_function("document.getElementById('search-key').textContent === '⌘F'")
         self.assertEqual(self.page.locator("#search-input").get_attribute("aria-keyshortcuts"), "Meta+F")
-        self.page.locator('[data-focus="cjk-latin-space:off"]').focus()
+        self.page.locator('[data-focus="cjk-latin-space"]').focus()
         self.page.keyboard.press("Control+f")  # Mac 的 Ctrl＋F 是游標往前一格，不搶
-        self.assertEqual(self.js("document.activeElement.dataset.focus"), "cjk-latin-space:off")
+        self.assertEqual(self.js("document.activeElement.dataset.focus"), "cjk-latin-space")
         self.page.keyboard.press("Meta+f")
         self.assertEqual(self.js("document.activeElement.id"), "search-input")
         self.assertEqual(self.errors, [])
@@ -355,19 +355,40 @@ class SearchTests:
             self.assertEqual(positions, sorted(positions), f"{name}: {keys} vs {order}")
         self.assertEqual(self.errors, [])
 
+    def test_search_focuses_shift_slider_and_keeps_the_tap_result(self):
+        self.open("keyboard")
+        self.search("單按 Shift 的時限")
+        self.page.keyboard.press("Enter")
+        self.assertEqual(self.shown_page(), ["page-mode"])
+        self.assertEqual(self.js("[document.activeElement.type, document.activeElement.name]"), ["range", "shift-tap-ms"])
+        self.page.keyboard.press("ArrowRight")
+        self.page.wait_for_function("document.activeElement.value === '400'")
+        self.assertEqual(self.page.locator(".search-hit .tap-value").inner_text(), "0.4 秒")
+        self.page.keyboard.press("Tab")
+        self.assertEqual(self.js("document.activeElement.dataset.focus"), "shift-trial")
+        self.page.keyboard.press("Space")
+        trial = self.page.locator(".trial-result")
+        result = trial.inner_text()
+        self.assertIn("上次按了", result)
+        self.search("時限")
+        self.page.keyboard.press("Escape")
+        self.assertEqual(trial.inner_text(), result)
+        self.assertEqual(self.js("window.testCommands.filter(c => c === 'set_settings').length"), 1)
+        self.assertEqual(self.errors, [])
+
     def test_auto_spacing_is_one_item_with_three_choices(self):
         # #365：自動加空格是一項三選一（關閉／中英文之間／中英文與數字之間），沒有另一個數字的開關；搜「空格」「數字」「中英文」都找得到。
         self.open("keyboard")
-        radios = "Array.from(document.querySelectorAll('#page-keyboard input[name=\"cjk-latin-space\"]')).map((node) => [node.value, node.parentElement.textContent.trim(), node.checked])"
-        self.assertEqual(self.js(radios), [["off", "關閉", True], ["on", "中英文之間", False], ["all", "中英文與數字之間", False]])
+        options = "Array.from(document.querySelectorAll('#page-keyboard select[name=cjk-latin-space] option')).map((node) => [node.value, node.textContent, node.selected])"
+        self.assertEqual(self.js(options), [["off", "關閉", True], ["on", "中英文之間", False], ["all", "中英文與數字之間", False]])
         self.assertEqual(self.js("document.querySelectorAll('[data-focus^=\"cjk-digit-space\"]').length"), 0)
         self.assertEqual(self.js("document.getElementById('label-cjk-latin-space').firstChild.textContent"), "自動加空格")
-        # 方向鍵換選項（一組單選只占一個 Tab 站）：↓ 中英文之間、再 ↓ 中英文與數字之間。
-        self.page.locator('[data-focus="cjk-latin-space:off"]').focus()
+        # 方向鍵換選項（下拉選單只占一個 Tab 站）：↓ 中英文之間、再 ↓ 中英文與數字之間。
+        self.page.locator('[data-focus="cjk-latin-space"]').focus()
         for value in ("on", "all"):
             self.page.keyboard.press("ArrowDown")
             self.page.wait_for_function("(value) => window.testSettings.items.find((item) => item.key === 'cjk-latin-space').value === value", arg=value)
-            self.page.wait_for_function("(value) => document.activeElement.dataset.focus === 'cjk-latin-space:' + value && document.activeElement.checked", arg=value)
+            self.page.wait_for_function("(value) => document.activeElement.dataset.focus === 'cjk-latin-space' && document.activeElement.value === value", arg=value)
         self.page.keyboard.press("Tab")
         self.assertEqual(self.js("document.activeElement.dataset.focus"), "punctuation")
         rows = {}
@@ -504,14 +525,14 @@ class SearchTests:
             if (!window.testMarks.length || window.testMarks[window.testMarks.length - 1][0] !== now) window.testMarks.push([now, performance.now()]);
           }).observe(document.querySelector('main'), {subtree: true, childList: true, attributes: true, attributeFilter: ['class']}); }""")
         self.page.keyboard.press("Enter")
-        # 切到那一頁、那一項有外框與底色、焦點在它的控制項上（選中的單選鈕），鍵盤可以直接改。
+        # 切到那一頁、那一項有外框與底色、焦點在它的控制項上（下拉選單），鍵盤可以直接改。
         self.assertEqual(self.shown_page(), ["page-keyboard"])
         row = self.page.locator("#page-keyboard .row.search-hit")
         self.assertEqual(row.count(), 1)
         self.assertEqual(row.locator(".label").text_content(), "標點寬度")
         style = row.evaluate("(node) => { const s = getComputedStyle(node); return [s.backgroundColor, s.outlineStyle, s.outlineWidth, s.outlineColor]; }")
         self.assertEqual(style, ["rgb(226, 240, 244)", "solid", "2px", "rgb(0, 92, 115)"])
-        self.assertEqual(self.js("[document.activeElement.name, document.activeElement.value, document.activeElement.checked]"), ["shift-symbol-halfwidth", "all", True])
+        self.assertEqual(self.js("[document.activeElement.name, document.activeElement.value, document.activeElement.tagName]"), ["shift-symbol-halfwidth", "all", "SELECT"])
         visible = row.evaluate("(node) => { const r = node.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(); return r.top >= m.top && r.bottom <= m.bottom; }")
         self.assertTrue(visible)
         # 側邊欄回到目前頁面；搜尋框保留查詢字串；頁首上方有「回到搜尋結果」。
@@ -551,11 +572,11 @@ class SearchTests:
         self.assertEqual(row.locator(".label").text_content(), "Shift＋Delete")
         place = self.js("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return {
           scroll: document.querySelector('main').scrollTop, rowTop: r('.search-hit').top, rowBottom: r('.search-hit').bottom, back: r('#search-back').top,
-          focus: [document.activeElement.name, document.activeElement.checked] }; }""")
+          focus: [document.activeElement.name, document.activeElement.value] }; }""")
         self.assertGreater(place["scroll"], 100)
         self.assertTrue(56 <= place["rowTop"] and place["rowBottom"] <= 680, place)
         self.assertEqual(place["back"], 10)   # 捲下去之後留在上緣
-        self.assertEqual(place["focus"], ["style-shift-delete", True])
+        self.assertEqual(place["focus"], ["style-shift-delete", "0c"])
         # 從那裡回結果頁再清除：回到這一頁、捲到的位置也還原。
         scrolled = place["scroll"]
         self.page.locator("#search-back").click()
@@ -571,7 +592,7 @@ class SearchTests:
         # 標示只加外框與底色：那一列的文字、控制項與下面各列的位置，標示中與淡掉之後完全一樣（一般的列、Emoji 的子選項、模糊音）。
         rects = """(key) => { const main = document.querySelector('main'); const page = document.querySelector('main > .page:not([hidden])');
           const r = (node) => { const b = node.getBoundingClientRect(); return [Math.round(b.left * 10) / 10, Math.round((b.top + main.scrollTop) * 10) / 10, Math.round(b.width * 10) / 10, Math.round(b.height * 10) / 10]; };
-          return Array.from(page.querySelectorAll('.label, .desc, .switch, fieldset.choices')).map(r); }"""
+          return Array.from(page.querySelectorAll('.label, .desc, .switch, fieldset.choices, select')).map(r); }"""
         for query, result, label in (("半形", "item:cjk-latin-space", "自動加空格"), ("等號", "item:emoji-equals-first", "將 = 放在第一項"), ("捲舌", "fuzzy", "模糊音")):
             self.open("mode", reduced_motion="reduce")
             self.search(query)

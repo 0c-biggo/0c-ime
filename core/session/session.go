@@ -2342,7 +2342,12 @@ func (s *Session) snapshot() proto.Snapshot {
 			cl.Title = s.symbolTitle()
 		}
 		if !s.cand.literal && !s.cand.mixed && cl.Length > 0 {
-			cl.Title = "修改「" + s.candidateText() + "」 · Tab 切換詞長"
+			cl.Title = "修改「" + s.candidateText() + "」"
+			if s.InputStyle.CandidateTab != "grid" {
+				cl.Title += " · Tab 切換詞長"
+			} else if !s.styleGrid {
+				cl.Title += " · Tab 展開多排"
+			}
 		}
 		// 選字鍵含 j、k（asdfghjkl;）時它們是選字，不是換字。
 		cl.StepKeys = s.canStepCandidate() && s.selectionIndex("j") < 0 && s.selectionIndex("k") < 0

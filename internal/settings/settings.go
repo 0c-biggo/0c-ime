@@ -834,7 +834,7 @@ func (s Settings) symbolWidth() string {
 	return "off"
 }
 
-// 「所有符號鍵打半形」（#282）時 Ctrl＋標點固定開啟（全形標點只剩這條路），聲調選填暫停（半形的 ' 不能再當切字鍵）。
+// 「所有符號鍵打半形」（#282）時 Ctrl＋標點固定開啟（全形標點只剩這條路），標準注音的聲調選填暫停（半形的 ' 不能再當切字鍵）。
 // 設定檔裡的值不動，換回其他標點寬度就照舊。
 const (
 	allSymbolsCtrlReason     = "所有符號鍵打半形時固定開啟"
@@ -1195,7 +1195,7 @@ func HelpURL(key string) string { return HelpBase + "#" + key }
 
 // valueHints 是多選一各選項的一句提示（Item.ValueHints，#362）：設定程式在說明下面只顯示目前選中那個選項的，
 // 沒有提示的選項不顯示。只寫選項名稱看不出來的事。
-func valueHints(goos, key string) map[string]string {
+func (s Settings) valueHints(goos, key string) map[string]string {
 	ctrl := ctrlKeyLabel(goos)
 	switch key {
 	case "keyboard-layout":
@@ -1207,6 +1207,12 @@ func valueHints(goos, key string) map[string]string {
 			LayoutXiaohe:   "每兩鍵一個音節，nihc 是「你好」；這時沒有中英混打。",
 		}
 	case "shift-symbol-halfwidth":
+		if s.pinyinFamily() {
+			return map[string]string{
+				"on":  "Shift＋, 打 <、Shift＋. 打 >、Shift＋' 打雙引號。",
+				"all": "符號鍵都打鍵盤上印的字，" + ctrl + "標點固定開啟，仍可不打聲調選字。",
+			}
+		}
 		return map[string]string{
 			"on":  "Shift＋, 打半形逗號、Shift＋9 打 (；要全形改按 " + ctrl + "符號，或在符號上按 ↓。",
 			"all": "符號鍵都打鍵盤上印的字；這時 " + ctrl + "標點固定開啟，不能不打聲調選字。",
@@ -1355,7 +1361,7 @@ func (s Settings) itemsOn(goos string) []Item {
 		if sp.key == "start-mode" && reason != "" && value != StartZhuyin {
 			effective = StartZhuyin
 		}
-		// #282：Ctrl＋標點固定開啟、聲調選填暫停。設定程式把停用的開關畫成關閉，固定開啟的要帶 effective 才畫成開，
+		// #282：Ctrl＋標點固定開啟，標準注音暫停聲調選填。設定程式把停用的開關畫成關閉，固定開啟的要帶 effective 才畫成開，
 		// 設定檔本來就是 on 時也要帶。
 		if reason == allSymbolsCtrlReason {
 			effective = "on"
@@ -1365,7 +1371,7 @@ func (s Settings) itemsOn(goos string) []Item {
 		}
 		out = append(out, Item{Key: sp.key, Type: "choice", Values: sp.values, Default: sp.def, Value: value, Label: sp.label, Description: sp.description,
 			Disabled: reason != "", DisabledReason: reason, DisabledBy: disabledBy(reason), Effective: effective, ValueLabels: s.valueLabels(sp.key),
-			ValueHints: valueHints(goos, sp.key), HelpURL: HelpURL(sp.key), Keywords: keywords(sp.key)})
+			ValueHints: s.valueHints(goos, sp.key), HelpURL: HelpURL(sp.key), Keywords: keywords(sp.key)})
 	}
 	for i := range out {
 		if sp, ok := lookupRule(out[i].Key); ok {
