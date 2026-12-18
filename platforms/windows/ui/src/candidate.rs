@@ -294,23 +294,18 @@ fn measure(hdc: HDC, font: HFONT, text: &[u16]) -> i32 {
     }
 }
 
-/// 候選本身：鍵標（#112，1、q、;；英文補字沒有）加候選文字，不含附註。
-fn candidate_label(i: usize, c: &UiCandidate) -> String {
+/// 鍵標（#112，1、q、;；英文補字沒有），包含與候選之間的空格。
+fn candidate_prefix(i: usize, c: &UiCandidate) -> String {
     let key = candidate_key(i, c);
-    if key.is_empty() {
-        c.text.clone()
-    } else {
-        format!("{key}. {}", c.text)
-    }
+    if key.is_empty() { String::new() } else { format!("{key}. ") }
 }
 
-/// 直排候選列的文字：有附註（模糊音近音、我的詞彙）時接在候選之後。多排格子另把附註畫在候選下方（grid_texts）。
-fn candidate_line(i: usize, c: &UiCandidate) -> String {
-    let label = candidate_label(i, c);
+/// 直排候選的文字與附註。鍵標另佔一欄，多排格子則把附註畫在候選下方（grid_texts）。
+fn candidate_line(c: &UiCandidate) -> String {
     if c.note.is_empty() {
-        label
+        c.text.clone()
     } else {
-        format!("{label}　〔{}〕", c.note)
+        format!("{}　〔{}〕", c.text, c.note)
     }
 }
 
@@ -333,7 +328,8 @@ fn grid_cell_width(labels: &[i32], notes: &[i32], pad: i32, row: i32) -> i32 {
 /// 多排格子的內容：第一行候選本身（一般字級），有附註時下面用小字畫附註（note_text）。
 fn grid_texts(i: usize, c: &UiCandidate) -> (Vec<u16>, Option<&str>) {
     let note = (!c.note.is_empty()).then_some(c.note.as_str());
-    (candidate_label(i, c).encode_utf16().collect(), note)
+    let label = candidate_prefix(i, c) + &c.text;
+    (label.encode_utf16().collect(), note)
 }
 
 /// 附註依空白分成字詞與音節，逐個排進格子寬，放不下才換行。GDI 自己折行會在注音符號之間斷開，
@@ -372,34 +368,41 @@ const SUGGESTION_MARK: &str = "⇥ ";
 
 /// 直排候選窗的一列是什麼：提示（一般字級、強調色）、讀音提示（一般字級、一般文字色，#162）、
 /// 補全提示（一般字級，⇥ 用提示色、內容一般文字色，#118）、小字（標題、頁碼）、候選。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 enum Row {
     Notice,
     Reading,
     Suggestion,
     Small,
-    Candidate { highlighted: bool },
+    Candidate { highlighted: bool, prefix: Vec<u16> },
 }
 
 impl Row {
+    fn prefix(&self) -> Option<&[u16]> {
+        match self {
+            Row::Candidate { prefix, .. } if !prefix.is_empty() => Some(prefix),
+            _ => None,
+        }
+    }
+
     /// 列高；提示列與 common::header_height 用同一個值，命中測試才對得上。
-    fn height(self, t: &Theme) -> i32 {
+    fn height(&self, t: &Theme) -> i32 {
         match self {
             Row::Notice | Row::Reading | Row::Suggestion => notice_row(t.small_row),
             Row::Small => t.small_row,
             Row::Candidate { .. } => t.row,
         }
     }
-    fn font(self, t: &Theme) -> HFONT {
-        if self == Row::Small {
+    fn font(&self, t: &Theme) -> HFONT {
+        if *self == Row::Small {
             t.small
         } else {
             t.font
         }
     }
     /// 字的高度（垂直置中用）。
-    fn glyph(self, t: &Theme) -> i32 {
-        if self == Row::Small {
+    fn glyph(&self, t: &Theme) -> i32 {
+        if *self == Row::Small {
             t.small_row - t.small_glyph_gap
         } else {
             t.row - t.glyph_gap
@@ -423,8 +426,11 @@ fn lines(m: &UiMessage) -> Vec<(Vec<u16>, Row)> {
     }
     for (i, c) in m.candidates.iter().enumerate() {
         out.push((
-            candidate_line(i, c).encode_utf16().collect(),
-            Row::Candidate { highlighted: i as i64 == m.highlight },
+            candidate_line(c).encode_utf16().collect(),
+            Row::Candidate {
+                highlighted: i as i64 == m.highlight,
+                prefix: candidate_prefix(i, c).encode_utf16().collect(),
+            },
         ));
     }
     if m.pages > 1 {
@@ -436,6 +442,21 @@ fn lines(m: &UiMessage) -> Vec<(Vec<u16>, Row)> {
         ));
     }
     out
+}
+
+/// 直排鍵標是比例字型（#421），用本頁最寬的鍵標決定候選起點。量窗與繪製共用，
+/// 標題、提示、頁碼和沒有鍵標的英文補字仍從左邊開始。
+fn vertical_lines(m: &UiMessage, t: &Theme, hdc: HDC) -> impl Iterator<Item = (Vec<u16>, Row, i32)> {
+    let rows = lines(m);
+    let column = rows.iter()
+        .filter_map(|(_, row)| row.prefix())
+        .map(|prefix| measure(hdc, t.font, prefix))
+        .max()
+        .unwrap_or(0);
+    rows.into_iter().map(move |(text, row)| {
+        let offset = if row.prefix().is_some() { column } else { 0 };
+        (text, row, offset)
+    })
 }
 
 fn grid_font(m: &UiMessage, t: &Theme) -> HFONT {
@@ -699,8 +720,8 @@ fn window_size(m: &UiMessage, t: &Theme, hdc: HDC, max_width: i32) -> (i32, i32)
     }
     let mut width = 0;
     let mut height = t.pad;
-    for (text, row) in lines(m) {
-        width = width.max(measure(hdc, row.font(t), &text));
+    for (text, row, offset) in vertical_lines(m, t, hdc) {
+        width = width.max(offset + measure(hdc, row.font(t), &text));
         height += row.height(t);
     }
     ((width + t.pad * 3).max(t.row * 3), height + t.pad)
@@ -889,9 +910,9 @@ unsafe fn draw(hwnd: HWND, hdc: HDC) {
             return;
         }
         let mut y = t.pad;
-        for (text, kind) in lines(&m) {
+        for (text, kind, offset) in vertical_lines(&m, &t, hdc) {
             let row = kind.height(&t);
-            let highlighted = kind == Row::Candidate { highlighted: true };
+            let highlighted = matches!(kind, Row::Candidate { highlighted: true, .. });
             if highlighted {
                 let r = RECT {
                     left: inner.left + t.pad / 2,
@@ -922,7 +943,10 @@ unsafe fn draw(hwnd: HWND, hdc: HDC) {
                 body = &text[mark..];
             }
             SetTextColor(hdc, windows::Win32::Foundation::COLORREF(color));
-            let _ = TextOutW(hdc, x, top, body);
+            if let Some(prefix) = kind.prefix() {
+                let _ = TextOutW(hdc, x, top, prefix);
+            }
+            let _ = TextOutW(hdc, x + offset, top, body);
             SelectObject(hdc, old);
             y += row;
         }
@@ -1102,8 +1126,8 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(String::from_utf16(&rows[0].0).unwrap(), m.title);
         assert_eq!(rows[0].1, Row::Small);
-        assert_eq!(String::from_utf16(&rows[1].0).unwrap(), "1. 機場");
-        assert_eq!(rows[1].1, Row::Candidate { highlighted: true });
+        assert_eq!(String::from_utf16(&rows[1].0).unwrap(), "機場");
+        assert_eq!(rows[1].1, Row::Candidate { highlighted: true, prefix: "1. ".encode_utf16().collect() });
     }
 
     #[test]
@@ -1127,7 +1151,7 @@ mod tests {
         assert_eq!(rows[0].1, Row::Notice);
         assert_eq!(String::from_utf16(&rows[1].0).unwrap(), "⇥ 補全");
         assert_eq!(rows[1].1, Row::Suggestion, "補全提示跟候選同字級（#118）");
-        assert_eq!(rows[2].1, Row::Candidate { highlighted: true });
+        assert_eq!(rows[2].1, Row::Candidate { highlighted: true, prefix: "1. ".encode_utf16().collect() });
         // 收起提示後標題回來。
         let rows = lines(&without_notice(m.clone()));
         assert_eq!(String::from_utf16(&rows[1].0).unwrap(), m.title);
@@ -1170,9 +1194,10 @@ mod tests {
             note: "近音 ㄔ".into(),
             ..Default::default()
         };
-        assert_eq!(candidate_line(0, &plain), "1. 吃");
+        assert_eq!(candidate_line(&plain), "吃");
         // 舊 DLL 沒送鍵標時第 10 項畫 0（按 0 選），不是「10」（#112）。
-        assert_eq!(candidate_line(9, &near), "0. 痴　〔近音 ㄔ〕");
+        assert_eq!(candidate_prefix(9, &near), "0. ");
+        assert_eq!(candidate_line(&near), "痴　〔近音 ㄔ〕");
     }
 
     #[test]
@@ -1212,13 +1237,40 @@ mod tests {
     }
 
     #[test]
-    fn candidate_line_uses_the_engine_key() {
+    fn candidate_prefix_uses_the_engine_key() {
         let keyed = UiCandidate { id: 4, text: "式".into(), key: Some("q".into()), ..Default::default() };
-        assert_eq!(candidate_line(4, &keyed), "q. 式");
+        assert_eq!(candidate_prefix(4, &keyed), "q. ");
         let semicolon = UiCandidate { id: 9, text: "示".into(), key: Some(";".into()), ..Default::default() };
-        assert_eq!(candidate_line(9, &semicolon), ";. 示");
+        assert_eq!(candidate_prefix(9, &semicolon), ";. ");
         let completion = UiCandidate { id: 0, text: "hello".into(), key: Some(String::new()), ..Default::default() };
-        assert_eq!(candidate_line(0, &completion), "hello", "英文補字不畫鍵標");
+        assert_eq!(candidate_prefix(0, &completion), "", "英文補字不畫鍵標");
+    }
+
+    #[test]
+    fn vertical_candidate_width_is_independent_of_key_order() {
+        // #421：最長的詞排在窄鍵 l 或寬鍵 w 都要保留一樣寬的鍵標欄。
+        let message = |long: &str, short: &str| UiMessage {
+            candidates: vec![
+                UiCandidate { key: Some(long.into()), text: "候選字顯示位置".into(), ..Default::default() },
+                UiCandidate { key: Some(short.into()), text: "選".into(), ..Default::default() },
+                UiCandidate { key: Some(String::new()), text: "hello".into(), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let narrow = message("l", "w");
+        let wide = message("w", "l");
+        unsafe {
+            let hdc = GetDC(None);
+            for (dpi, size) in [(96, 18), (120, 24), (144, 32)] {
+                let t = theme(dpi, size);
+                let column = measure(hdc, t.font, &"w. ".encode_utf16().collect::<Vec<_>>());
+                let offsets: Vec<_> = vertical_lines(&narrow, &t, hdc).map(|(_, _, x)| x).collect();
+                assert_eq!(offsets, [column, column, 0], "英文補字沒有鍵標，不縮排");
+                assert_eq!(window_size(&narrow, &t, hdc, 4000), window_size(&wide, &t, hdc, 4000), "{dpi} DPI, {size}px");
+            }
+            ReleaseDC(None, hdc);
+        }
+        release_theme();
     }
 
     // #396：候選字大小。標準（18）在各種 DPI 跟以前逐像素相同；放大時字型、列高、留白照比例放大，

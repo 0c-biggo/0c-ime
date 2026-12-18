@@ -9,7 +9,7 @@
 | `src/updater.rs` | 找出並啟動 `0c-update`、逾時、解析 JSON、匯出摘要；附單元測試 |
 | `src/main.rs` | 指令白名單、視窗、單一實例 |
 | `src/watch.rs` | 「我的詞彙」的即時同步：常駐 `0c-update vocab watch`、轉成 `vocab-changed` 事件、意外結束時重新連上 |
-| `ui/` | `index.html`、`app.css`、`app.js`；設定項目依契約動態產生。`vocab.js` 是「我的詞彙」頁，`models.js` 是「模型」頁，`personal-reset.js` 是「我的詞彙」頁「靈犀學到的」底下的「清除學習紀錄」，`input-styles.js` 是「輸入習慣」頁，`update-mode.js` 是更新方式的顯示名稱、下拉選單的選項與說明（#244、#340），`item-help.js` 是設定項目的選項提示與「說明」連結的判斷（#362），`search.js` 是設定搜尋的比對、分組與標示（#363；畫面與鍵盤操作在 `app.js`） |
+| `ui/` | `index.html`、`app.css`、`app.js`；設定項目依契約動態產生。`input-controls.js` 與 `input-controls.css` 負責四個輸入設定頁的選項、滑桿和預覽。`vocab.js` 是「我的詞彙」頁，`models.js` 是「模型」頁，`personal-reset.js` 是「我的詞彙」頁「靈犀學到的」底下的「清除學習紀錄」，`input-styles.js` 是「輸入習慣」頁，`update-mode.js` 是更新方式的顯示名稱、下拉選單的選項與說明（#244、#340），`item-help.js` 是設定項目的選項提示與「說明」連結的判斷（#362），`search.js` 是設定搜尋的比對、分組與標示（#363；畫面與鍵盤操作在 `app.js`） |
 | `test/` | `smoke.sh`（容器 Xvfb 冒煙測試）、`vocab.sh`（我的詞彙）、`models.sh`（模型）、`styles.sh`（輸入習慣）、`scroll.sh`（背景更新保留捲動位置，#268）、`personal.sh`（清除學習紀錄，#301）、`update-mode.sh`（更新頁的更新方式下拉選單，#340）、`help.sh`（選項提示與「說明」連結，#362）、`search.sh`（設定搜尋，#363）、`fake-update.py`（測試用的 0c-update 替身，只模擬 vocab、api 與 models）、`*_test.js`（`node --test`，不碰畫面的判斷）、`scroll_position_test.py`、`item_help_page_test.py`、`search_page_test.py`（Playwright 在 Chromium 與 WebKit 跑真的頁面，各缺一個就跳過） |
 | `build.rs`、`capabilities/main.json` | 只有 `build.rs` 列出的指令能被前端呼叫，capability 只授權這些指令與事件監聽 |
 | `tauri.linux.conf.json` | Linux 的 identifier 改為 `com.biggo.zc.settings`：外掛用它組 D-Bus 服務名，而服務名的每一段不能以數字開頭，`com.biggo.0c.settings` 會讓程式一啟動就 panic。macOS 與 Windows 維持 `com.biggo.0c.settings` |

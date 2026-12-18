@@ -26,7 +26,7 @@ APP_PID=$!
 if window_up; then
   ready
   hshot help-layout-standard
-  # 第一個控制項是鍵盤排列（一組單選）：F1 開這一項的說明。
+  # 第一個控制項是鍵盤排列（下拉選單）：F1 開這一項的說明。
   tabs $((NAV + 1)); xdotool key F1
   check "鍵盤排列按 F1：設定說明頁的 #keyboard-layout 交給 xdg-open" hopened help 'https://0c.biggo.com/guide/settings/#keyboard-layout'
   for layout in eten hsu pinyin xiaohe; do

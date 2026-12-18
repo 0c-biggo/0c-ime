@@ -1,4 +1,4 @@
-"""Real-browser tests for the one-line descriptions, per-option hints and help links (#362):
+"""Real-browser tests for input controls, previews, descriptions, hints and help links:
 python3 platforms/settings/test/item_help_page_test.py
 
 Runs the actual HTML/CSS/JS in Chromium (WebView2 on Windows) and WebKit (WebKitGTK on Linux,
@@ -74,7 +74,8 @@ class ItemHelpTests:
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.add_init_script("""
-          window.setInterval = () => 0;
+          window.setInterval = (fn, ms) => { if (ms === 15000) window.testRefresh = fn; };
+          window.testWrites = [];
           window.testSettings = FIXTURE;
           window.testOpened = [];
           window.__TAURI__ = {
@@ -83,6 +84,7 @@ class ItemHelpTests:
               if (command === 'get_settings') return structuredClone(window.testSettings);
               if (command === 'get_status') return {schema: 1, installed: '0.2.15', mode: 'auto', runtime: {state: 'not_running'}, update: {state: 'never_checked'}};
               if (command === 'set_settings') {
+                window.testWrites.push(args.pairs);
                 for (const [key, value] of args.pairs) window.testSettings.items.find((item) => item.key === key).value = value;
                 return {ok: true, apply: {state: 'applied'}};
               }
@@ -108,8 +110,145 @@ class ItemHelpTests:
         })""", selector)
 
     def choose(self, key, value):
+        dropdown = self.page.locator(f'select[name="{key}"]')
+        if dropdown.count():
+            dropdown.select_option(value)
+            self.page.wait_for_function("([key, value]) => document.querySelector('select[name=' + key + ']')?.value === value", arg=[key, value])
+            return
         self.page.locator(f'[data-focus="{key}:{value}"]').click()
         self.page.wait_for_function("([key, value]) => document.querySelector('[data-focus=\"' + key + ':' + value + '\"]')?.checked", arg=[key, value])
+
+    def test_tap_range_drag_commits_once_and_trial_reuses_last_duration(self):
+        self.open("mode")
+        slider = self.page.get_by_role("slider")
+        self.assertEqual(slider.get_attribute("aria-valuetext"), "0.3 秒")
+        self.assertEqual(self.page.locator(".tap-ticks button").all_text_contents(), ["0.2", "0.3", "0.4", "0.5", "0.6"])
+        trial = self.page.locator(".trial-key")
+        # 控制兩個鍵盤事件之間的時間，避免依賴 CI 主機的排程速度。
+        trial.evaluate("""button => {
+            const original = performance.now;
+            try {
+              performance.now = () => 100;
+              button.dispatchEvent(new KeyboardEvent('keydown', {key: ' '}));
+              performance.now = () => 470;
+              button.dispatchEvent(new KeyboardEvent('keyup', {key: ' '}));
+            } finally { performance.now = original; }
+        }""")
+        result = self.page.locator(".trial-result")
+        self.assertIn("0.370 秒", result.inner_text())
+        self.assertIn("超過時限", result.inner_text())
+        box = slider.bounding_box()
+        y = box["y"] + box["height"] / 2
+        self.page.mouse.move(box["x"] + box["width"] * .25, y)
+        self.page.mouse.down()
+        self.page.mouse.move(box["x"] + box["width"] * .5, y, steps=4)
+        self.assertIn("會切換中英", result.inner_text())
+        self.assertEqual(self.page.evaluate("window.testWrites"), [])
+        self.page.evaluate("window.testRefresh()")
+        self.assertEqual(slider.input_value(), "400")
+        self.page.mouse.move(box["x"] + box["width"] * .75, y, steps=4)
+        self.page.mouse.up()
+        self.assertEqual(self.page.evaluate("window.testWrites"), [[["shift-tap-ms", "500"]]])
+        self.assertIn("0.370 秒", result.inner_text())
+        self.page.locator('[data-focus="tap-reset"]').click()
+        self.assertEqual(slider.input_value(), "300")
+        self.assertIn("超過時限", result.inner_text())
+        self.page.locator(".tap-ticks button").last.click()
+        self.assertEqual(slider.input_value(), "600")
+        slider.press("ArrowLeft")
+        self.assertEqual(slider.input_value(), "500")
+        slider.press("F1")
+        self.assertEqual(self.page.evaluate("window.testOpened"), ["https://0c.biggo.com/guide/settings/#shift-tap-ms"])
+        self.assertEqual(self.errors, [])
+
+    def test_unused_tap_and_read_only_settings(self):
+        settings = json.loads(json.dumps(self.settings))
+        tap = next(i for i in settings["items"] if i["key"] == "shift-tap-ms")
+        tap.update(value="500", disabled=True, disabled_reason="不用 Shift 切換時不作用")
+        self.open("mode", settings)
+        self.assertTrue(self.page.get_by_role("slider").is_disabled())
+        self.assertEqual(self.page.get_by_role("slider").input_value(), "500")
+        self.assertFalse(self.page.locator(".trial-key").is_visible())
+        self.assertTrue(self.page.get_by_text("不用 Shift 切換時不作用").is_visible())
+        tap.update(disabled=False)
+        settings["file"]["read_only"] = True
+        self.open("mode", settings)
+        self.assertTrue(self.page.get_by_role("slider").is_disabled())
+        self.assertTrue(self.page.locator(".tap-ticks button").first.is_disabled())
+        self.assertTrue(self.page.locator('[data-focus="tap-reset"]').is_disabled())
+        self.assertTrue(self.page.locator(".segments input").first.is_disabled())
+        self.assertEqual(self.page.evaluate("window.testWrites"), [])
+        self.assertEqual(self.errors, [])
+
+    def test_candidate_preview_uses_layout_keys_and_page_size(self):
+        self.open("candidates")
+        entries = self.page.locator(".candidate-example span")
+        self.assertEqual(entries.count(), 3)
+        self.page.locator('[data-focus="candidate-preview"]').click()
+        self.assertEqual(entries.count(), 10)
+        self.assertEqual(self.page.evaluate("window.testWrites"), [])
+        self.choose("style-page-size", "9")
+        self.assertEqual(entries.count(), 9)
+        self.choose("candidate-layout", "grid")
+        self.choose("selection-keys", "1234qweras")
+        self.assertEqual(entries.nth(4).locator("small").inner_text(), "q")
+        self.assertGreater(entries.nth(4).bounding_box()["y"], entries.nth(3).bounding_box()["y"])
+        self.choose("candidate-layout", "horizontal")
+        self.assertEqual(entries.first.bounding_box()["y"], entries.last.bounding_box()["y"])
+        self.assertEqual(self.errors, [])
+
+    def test_output_and_spacing_previews_follow_saved_values(self):
+        self.open("keyboard")
+        for value, expected in [("on", "用 Go 寫第2版"), ("all", "用 Go 寫第 2 版"), ("off", "用Go寫第2版")]:
+            self.choose("cjk-latin-space", value)
+            self.assertEqual(self.page.locator(".text-example strong").inner_text(), expected)
+        self.open("output")
+        self.assertEqual(self.page.locator(".text-example strong").inner_text(), "軟體開發")
+        self.page.locator('[data-focus="output-simplified"]').click()
+        self.assertEqual(self.page.locator(".text-example span").inner_text(), "軟體開發")
+        self.assertEqual(self.page.locator(".text-example strong").inner_text(), "软体开发")
+        self.assertEqual(self.errors, [])
+
+    def test_focused_dropdown_survives_refresh_until_blur(self):
+        self.open("keyboard")
+        select = self.page.locator('select[name="keyboard-layout"]')
+        select.focus()
+        self.page.evaluate("""async () => {
+            window.original = document.activeElement;
+            window.testSettings.items.find(i => i.key === 'keyboard-layout').value = 'eten';
+            await window.testRefresh();
+        }""")
+        self.assertTrue(self.page.evaluate("window.original === document.activeElement"))
+        self.assertEqual(select.input_value(), "standard")
+        self.page.keyboard.press("Tab")
+        self.page.wait_for_function("!window.original.isConnected")
+        self.assertEqual(select.input_value(), "eten")
+        self.assertEqual(self.page.evaluate("document.activeElement.dataset.focus"), "ctrl-punctuation")
+        self.assertEqual(self.page.evaluate("window.testWrites"), [])
+        self.assertEqual(self.errors, [])
+
+    def test_four_pages_fit_small_windows_and_platform_specific_controls(self):
+        settings = json.loads(json.dumps(self.settings))
+        settings["items"].append({
+            "key": "candidate-size", "label": "候選字大小", "value": "extra-large",
+            "values": ["standard", "large", "extra-large"],
+            "value_labels": {"standard": "標準", "large": "大", "extra-large": "特大"},
+        })
+        self.open("mode", settings)
+        self.page.emulate_media(color_scheme="dark")
+        for name in PAGES:
+            self.page.locator(f'.nav[data-page="{name}"]').click()
+            if name == "candidates":
+                self.choose("candidate-layout", "horizontal")
+                self.page.locator('[data-focus="candidate-preview"]').click()
+                self.assertEqual(self.page.locator(".candidate-example.extra-large span").count(), 10)
+            for width in (640, 721, 960):
+                self.page.set_viewport_size({"width": width, "height": 480})
+                overflow = self.page.evaluate("""() => Array.from(document.querySelectorAll(
+                    'main, .input-page:not([hidden]) :is(.row, .setting-preview, .segments, .tap-control)'
+                )).filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className)""")
+                self.assertEqual(overflow, [], (name, width))
+        self.assertEqual(self.errors, [])
 
     def test_descriptions_take_at_most_two_lines(self):
         for page in PAGES:
@@ -136,7 +275,7 @@ class ItemHelpTests:
             for shown, count in self.lines(".row .hint"):
                 self.assertLessEqual(count, 2, shown)
         # 單選群組用 aria-describedby 連到提示，螢幕報讀軟體選到這一組時會唸出來。
-        self.assertEqual(self.page.locator('fieldset[aria-labelledby="label-keyboard-layout"]').get_attribute("aria-describedby"), "hint-keyboard-layout")
+        self.assertEqual(self.page.locator('select[aria-labelledby="label-keyboard-layout"]').get_attribute("aria-describedby"), "hint-keyboard-layout")
         self.assertEqual(self.errors, [])
 
     def test_option_without_a_hint_shows_none(self):
@@ -156,10 +295,17 @@ class ItemHelpTests:
             for item in self.settings["items"]:
                 for value in (item.get("value_hints") or {}):
                     radio = self.page.locator(f'#page-{page} [data-focus="{item["key"]}:{value}"]')
-                    if radio.count() == 0 or radio.is_disabled():
+                    dropdown = self.page.locator(f'#page-{page} select[name="{item["key"]}"]')
+                    if dropdown.count():
+                        if dropdown.is_disabled():
+                            continue
+                        if dropdown.input_value() != value:
+                            self.choose(item["key"], value)
+                    elif radio.count() and radio.is_enabled():
+                        if not radio.is_checked():
+                            self.choose(item["key"], value)
+                    else:
                         continue
-                    if not radio.is_checked():
-                        self.choose(item["key"], value)
                     for text, count in self.lines(f'#hint-{item["key"]}'):
                         self.assertLessEqual(count, 2, text)
             self.assertEqual(self.errors, [])

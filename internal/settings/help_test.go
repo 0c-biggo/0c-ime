@@ -79,7 +79,7 @@ func TestValueHintsNameRealValues(t *testing.T) {
 	withHints := 0
 	for _, it := range Default().Items() {
 		for _, goos := range helpGOOS {
-			for value, hint := range valueHints(goos, it.Key) {
+			for value, hint := range Default().valueHints(goos, it.Key) {
 				if !strings.Contains(","+strings.Join(it.Values, ",")+",", ","+value+",") {
 					t.Errorf("%s 沒有 %q 這個值，提示：%q", it.Key, value, hint)
 				}

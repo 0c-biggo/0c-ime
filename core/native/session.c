@@ -1301,8 +1301,12 @@ static bool menu_title(zc_session *s, zc_snapshot *out) {
     if (palette(s)) return zc_palette_title(s,out);
     if (s->menu_kind==ENGLISH_MENU) out->title="按 Tab 補全或修正拼字 · Esc 關閉";
     if (!word_menu(s)) return true;
-    const char prefix[]="修改「", suffix[]="」 · Tab 切換詞長";
-    char *title=realloc(s->title,sizeof(prefix)+strlen(s->preedit)+sizeof(suffix));
+    const char prefix[]="修改「";
+    const char *suffix="」 · Tab 切換詞長";
+    if (s->opt.style.candidate_tab==ZC_CAND_GRID)
+        suffix=s->style_grid ? "」" : "」 · Tab 展開多排";
+    size_t suffix_bytes=strlen(suffix)+1;
+    char *title=realloc(s->title,sizeof(prefix)-1+strlen(s->preedit)+suffix_bytes);
     if (!title) return false;
     s->title=title;
     memcpy(title,prefix,sizeof(prefix)-1);
@@ -1317,7 +1321,7 @@ static bool menu_title(zc_session *s, zc_snapshot *out) {
         if (piece.bytes) memcpy(title+used,piece.surface,piece.bytes);
         used+=piece.bytes;
     }
-    memcpy(title+used,suffix,sizeof(suffix));
+    memcpy(title+used,suffix,suffix_bytes);
     out->title=title;
     return true;
 }
@@ -3494,10 +3498,6 @@ static bool style_key(zc_session *s, const char *k, zc_snapshot *out, bool *used
         if (r.horizontal && !palette(s)) {
             if (!strcmp(k,"Left") || !strcmp(k,"Right")) return move_one(s,*k=='R');
             if (!strcmp(k,"Up") || !strcmp(k,"Down")) { change_page(s,*k=='D'); return true; }
-        }
-        if (r.candidate_tab==ZC_CAND_GRID && !strcmp(k,"Right") && !s->style_grid) {
-            s->style_grid=true;
-            return true;
         }
         *used=false;
         return true;

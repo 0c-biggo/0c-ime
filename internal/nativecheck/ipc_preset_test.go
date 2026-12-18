@@ -338,3 +338,31 @@ func TestStyleCandidatePageSizeAndSpace(t *testing.T) {
 		t.Fatalf("Enter selects: %+v", a)
 	}
 }
+
+// 候選窗的 Tab 設為展開多排時，左右鍵仍依目前排列操作（GitHub #135）。
+func TestCandidateTabGridKeepsArrowNavigation(t *testing.T) {
+	p, _ := inputstyle.Get("microsoft")
+	s := openStyledBox(t, sessiontest.Many, 0, p)
+	s.reading("ㄕˋ")
+	check := func(key string, page, cols, highlight int) *proto.CandidateList {
+		t.Helper()
+		c := s.key(key).Candidates
+		if c == nil || c.Page != page || c.Columns != cols || c.Highlight != highlight {
+			t.Fatalf("%s 預期頁索引 %d、欄數 %d、反白 %d，得到 %+v", key, page, cols, highlight, c)
+		}
+		return c
+	}
+	first := check(proto.KeyDown, 0, 0, 0)
+	check(proto.KeyRight, 1, 0, 0)
+	check(proto.KeyLeft, 0, 0, 0)
+	expanded := check(proto.KeyTab, 0, 5, 0)
+	if first.Title != "修改「是」 · Tab 展開多排" || expanded.Title != "修改「是」" {
+		t.Errorf("展開前後的提示 %q / %q", first.Title, expanded.Title)
+	}
+	check(proto.KeyRight, 0, 5, 1)
+	check(proto.KeyLeft, 0, 5, 0)
+	check(proto.KeyPageDown, 1, 5, 0)
+	check(proto.KeyPageUp, 0, 5, 0)
+	s.key(proto.KeyEscape)
+	check(proto.KeyDown, 0, 0, 0)
+}

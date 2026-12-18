@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>靈犀注音設定</title>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="input-controls.css">
 </head>
 <body>
 <div class="app">
@@ -37,10 +38,10 @@
     <section id="page-search" class="page search-page" aria-labelledby="search-title" hidden></section>
     <section id="page-overview" class="page" hidden></section>
     <section id="page-styles" class="page" hidden></section>
-    <section id="page-mode" class="page" hidden></section>
-    <section id="page-candidates" class="page" hidden></section>
-    <section id="page-keyboard" class="page" hidden></section>
-    <section id="page-output" class="page" hidden></section>
+    <section id="page-mode" class="page input-page" hidden></section>
+    <section id="page-candidates" class="page input-page" hidden></section>
+    <section id="page-keyboard" class="page input-page" hidden></section>
+    <section id="page-output" class="page input-page" hidden></section>
     <section id="page-vocab" class="page" hidden></section>
     <section id="page-models" class="page" hidden></section>
     <section id="page-update" class="page" hidden></section>
@@ -56,6 +57,7 @@
 <script src="models.js"></script>
 <script src="personal-reset.js"></script>
 <script src="input-styles.js"></script>
+<script src="input-controls.js"></script>
 <script src="item-help.js"></script>
 <script src="search.js"></script>
 <script src="app.js"></script>

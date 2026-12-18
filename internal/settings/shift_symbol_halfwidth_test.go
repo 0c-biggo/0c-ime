@@ -60,7 +60,7 @@ func TestShiftSymbolHalfwidthDefaultsOffAndPersists(t *testing.T) {
 	}
 	for _, goos := range []string{"windows", "linux", "darwin"} {
 		// #362：說明只有一句，各選項打什麼在選中那一項的提示；[ ] 不變、微軟參考照風格（#272）等細節在設定參考文件。
-		hints := valueHints(goos, "shift-symbol-halfwidth")
+		hints := Default().valueHints(goos, "shift-symbol-halfwidth")
 		ctrl := map[bool]string{true: "⌃", false: "Ctrl＋"}[goos == "darwin"]
 		if on := hints["on"]; !strings.Contains(on, "Shift＋, 打半形逗號") || !strings.Contains(on, "Shift＋9 打 (") || !strings.Contains(on, ctrl+"符號") || !strings.Contains(on, "↓") {
 			t.Fatalf("%s「Shift＋符號打半形」的提示要寫出打什麼、全形怎麼打：%s", goos, on)
@@ -104,6 +104,29 @@ func TestShiftSymbolHalfwidthIsNotLockedByProfiles(t *testing.T) {
 		}
 		if err := back.ProfileAction("select", "0c", ""); err != nil || !back.ShiftSymbolHalfwidth {
 			t.Fatalf("%s：換風格不改這個開關：%v", id, err)
+		}
+	}
+}
+
+func TestSymbolWidthHintsFollowKeyboardLayout(t *testing.T) {
+	for _, goos := range helpGOOS {
+		s := Default()
+		for _, layout := range []string{LayoutPinyin, LayoutXiaohe, LayoutStandard, LayoutETen, LayoutHsu} {
+			s.KeyboardLayout = layout
+			var hints map[string]string
+			for _, item := range s.itemsOn(goos) {
+				if item.Key == "shift-symbol-halfwidth" {
+					hints = item.ValueHints
+					break
+				}
+			}
+			on, all := "Shift＋, 打半形逗號", "不能不打聲調選字"
+			if layout == LayoutPinyin || layout == LayoutXiaohe {
+				on, all = "Shift＋, 打 <", "仍可不打聲調選字"
+			}
+			if !strings.Contains(hints["on"], on) || !strings.Contains(hints["all"], all) {
+				t.Errorf("%s/%s 標點寬度提示不符：%v", goos, layout, hints)
+			}
 		}
 	}
 }

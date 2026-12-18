@@ -207,7 +207,10 @@
     }
     if (vocabEnabled() && page === 'overview') await vocab.refreshOverview();
     if (page === 'models') await models.refresh();
-    render();
+    // 下拉選單展開、拖動時限或試按期間，背景更新不要換掉正在操作的節點。
+    if (!find.open && document.querySelector('.input-page:not([hidden]) .holding, .input-page:not([hidden]) select:focus')) {
+      inputRefreshPending = true;
+    } else render();
     loadNotes(false);
   }
 
@@ -472,12 +475,20 @@
   // 被內建風格鎖住的項目的滑鼠提示（#318）。
   const LOCKED_TITLE = '修改時會自動複製成你自己的輸入習慣';
 
+  let inputRefreshPending = false;
+  const inputControls = window.ZcInputControls({
+    h, labels: VALUE,
+    resume: () => {
+      if (inputRefreshPending) setTimeout(() => { if (inputRefreshPending) render(); });
+    },
+  });
+
   function control(item, locked) {
     const values = item.values || [];
     // item.disabled：另一個設定讓這一項不起作用（倚天 41 鍵時的混打與 Emoji，#83；許氏時的混打，#183；不用 Shift 時的開始模式，#184）。開關顯示實際狀態（關閉），
     // 設定檔中的值不動，條件解除後照舊。
     const view = window.ZcInputStylesLogic.controlState(item, locked || state.profileBusy || state.busy.has(item.key));
-    // 被內建風格鎖住（#275）：外觀淡一些、標著由哪個風格決定，但按得到；按了直接複製成自訂並改這一項（#318）。
+    // 被內建風格鎖住（#275）：標著由哪個風格決定，但按得到；按了直接複製成自訂並改這一項（#318）。
     const ask = view.copyToChange ? (value) => copyAndChange(item.key, value) : null;
     const disabled = view.disabled && !ask;
     const labelId = 'label-' + item.key;
@@ -491,15 +502,9 @@
       });
     }
     // 選項也畫實際使用的值：不用 Shift 時開始模式固定為注音（#184，item.effective），設定檔裡的英文保留到改回 Shift。
-    const shown = view.value;
-    return h('fieldset', { class: 'choices', 'aria-labelledby': labelId, disabled },
-      ...values.map((value) => h('label', {},
-        h('input', {
-          type: 'radio', name: item.key, value, checked: shown === value, 'data-focus': item.key + ':' + value,
-          class: ask ? 'locked' : null, title: ask ? LOCKED_TITLE : null,
-          onclick: ask ? (event) => { event.preventDefault(); if (value !== shown) ask(value); } : null,
-          onchange: () => (ask ? ask(value) : change(item.key, value)),
-        }), (item.value_labels && item.value_labels[value]) || VALUE[value] || value)));
+    return inputControls.choice(item, view.value, disabled, ask ? LOCKED_TITLE : null,
+      (value) => ask ? ask(value) : change(item.key, value),
+      state.settings.items);
   }
 
   // 改被內建風格鎖住的項目（#318）：先把目前的內建風格複製成自訂並套用（與「輸入習慣」頁的「建立並套用」相同），
@@ -549,11 +554,15 @@
     const help = window.ZcItemHelp.url(item);
     const input = control(item, locked);
     if (hint) input.setAttribute('aria-describedby', hint.id);
+    const description = input.classList.contains('tap-control') ? '在時限內放開 Shift，就會立刻切換。' : item.description;
     const node = row(
       h('div', {}, h('div', { class: 'label', id: 'label-' + item.key }, name),
-        item.description || help ? h('div', { class: 'desc' }, item.description || '', helpLink(help, item.label || item.key, item.key)) : null,
+        description || help ? h('div', { class: 'desc' }, description || '', helpLink(help, item.label || item.key, item.key)) : null,
         hint, causeLink(item)),
       input);
+    if (input.classList.contains('tap-control')) node.classList.add('tap-row');
+    const preview = inputControls.preview(item, state.settings.items);
+    if (preview) node.append(preview);
     // 「說明」連結不在 Tab 順序裡（每頁十幾項，逐項多一站太慢）；鍵盤在這一項上按 F1 開同一個網址。
     if (help) node.addEventListener('keydown', (event) => { if (event.key === 'F1') { event.preventDefault(); openHelp(help); } });
     return node;
@@ -588,26 +597,28 @@
   // 各頁依這裡的順序畫（也是 Tab 順序）。不在任何一頁的新項目（較新的 0c-update 才有的設定）放在「選字」最後，
   // 所以契約新增設定時畫面不必先改；要放別頁再加進 keys。輸出設定的兩項在 output()。
   const SAVE_NOTE = '改動會立即儲存。';
+  function inputPage(title, lead, groups) {
+    return { title, lead, groups, keys: groups.flatMap((group) => group.keys) };
+  }
   const INPUT_PAGES = {
-    mode: {
-      title: '中英切換', lead: '用哪個鍵切換注音和英文，以及在注音中直接打英文。',
-      // shift-tap-ms（#319，單按 Shift 的時限）是中英切換鍵的細節，接在它下面。
-      keys: ['toggle-key', 'shift-tap-ms', 'start-mode', 'mode-memory', 'mixed-input', 'english-autocomplete', 'caps-lock-english', 'mode-switch-hint', 'style-shift-letter', 'style-caps-letter'],
-    },
-    candidates: {
-      title: '選字', lead: '候選字怎麼排、怎麼選，以及要不要列出近音的字（模糊音）。',
-      // zhuyin-error-hint（#300，打錯注音時提示）跟不打聲調一樣是按聲調時的規則，接在它後面。
-      // personal-learning（#297，記住我選的字詞）是個人偏好，排在選字項目最後、輸入習慣的規則之前。
-      // candidate-size（#396，候選字大小，只有 macOS、Windows）也是候選窗的外觀，接在選字排列下面。
-      keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'right-accepts-rewrite', 'candidate-layout', 'candidate-size', 'selection-keys', 'esc-clear', 'toneless', 'zhuyin-error-hint', 'personal-learning', 'style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-page-size', 'style-candidate-navigation'],
-    },
-    keyboard: {
-      title: '鍵盤與符號', lead: '注音的鍵盤排列，以及標點符號和 Emoji 怎麼打。',
-      // emoji-equals-first 是 Emoji 選單的子選項，畫在它下面。
-      // shift-symbol-halfwidth（標點寬度，#258、#282 三選一）跟 Ctrl＋標點是一對（半形與全形），排在它下面；
-      // cjk-latin-space（自動加空格，#273；#365 擴成三選一：關閉／中英文之間／中英文與數字之間）也是半形排版，接在後面。
-      keys: ['keyboard-layout', 'ctrl-punctuation', 'shift-symbol-halfwidth', 'cjk-latin-space', 'punctuation', 'emoji-shortcut', 'emoji-equals-first', 'style-punctuation', 'style-shift-space', 'style-shift-delete'],
-    },
+    mode: inputPage('中英切換', '用哪個鍵切換注音和英文，以及在注音中直接打英文。', [
+      { keys: ['toggle-key', 'shift-tap-ms'] },
+      { title: '輸入模式', keys: ['start-mode', 'mode-memory'] },
+      { title: '英文輸入', keys: ['mixed-input', 'english-autocomplete', 'caps-lock-english', 'mode-switch-hint'] },
+      { title: '組合鍵', keys: ['style-shift-letter', 'style-caps-letter'] },
+    ]),
+    candidates: inputPage('選字', '候選字怎麼排、怎麼選，以及要不要列出近音的字（模糊音）。', [
+      { title: '候選窗', keys: ['candidate-layout', 'candidate-size', 'selection-keys', 'style-page-size'] },
+      { title: '選字與修改', keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'right-accepts-rewrite', 'esc-clear'] },
+      { title: '聲調與學習', keys: ['toneless', 'zhuyin-error-hint', 'personal-learning'] },
+      { title: '按鍵操作', keys: ['style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-candidate-navigation'] },
+    ]),
+    keyboard: inputPage('鍵盤與符號', '注音的鍵盤排列，以及標點符號和 Emoji 怎麼打。', [
+      { keys: ['keyboard-layout'] },
+      { title: '標點與空格', keys: ['ctrl-punctuation', 'shift-symbol-halfwidth', 'cjk-latin-space', 'punctuation'] },
+      { title: '表情符號', keys: ['emoji-shortcut', 'emoji-equals-first'] },
+      { title: '按鍵操作', keys: ['style-punctuation', 'style-shift-space', 'style-shift-delete'] },
+    ]),
   };
   const OUTPUT_KEYS = ['output-simplified', 'simplified-hotkey'];
   const OUTPUT_LEAD = '送出的文字要不要轉成簡體字；也可以從輸入法選單的「輸出簡體字」切換。';
@@ -655,28 +666,39 @@
 
   function settingsPage(name, root) {
     const spec = INPUT_PAGES[name];
-    root.append(h('h1', {}, spec.title), h('p', { class: 'lead' }, spec.lead + SAVE_NOTE));
+    const header = h('div', { class: 'input-header' }, h('h1', {}, spec.title));
+    root.append(header);
     if (problem(root)) return;
     const settings = state.settings;
-    root.append(...fileNotices(settings));
     const locked = settings.file.read_only;
     const items = settings.items || [];
     if (items.some((item) => item.locked && pageOfKey(item.key) === name)) {
-      root.append(h('div', { class: 'notice info' }, h('p', {}, '部分設定' + profileLockLabel() + '；改這些項目時，會先複製成你自己的輸入習慣再改。'),
-        h('button', { type: 'button', class: 'secondary', 'data-focus': 'style-settings', onclick: () => show('styles') }, '選用風格／複製成自訂')));
-    }
+      const profiles = settings.profiles;
+      const active = profiles?.items?.find((profile) => profile.id === profiles.active);
+      header.append(h('button', { type: 'button', class: 'secondary small', 'data-focus': 'style-settings',
+        title: '選用風格／複製成自訂', onclick: () => show('styles') }, '輸入習慣　', active?.name || '選用風格', ' ›'));
+      root.append(h('p', { class: 'lead' }, SAVE_NOTE + '修改風格指定的項目時，會先複製成自訂習慣。'));
+    } else root.append(h('p', { class: 'lead' }, spec.lead + SAVE_NOTE));
+    root.append(...fileNotices(settings));
     const emoji = items.find((item) => item.key === 'emoji-shortcut');
     const equalsFirst = items.find((item) => item.key === 'emoji-equals-first');
     const mine = itemsOnPage(name, items).filter((item) => !(emoji && item === equalsFirst));
-    const rows = mine.map((item) => {
+    function settingRow(item) {
       const parent = itemRow(item, locked ||
         (item.key === 'emoji-shortcut' && state.busy.has('emoji-equals-first')));
       if (item.key !== 'emoji-shortcut' || !equalsFirst) return parent;
       const child = itemRow(equalsFirst, locked || item.value !== 'equals' || !!item.disabled || state.busy.has(item.key));
       child.classList.add('suboption');
       return h('div', { class: 'setting-group', role: 'group', 'aria-labelledby': 'label-' + item.key }, parent, child);
-    });
-    if (rows.length) root.append(h('div', { class: 'card' }, ...rows));
+    }
+    // 新版 0c-update 多出來的項目仍在選字頁最後一組列出。
+    const extraKeys = mine.map((item) => item.key).filter((key) => !spec.keys.includes(key));
+    for (const group of [...spec.groups, { title: '其他', keys: extraKeys }]) {
+      const rows = mine.filter((item) => group.keys.includes(item.key)).map(settingRow);
+      if (!rows.length) continue;
+      if (group.title) root.append(h('h2', {}, group.title));
+      root.append(h('div', { class: 'card' }, ...rows));
+    }
     const fuzzy = name === 'candidates' ? items.filter((item) => item.key.startsWith('fuzzy-')) : [];
     if (fuzzy.length) {
       const enabled = fuzzy.some((item) => item.value !== 'off');
@@ -1269,6 +1291,7 @@
     if (!find.open && page === 'styles' && styles?.composing()) return;
     if (holdingUpdateMode()) { renderLater = true; return; }
     renderLater = false;
+    inputRefreshPending = false;
     const main = document.querySelector('main');
     // 搜尋中（#363）：結果頁蓋在目前的頁面上，頁面本身先不畫；側邊欄沒有「目前頁面」，改標各頁命中的筆數。
     const found = find.open ? window.ZcSearch.search(searchEntries(), find.query, PAGES) : null;

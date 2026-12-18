@@ -100,11 +100,11 @@ func TestModeMemoryDefaultsByPlatform(t *testing.T) {
 
 // #117：Ctrl＋空白鍵是 Windows 繁中輸入法的系統熱鍵，只在 Windows 提：選「不用 Shift」時的提示（#362）。
 func TestToggleKeyHintMentionsCtrlSpaceOnWindows(t *testing.T) {
-	if hint := valueHints("windows", "toggle-key")[ToggleNone]; !strings.Contains(hint, "Ctrl＋空白鍵") {
+	if hint := Default().valueHints("windows", "toggle-key")[ToggleNone]; !strings.Contains(hint, "Ctrl＋空白鍵") {
 		t.Fatal(hint)
 	}
 	for _, goos := range []string{"linux", "darwin"} {
-		if hint := valueHints(goos, "toggle-key")[ToggleNone]; hint == "" || strings.Contains(hint, "Ctrl") {
+		if hint := Default().valueHints(goos, "toggle-key")[ToggleNone]; hint == "" || strings.Contains(hint, "Ctrl") {
 			t.Fatal(goos, hint)
 		}
 	}

@@ -74,7 +74,7 @@ stop_app
 launch styles keyboard
 if window_up; then
   ready
-  tabs $((NAV + 8)); press Down  # 鍵盤排列、Ctrl＋標點、標點寬度（#258）、自動加空格（#273、#365，單選只占一站）、補標點、Emoji、標點操作之後
+  tabs $((NAV + 8)); press Down  # 鍵盤排列、Ctrl＋標點、標點寬度（#258）、自動加空格（#273、#365，下拉選單只占一站）、補標點、Emoji、標點操作之後
   run_update styles settings -json > "$OUT/styles-rule.json"
   check "自訂習慣的 Shift＋空白可單獨修改並保留在同一份副本" python3 - "$OUT/styles-copy.json" "$OUT/styles-rule.json" <<'PY_RULE'
 import json, sys

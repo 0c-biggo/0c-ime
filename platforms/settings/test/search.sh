@@ -61,7 +61,7 @@ if window_up; then
   check "預設選取跳過反灰的第一筆，Enter 前往標點寬度，焦點在它的控制項：↑ 改成 Shift＋符號打半形" sjson "d['shift_symbol_halfwidth'] is True and d['all_symbols_halfwidth'] is False"
   press Down
   check "↓ 改回所有符號鍵打半形" sjson "d['all_symbols_halfwidth'] is True"
-  # 回到搜尋框（裡面還是「半形」）就回到結果頁，選取還在標點寬度；↓ 選第三個（自動加空格，#365 起是三選一的單選），
+  # 回到搜尋框（裡面還是「半形」）就回到結果頁，選取還在標點寬度；↓ 選第三個（自動加空格，#365 起是三選一的下拉選單），
   # Enter 前往，焦點在選中的「關閉」上：↓ 依序選中英文之間、中英文與數字之間，↑ 兩次關回去。
   xdotool key ctrl+f; sleep .8
   xdotool key Down; sleep .5
@@ -137,7 +137,7 @@ if window_up; then
 else bad "search/keyboard（找不到）視窗沒有出現"; cat /tmp/app-search-keyboard.log; fi
 stop_app
 
-# ---- 自動加空格（#365）：一項三選一的單選。搜「空格」找得到（名稱裡有）；搜名稱、Enter 前往，焦點在選中的「關閉」上，
+# ---- 自動加空格（#365）：一項三選一的下拉選單。搜「空格」找得到（名稱裡有）；搜名稱、Enter 前往，焦點在選中的「關閉」上，
 #      ↓ 依序選中英文之間、中英文與數字之間，說明下面的提示跟著換，↑ 兩次關回去。截圖 spacing-*.png。 ----
 slaunch mode
 if window_up; then
