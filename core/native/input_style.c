@@ -56,7 +56,8 @@ zc_idle_keys zc_style_keys(const zc_options *o) {
         keys.full_width[w++]=k;
         if (!use && !(mixed && !strchr("=+*%$#@|",k))) continue;
         if (o->style.punctuation==ZC_PUNCT_MS && zc_ms_raw(k)) continue;
-        if (punct && (o->all_symbols_halfwidth || (o->shift_symbol_halfwidth && strchr("~!@#$%^&*()_+{}|:?",k)))) continue;
+        if (punct && (o->all_symbols_halfwidth || (o->shift_symbol_halfwidth &&
+            (strchr("~!@#$%^&*()_+{}|:?",k) || (o->layout>=ZC_PINYIN && strchr("<>\"",k)))))) continue;
         keys.idle[n++]=k;
     }
     if (o->style.shift_letter!=ZC_LETTER_INLINE) strcpy(keys.idle+n,"ABCDEFGHIJKLMNOPQRSTUVWXYZ");

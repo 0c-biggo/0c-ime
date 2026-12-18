@@ -1007,8 +1007,9 @@ func (s *Session) key(k string) (handled bool, commit string) {
 	// 標點保留在組字區，可移動、替換候選；Enter 才提交。
 	if p, ok := s.layout.Punct(runes[0]); ok {
 		if s.halfwidthShift(k) && !s.composing() {
-			// Shift＋符號打半形（#258）：沒在組字時，半形就是鍵帽字元的同 @ # 交還應用程式；< > " 直接送出 , . ;。
-			if half := halfwidthPunct(p, k); half != k {
+			// Shift＋符號打半形（#258）：沒在組字時，半形就是鍵帽字元的同 @ # 交還應用程式；
+			// 標準／倚天／許氏的 < > " 直接送出 , . ;。
+			if half := shiftHalfwidth(s.layout, p, k); half != k {
 				return true, half
 			}
 			return false, ""
