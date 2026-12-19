@@ -38,6 +38,21 @@ static void check_half(void) {
         assert(memcmp(&want, &soft[i], 4) == 0); /* 位元相同，含 -0 */
         assert(memcmp(&want, &fast[i], 4) == 0);
     }
+#if defined(_M_X64) || defined(__SSE2__)
+    { /* SSE2 向量化軟體解（無 F16C 時的路徑）：全部非 NaN 型樣位元相同，NaN 仍是 NaN */
+        static float vec[65536];
+        h2f_sse2(all, vec, 65536);
+        for (int i = 0; i < 65536; i++) {
+            if (((i >> 10) & 31) == 31 && (i & 1023)) assert(isnan(vec[i]));
+            else assert(memcmp(&vec[i], &soft[i], 4) == 0);
+        }
+        for (int n = 1; n < 40; n++) {
+            float t[48];
+            h2f_sse2(all + 1000, t, n);
+            for (int i = 0; i < n; i++) assert(memcmp(&t[i], &soft[1000 + i], 4) == 0);
+        }
+    }
+#endif
     /* 長度不是 8 的倍數：尾巴也要對 */
     for (int n = 1; n < 40; n++) {
         float t[48];
@@ -48,7 +63,7 @@ static void check_half(void) {
 #if QSEL_AVX2
            have_f16c() ? "F16C and software agree" : "software only (no F16C)"
 #else
-           "software"
+           QSEL_NEON ? "NEON vcvt" : "software"
 #endif
     );
 }
@@ -111,6 +126,44 @@ static void check_dot(void) {
                 cases++;
             }
         }
+    }
+    /* 整塊輸出核心 out_i16 對逐點 int64 參考：列數、位置數（含奇數與 >8）、D、極端值 */
+    {
+        static int16_t tab[7 * 1056], ah[19 * 1056], al[19 * 1056];
+        float tsc[8], asx[20], g1[19 * 9], g2[19 * 9];
+        int Ds[] = {32, 64, 96, 512, 544, 1056};
+        long blocks = 0;
+        for (int valid = 0; valid < 2; valid++) /* valid＝1：只用 quant_act 會產生的活化（|hi·256+lo| ≤ 32767），dotprod 核的前提 */
+        for (int di = 0; di < 6; di++)
+            for (int nb = 1; nb <= 7; nb++)
+                for (int P = 1; P <= 19; P += (P < 6 ? 1 : 4))
+                    for (int mode = 0; mode < 4; mode++) {
+                        int D2 = Ds[di];
+#if QSEL_NEON && (defined(__linux__) || defined(__APPLE__))
+                        i16_dp_mode = valid ? -1 : 0;
+#endif
+                        for (int i = 0; i < 8; i++) tsc[i] = 1e-3f * (float)(i + 1);
+                        for (int i = 0; i < 20; i++) asx[i] = 1e-2f * (float)(i + 1);
+                        for (int i = 0; i < nb * D2; i++) tab[i] = mode == 0 ? (int16_t)((int)(rnd() % 65535) - 32767) : mode == 1 ? 32767 : mode == 2 ? -32767 : ((rnd() & 1) ? 32767 : -32767);
+                        for (int i = 0; i < P * D2; i++) {
+                            int a = mode == 0 ? (int)(rnd() % 257) - 128 : mode == 2 ? -128 : 128, b = a;
+                            if (mode == 3 && (rnd() & 1)) a = -a, b = -b;
+                            if (valid) { /* 最壞型的合法值：q＝±32767（hi＝±128、lo＝∓1），隨機 q 照 quant_act 的拆法 */
+                                long q = mode == 0 ? (long)(rnd() % 65535) - 32767 : mode == 2 ? -32767 : mode == 1 ? 32767 : ((rnd() & 1) ? 32767 : -32767);
+                                long hi = lrintf((float)q / 256.0f);
+                                a = (int)hi, b = (int)(q - hi * 256);
+                            }
+                            ah[i] = (int16_t)a, al[i] = (int16_t)b;
+                        }
+                        out_i16(tab, tsc, D2, nb, P, ah, al, asx, g1, 9);
+                        for (int b = 0; b < nb; b++)
+                            for (int p = 0; p < P; p++) {
+                                g2[p * 9 + b] = (float)dot_i16_ref(tab + (size_t)b * D2, ah + (size_t)p * D2, al + (size_t)p * D2, D2) * tsc[b] * asx[p];
+                                assert(memcmp(&g1[p * 9 + b], &g2[p * 9 + b], 4) == 0);
+                            }
+                        blocks++;
+                    }
+        printf("int16 block kernel out_i16: %ld shapes bit-identical to the int64 reference\n", blocks);
     }
     /* 已知值：D=1024、全 +32767 對全 +128／+128 */
     for (int i = 0; i < 1024; i++) w[i] = 32767, xh[i] = 128, xl[i] = 128;
