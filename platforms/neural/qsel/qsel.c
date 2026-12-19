@@ -1149,6 +1149,22 @@ static void out_i16(const int16_t *tab, const float *tsc, int D, int nb, int P, 
 #endif
 }
 
+/* 輸出層用 int16 整數核還是「每 8 列現場還原成 fp32 小面板再走 fp32 核」。AVX2 版的整數核（每 16 元素 2 madd＋2 add，
+ * 對 fp32 的 2 FMA）在位置數大時比 fp32 慢 1.6–1.7 倍，長句尾端因此逾時；VNNI 把 2 madd＋2 add 併成 1 條，才值得走整數路徑。
+ * 所以 x86 AVX2 版只有在偵測到 VNNI（且沒有被 QSEL_I16_VNNI=off 關掉）時走整數核，否則走 out_dequant＋panel_rows（不需要額外常駐記憶體，
+ * 只用每執行緒本來就配好的面板）。其他架構（NEON、SSE2 基線）維持整數核。 */
+static int out_use_i16(void) {
+#if QSEL_AVX2
+#if QSEL_VNNI
+    return vnni_mode_pick() != 0;
+#else
+    return 0;
+#endif
+#else
+    return 1;
+#endif
+}
+
 /* Rows [n0, n0+nr) of w as fp32, row-major [nr][k]; with nr < NT, zero rows up to NT. */
 static void dequant(const q4mat *w, int n0, int nr, float *panel) {
     int kb = w->k / 16;
@@ -2325,7 +2341,7 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
     pack_x(v, D, P, D, s.xt);
 #endif
     out_t ot = {m, v, s.xt, P, mx, sm, ts, tstart, tlogit, s.panels, (float *)(ws + w.logits), kmax, NULL, NULL, NULL};
-    if (m->tab_q) { /* 每個位置的活化量成 int16 split；有非有限值就整個呼叫改走 fp32 面板 */
+    if (m->tab_q && out_use_i16()) { /* 每個位置的活化量成 int16 split；有非有限值就整個呼叫改走 fp32 面板 */
         int16_t *ah = (int16_t *)(ws + w.act_h), *al_ = (int16_t *)(ws + w.act_l);
         float *asx = (float *)(ws + w.act_s);
         int ok = 1;
