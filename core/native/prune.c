@@ -20,7 +20,7 @@ static int compare(const void *a, const void *b) {
 }
 
 static double prior(const zc_personal *p, const zc_lm *lm, zc_entry left, zc_entry w) {
-    uint32_t a = zc_lm_find(lm,left.surface,left.bytes), b = zc_lm_find(lm,w.surface,w.bytes);
+    uint32_t a = zc_lm_entry_id(lm,left), b = zc_lm_entry_id(lm,w);
     double u = (number(wordval(p,UNI,w))+10000*zc_lm_uni(lm,b))/(10000+number(get(p,TOTAL,"")));
     double k = zc_kappa(p,left);
     return k*zc_model_prob(p,u,zc_lm_bi(lm,a,b));

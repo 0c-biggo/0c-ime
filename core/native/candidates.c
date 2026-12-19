@@ -64,7 +64,7 @@ static bool build_suffix(zc_decoder *d, const zc_syllable *input, size_t n, size
             zc_entry e;
             while (zc_next(d,&range,&e)) {
                 if (!zc_allowed(d,at,len,e)) continue;
-                uint32_t id = zc_lm_find(d->lm, e.surface, e.bytes);
+                uint32_t id = zc_lm_entry_id(d->lm,e);
                 double rest = suffix(d, at+len, n, id, e,len);
                 if (rest == -INFINITY) continue;
                 suffix_arc *arcs = zc_grow(d->arcs, &d->arc_cap, used+1, sizeof(*arcs));
@@ -86,7 +86,7 @@ static double score_from(zc_decoder *d, size_t at, const state *prev, uint32_t i
 }
 
 static double through(zc_decoder *d, size_t count, zc_entry e, size_t start, size_t to, size_t n, double cost) {
-    uint32_t id = zc_lm_find(d->lm, e.surface, e.bytes);
+    uint32_t id = zc_lm_entry_id(d->lm,e);
     double uni = zc_prior(d,e,id), weight = zc_score_log(e.prw);
     double best = -INFINITY;
     for (size_t i = 0; i < count; ++i) {
@@ -156,7 +156,7 @@ static size_t near_pool(zc_decoder *d, size_t count) {
     for (size_t i=0; i<count; ++i) {
         zc_candidate c=d->candidates[i];
         zc_entry e=c.entry;
-        c.score=zc_prior(d,e,zc_lm_find(d->lm,e.surface,e.bytes))*e.prw*exp(-c.cost);
+        c.score=zc_prior(d,e,zc_lm_entry_id(d->lm,e))*e.prw*exp(-c.cost);
         size_t pos=0;
         while (pos<n && !zc_same(top[pos].entry,e)) ++pos;
         if (pos<n && top[pos].score>=c.score) continue;
@@ -223,7 +223,7 @@ zc_decode_status zc_candidates_in_context(zc_decoder *d, const zc_syllable *inpu
     if (!viable) {
         for (size_t i = 0; i < count; ++i) {
             zc_entry e = items[i].entry;
-            uint32_t id = zc_lm_find(d->lm, e.surface, e.bytes);
+            uint32_t id = zc_lm_entry_id(d->lm,e);
             d->arc_width=end-start;
             d->left_width=start-fallback->seg.start;
             items[i].score = score_from(d, start, fallback, id, e, zc_prior(d,e,id), zc_score_log(e.prw),items[i].cost);

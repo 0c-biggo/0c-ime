@@ -36,7 +36,7 @@ static bool collect(zc_repeat *r, const zc_decoder *d, const zc_syllable *input,
             zc_repeat_arc *buf=zc_search_grow(d,list->arcs,&list->capacity,list->count+1,sizeof(*buf));
             if (!buf) return false;
             list->arcs=buf;
-            uint32_t id=zc_lm_find(d->lm,e.surface,e.bytes);
+            uint32_t id=zc_lm_entry_id(d->lm,e);
             double cost=w.costs[e.length], uni=zc_prior(d,e,id);
             double prior=zc_score_log(uni*e.prw)-cost;
             buf[list->count++]=(zc_repeat_arc){e,id,cost,uni,prior};
@@ -106,7 +106,7 @@ double zc_cap_repeat(zc_repeat *r, zc_decoder *d, const zc_syllable *input,
     if (r->failed || r->word==-INFINITY || r->alternatives>1 ||
         (r->alternatives && !zc_same(r->competitor,x)) || known(r,x,x,true)) return score;
 
-    uint32_t id=zc_lm_find(d->lm,x.surface,x.bytes);
+    uint32_t id=zc_lm_entry_id(d->lm,x);
     double uni=zc_prior(d,x,id), bi=zc_lm_bi(d->lm,id,id);
     double prob=zc_model_prob(d->personal,uni,bi);
     const double margin=1;

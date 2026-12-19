@@ -96,7 +96,7 @@ zc_charfreq *zc_charfreq_new(const zc_lexicon *lex, const zc_lm *lm) {
     size_t cap=0;
     for (size_t i=0; zc_lex_by_surface(lex,i,&e);) {
         zc_entry word=e;
-        double uni=zc_lm_uni(lm,zc_lm_find(lm,word.surface,word.bytes))-f->baseline;
+        double uni=zc_lm_uni(lm,zc_lm_entry_id(lm,word))-f->baseline;
         size_t n=0;
         do {
             if (uni<=0 || !aligned(e)) continue;

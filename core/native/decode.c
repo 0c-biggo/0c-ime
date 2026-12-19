@@ -241,7 +241,7 @@ static bool extend_word(void *ctx, zc_entry e, double cost, size_t end) {
     size_t at=step->at, count=step->count;
     zc_repeat *repeat=&step->repeat;
     size_t len=e.length;
-    uint32_t id = zc_lm_find(d->lm, e.surface, e.bytes);
+    uint32_t id = zc_lm_entry_id(d->lm,e);
     double uni = zc_prior(d,e,id), weight = zc_score_log(e.prw);
     state best = {.seg = {at, end, e, false, e.index}, .id = id, .score = -INFINITY};
     for (size_t k = 0; k < count; ++k) {
@@ -285,7 +285,7 @@ static void insert_arc(arc_pool *pool, size_t pos, zc_candidate c) {
 // 省調時依起訖位置分組，超過 64 條才依句首機率裁切。同分保留列舉順序。
 // 不計近音成本，成本只在正式解碼套用一次。手選鎖定與候選選單不裁。
 static void pool_word(zc_decoder *d, arc_pool *pool, zc_entry e, double cost, size_t limit) {
-    uint32_t id=zc_lm_find(d->lm,e.surface,e.bytes), bos=zc_lm_find(d->lm,"<s>",3);
+    uint32_t id=zc_lm_entry_id(d->lm,e), bos=zc_lm_find(d->lm,"<s>",3);
     double p=zc_word_prob(d,zc_bos(),e,zc_prior(d,e,id),zc_lm_bi(d->lm,bos,id),false,NULL);
     zc_candidate c={.entry=e,.score=p*e.prw*(limit==MAX_UNTONED_ARCS ? 1 : exp(-cost)),.cost=cost};
     if (pool->count<limit) {

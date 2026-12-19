@@ -59,7 +59,7 @@ double zc_word_prob(const zc_decoder *d, zc_entry left, zc_entry word, double un
     if (d->document_weight) {
         double base=zc_probability(p,left,word,uni,bi,specific,prior);
         if (!zc_same(left,zc_bos())) return base;
-        uint32_t id=zc_lm_find(d->lm,word.surface,word.bytes);
+        uint32_t id=zc_lm_entry_id(d->lm,word);
         double w=d->document_weight,other;
         double prob=zc_probability(p,d->document,word,uni,zc_lm_bi(d->lm,d->document_id,id),
                                    specific,&other);
@@ -68,7 +68,7 @@ double zc_word_prob(const zc_decoder *d, zc_entry left, zc_entry word, double un
     }
     if (d->before_number && word.length==1 && zc_same(left,zc_bos())) {
         uint32_t row=zc_lm_find(d->lm,"<#->",4);
-        double freq=zc_lm_bi(d->lm,row,zc_lm_find(d->lm,word.surface,word.bytes));
+        double freq=zc_lm_bi(d->lm,row,zc_lm_entry_id(d->lm,word));
         if (freq>bi) bi=freq;
     }
     if (*d->lone.text && zc_same(left,zc_bos()))
@@ -76,12 +76,12 @@ double zc_word_prob(const zc_decoder *d, zc_entry left, zc_entry word, double un
     if (!d->after_number || !zc_same(left,zc_bos()))
         return zc_probability(p,left,word,uni,bi,specific,prior);
     size_t count=sizeof(numbers)/sizeof(*numbers);
-    uint32_t id=zc_lm_find(d->lm,word.surface,word.bytes);
+    uint32_t id=zc_lm_entry_id(d->lm,word);
     double arabic=number_bi(d,word,id);
     double prob=0,base=0;
     for (size_t i=0; i<count; ++i) {
         zc_entry l=text(numbers[i]);
-        uint32_t lid=zc_lm_find(d->lm,l.surface,l.bytes);
+        uint32_t lid=zc_lm_entry_id(d->lm,l);
         double part;
         prob+=zc_probability(p,l,word,uni,number_pair(d,lid,id,arabic),specific,&part);
         base+=part;
@@ -106,7 +106,7 @@ void zc_context_completion(const zc_decoder *d, zc_entry word, uint32_t id, doub
     double p=0,e=0;
     for (size_t i=0; i<count; ++i) {
         zc_entry l=text(numbers[i]);
-        uint32_t lid=zc_lm_find(d->lm,l.surface,l.bytes);
+        uint32_t lid=zc_lm_entry_id(d->lm,l);
         p+=zc_model_prob(d->personal,uni,number_pair(d,lid,id,arabic));
         e+=zc_evidence(d->personal,l,word);
     }
@@ -164,7 +164,7 @@ static double mass_factor(zc_decoder *d, size_t at, zc_entry word, uint32_t id, 
     if (!d->lattice) range=zc_matches(d,reading,len);
     zc_entry e;
     while (zc_next(d,&range,&e)) {
-        uint32_t right = zc_lm_find(d->lm, e.surface, e.bytes);
+        uint32_t right = zc_lm_entry_id(d->lm,e);
         double prior, uni = zc_prior(d,e,right), bi = zc_lm_bi(d->lm, id, right);
         zc_entry q=counting_entry(d,at,e,reading);
         learned += zc_word_prob(d, left, q, uni, bi, true, &prior) * e.prw;

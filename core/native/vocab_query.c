@@ -93,7 +93,7 @@ zc_annotator *zc_annotator_new(const zc_lexicon *lex, const zc_lm *lm) {
         for (size_t i=0; i<count; ++i) {
             if (!zc_lex_entry(lex,i,&e) || e.correction || !e.length || (e.length>1)!=pass ||
                 zc_slice(e,0,e.length).bytes!=e.bytes) continue;
-            double mass=pass ? zc_lm_uni(lm,zc_lm_find(lm,e.surface,e.bytes)) : 0;
+            double mass=pass ? zc_lm_uni(lm,zc_lm_entry_id(lm,e)) : 0;
             for (size_t j=0; j<e.length; ++j) {
                 zc_syllable y;
                 if (!zc_lex_reading(lex,i,j,&y)) { free(a); return NULL; }

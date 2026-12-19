@@ -13,6 +13,11 @@ typedef struct {
     uint8_t length; // 音節數
     bool correction, rare;
     bool exact_span; // 只用於解碼鎖，指定斷詞時不得把它併入更長的詞
+    // 詞庫檔 v2 預建的語言模型詞 ID（ID＋1，0＝沒有）。只有 surface／bytes 仍與 hint_surface／hint_bytes 相同時有效，
+    // 所以切片、改寫詞面的副本自動失效（見 zc_lm_entry_id）。
+    uint32_t lm_hint;
+    uint16_t hint_bytes;
+    const char *hint_surface;
 } zc_entry;
 
 // 讀取 core/lexicon.Compact.Encode 的 ZUINLEX v1。呼叫端保持資料有效且唯讀，
@@ -23,6 +28,9 @@ const zc_lexicon *zc_lex_empty(void);
 void zc_lex_close(zc_lexicon *lex);
 size_t zc_lex_count(const zc_lexicon *lex);
 size_t zc_lex_longest(const zc_lexicon *lex);
+// 詞庫檔 v2 記錄的配對語言模型 CRC32（v1 為 0）。以 zc_lex_pair 告知實際載入的語言模型，不符就不提供 lm_hint。
+uint32_t zc_lex_lm_crc(const zc_lexicon *lex);
+void zc_lex_pair(zc_lexicon *lex, uint32_t lm_crc, size_t lm_words);
 
 // 查詢結果依原本的儲存順序，可直接用 zc_lex_entry 走訪，沒有每鍵配置。
 zc_range zc_lex_find(const zc_lexicon *lex, const zc_syllable *reading, size_t n, bool prefix);

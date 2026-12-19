@@ -83,3 +83,15 @@ func TestCountKeepsFirstError(t *testing.T) {
 		t.Fatalf("元素寬度 0：%v、%v", got, r.Err)
 	}
 }
+
+func TestNewReaderVersionsNoVersions(t *testing.T) {
+	w := NewWriter("TESTMAGC", 1)
+	w.String("x")
+	r := NewReaderVersions(w.Finish(), "TESTMAGC")
+	if r.Err == nil {
+		t.Fatal("沒有指定版本應回錯誤，不是 panic 或通過")
+	}
+	if r2 := NewReaderVersions(w.Finish(), "TESTMAGC", 1); r2.Err != nil || r2.Version != 1 {
+		t.Fatalf("單一版本應可讀：%v", r2.Err)
+	}
+}

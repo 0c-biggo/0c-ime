@@ -73,13 +73,24 @@ func (w *Writer) Finish() []byte {
 
 // Reader 依序讀出區段。任何錯誤都記在 Err，之後的讀取回傳零值；呼叫端最後檢查一次即可。
 type Reader struct {
-	b   []byte
-	Err error
+	b       []byte
+	Err     error
+	Version uint32 // NewReader／NewReaderVersions 讀到的版本
 }
 
 // NewReader 驗證魔術字、版本與 CRC32。
 func NewReader(b []byte, magic string, version uint32) *Reader {
+	return NewReaderVersions(b, magic, version)
+}
+
+// NewReaderVersions 同 NewReader，但接受多個版本；讀到的版本放在 Reader.Version，
+// 呼叫端依版本決定後面有哪些區段。
+func NewReaderVersions(b []byte, magic string, versions ...uint32) *Reader {
 	r := &Reader{}
+	if len(versions) == 0 {
+		r.Err = errors.New("沒有指定可接受的版本")
+		return r
+	}
 	if len(b) < len(magic)+8 || string(b[:len(magic)]) != magic {
 		r.Err = errors.New("不是預期的資料檔（魔術字不符）")
 		return r
@@ -90,8 +101,14 @@ func NewReader(b []byte, magic string, version uint32) *Reader {
 		return r
 	}
 	r.b = body[len(magic):]
-	if v := r.U32(); v != version {
-		r.Err = fmt.Errorf("資料檔版本 %d，程式需要 %d", v, version)
+	v := r.U32()
+	r.Version = v
+	ok := false
+	for _, w := range versions {
+		ok = ok || v == w
+	}
+	if !ok {
+		r.Err = fmt.Errorf("資料檔版本 %d，程式需要 %d", v, versions[0])
 	}
 	return r
 }

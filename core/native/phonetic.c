@@ -6,7 +6,7 @@
 
 static double probability(const zc_session *s, zc_entry left, zc_entry word, bool document) {
     const zc_lm *lm=s->d->lm;
-    uint32_t l=zc_lm_find(lm,left.surface,left.bytes), w=zc_lm_find(lm,word.surface,word.bytes);
+    uint32_t l=zc_lm_entry_id(lm,left), w=zc_lm_entry_id(lm,word);
     double mu=s->model->mu, prior=(1-mu)*zc_prior(s->d,word,w);
     double p=mu*zc_lm_bi(lm,l,w)+prior;
     double weight=s->opt.document_weight;
