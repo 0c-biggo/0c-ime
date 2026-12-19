@@ -637,7 +637,10 @@ type header struct {
 }
 
 // Convert 讀 model.onnx 的內容，把 qsel 檔寫到 w：先留檔頭的位置，資料段逐個張量寫出並算雜湊，最後回頭寫檔頭。
-func Convert(model []byte, w io.WriteSeeker) (info Info, err error) {
+func Convert(model []byte, w io.WriteSeeker) (Info, error) { return ConvertCompact(model, w, false) }
+
+// ConvertCompact 同 Convert；compact 為真時轉成精簡檔（v3，見 compact.go），否則與 Convert 逐位元相同。
+func ConvertCompact(model []byte, w io.WriteSeeker, compact bool) (info Info, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(refused)
@@ -662,6 +665,11 @@ func Convert(model []byte, w io.WriteSeeker) (info Info, err error) {
 		}
 	}
 	cfg := c.convert()
+	fileVersion := version
+	if compact {
+		c.out = compactTensors(cfg.kind, c.out)
+		fileVersion = versionCompact
+	}
 
 	// 資料段：照 slot 排，每個張量對齊一頁；共用的 slot 指向同一段
 	slices.SortFunc(c.out, func(a, b tensorOut) int { return a.slot - b.slot })
@@ -716,7 +724,7 @@ func Convert(model []byte, w io.WriteSeeker) (info Info, err error) {
 	h := make([]byte, size)
 	copy(h, magic)
 	le := binary.LittleEndian
-	le.PutUint32(h[8:], version)
+	le.PutUint32(h[8:], uint32(fileVersion))
 	le.PutUint32(h[12:], uint32(size))
 	le.PutUint32(h[20:], uint32(cfg.kind))
 	le.PutUint64(h[24:], dataAlign)

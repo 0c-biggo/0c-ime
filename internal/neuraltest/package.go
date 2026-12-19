@@ -39,7 +39,7 @@ func PackageCases(t *testing.T, punct bool, check func(t *testing.T, dir, dict, 
 	source := Digest([]byte("model"))
 	digest := Digest(dict)
 	cases := []string{
-		"ok", "badSource", "vocab", "shape", "badKind", "offset", "version", "truncated", "appended",
+		"ok", "badSource", "vocab", "shape", "badKind", "offset", "version", "v3", "truncated", "appended",
 		"data", "missing", "contract", "threshold", "empty", "hash55", "hash56", "hash63", "hash64",
 		"hash16383", "hash16384", "hash16385",
 	}
@@ -76,7 +76,7 @@ func PackageCases(t *testing.T, punct bool, check func(t *testing.T, dir, dict, 
 
 			m := map[string]any{"files": files}
 			want := "fallback\n"
-			valid := test == "ok" || test == "v1" || strings.HasPrefix(test, "hash")
+			valid := test == "ok" || test == "v3" || test == "v1" || strings.HasPrefix(test, "hash")
 			if kind == 0 {
 				m["schema"] = "zuin-sequence-runtime-v2"
 				m["tone_policy"] = map[string]any{"schema": "zuin-tone-mask-v1", "unknown_tone_id": 0}
@@ -135,7 +135,9 @@ func PackageCases(t *testing.T, punct bool, check func(t *testing.T, dir, dict, 
 			case "offset":
 				binary.LittleEndian.PutUint64(model[24:], ^uint64(0))
 			case "version":
-				model[8]++
+				model[8] += 2 // v4：未知版本，應退回
+			case "v3":
+				model[8] = 3 // v3（精簡檔）：合法
 			case "truncated":
 				model = model[:103]
 			case "appended":

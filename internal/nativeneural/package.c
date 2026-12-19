@@ -55,14 +55,14 @@ static bool seek_data(FILE *f, uint64_t offset) {
 #endif
 }
 
-// qsel v2。模型種類與轉檔來源必須符合套件，資料段逐塊核對。張量表與 CRC 由 worker 開檔時檢查。
+// qsel v2、v3（v3＝精簡檔，標頭欄位與資料段配置同 v2；dtype 與旗標由 worker 開檔時再驗）。模型種類與轉檔來源必須符合套件，資料段逐塊核對。張量表與 CRC 由 worker 開檔時檢查。
 bool zc_package_verify(zc_worker_config *cfg) {
     uint64_t size;
     FILE *f=zc_pack_regular(cfg->model,&size,false);
     if (!f) return false;
     uint8_t h[104];
     bool ok=fread(h,1,sizeof(h),f)==sizeof(h) && !memcmp(h,"0CQSEL1",8) &&
-            little(h+8,4)==2 && little(h+20,4)==cfg->punctuation && !memcmp(cfg->source_sha,h+72,32);
+            (little(h+8,4)==2 || little(h+8,4)==3) && little(h+20,4)==cfg->punctuation && !memcmp(cfg->source_sha,h+72,32);
     if (ok) {
         uint64_t offset=little(h+24,8);
         ok=offset>=sizeof(h) && offset<size && little(h+32,8)==size-offset &&
