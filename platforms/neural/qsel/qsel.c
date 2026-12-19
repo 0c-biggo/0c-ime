@@ -1871,12 +1871,22 @@ typedef struct {
 /* 輸出層第 n0 .. n0+nr-1 列還原成 fp32 面板（nr ≤ NT 時其餘補零到 NT 列）。 */
 static void out_dequant(const qsel_model *m, int n0, int nr, float *panel) {
     if (m->tab_q) {
+        /* D 與縮放提到區域變數：迴圈裡讀 m->D 會被當成可能被 o[d] 的寫入改到，編譯器不向量化，整張表還原慢約 15 倍。 */
+        const int D = m->D;
         for (int r = 0; r < nr; r++) {
-            const int16_t *q = m->tab_q + (size_t)(n0 + r) * m->D;
-            float sc = m->tab_sc[n0 + r], *o = panel + (size_t)r * m->D;
-            for (int d = 0; d < m->D; d++) o[d] = (float)q[d] * sc;
+            const int16_t *q = m->tab_q + (size_t)(n0 + r) * D;
+            const float sc = m->tab_sc[n0 + r];
+            float *o = panel + (size_t)r * D;
+#if QSEL_AVX2
+            /* D 是 32 的倍數（檔案載入時檢查）；(float)q × sc 逐元素運算與下面的純量版相同，結果位元相同 */
+            const __m256 vs = _mm256_set1_ps(sc);
+            for (int d = 0; d < D; d += 8)
+                _mm256_storeu_ps(o + d, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(_mm_loadu_si128((const __m128i *)(q + d)))), vs));
+#else
+            for (int d = 0; d < D; d++) o[d] = (float)q[d] * sc;
+#endif
         }
-        if (nr < NT) memset(panel + (size_t)nr * m->D, 0, (size_t)(NT - nr) * m->D * 4);
+        if (nr < NT) memset(panel + (size_t)nr * D, 0, (size_t)(NT - nr) * D * 4);
         return;
     }
     dequant(&m->out, n0, nr, panel);
