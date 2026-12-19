@@ -1149,18 +1149,23 @@ static void out_i16(const int16_t *tab, const float *tsc, int D, int nb, int P, 
 #endif
 }
 
-/* 輸出層用 int16 整數核還是「每 8 列現場還原成 fp32 小面板再走 fp32 核」。AVX2 版的整數核（每 16 元素 2 madd＋2 add，
- * 對 fp32 的 2 FMA）在位置數大時比 fp32 慢 1.6–1.7 倍，長句尾端因此逾時；VNNI 把 2 madd＋2 add 併成 1 條，才值得走整數路徑。
- * 所以 x86 AVX2 版只有在偵測到 VNNI（且沒有被 QSEL_I16_VNNI=off 關掉）時走整數核，否則走 out_dequant＋panel_rows（不需要額外常駐記憶體，
- * 只用每執行緒本來就配好的面板）。其他架構（NEON、SSE2 基線）維持整數核。 */
-static int out_use_i16(void) {
+/* 輸出層用 int16 整數核，還是「每 8 列現場還原成 fp32 小面板再走 fp32 核」（out_dequant＋panel_rows，不需要額外常駐記憶體）。
+ * 整數核每 16 元素 2 madd＋2 add（對 fp32 的 2 FMA），位置數 P 大時比 fp32 面板慢；位置少時面板路徑還要付還原成本，整數核較快。
+ * 交叉點（Ryzen 7 7700 輸出表段微基準，D=512、12,288 列、單緒，整數核 ÷ 面板路徑）：
+ *   AVX2 整數核：P≤6 快，P=8 起慢（P=8 為 1.2–1.3 倍、P=16 為 1.5 倍）→ P≤6 用整數核；
+ *   VNNI 整數核：P≤12 快或持平，P=16 起慢（1.25 倍）→ P≤12 用整數核。
+ * 其他架構（NEON、SSE2 基線）維持整數核。位置數 P 是一次呼叫的輸出位置數；門檻寫死於此，不讀環境變數。 */
+#define OUT_I16_MAX_P_AVX2 6
+#define OUT_I16_MAX_P_VNNI 12
+static int out_use_i16(int P) {
 #if QSEL_AVX2
 #if QSEL_VNNI
-    return vnni_mode_pick() != 0;
+    return P <= (vnni_mode_pick() != 0 ? OUT_I16_MAX_P_VNNI : OUT_I16_MAX_P_AVX2);
 #else
-    return 0;
+    return P <= OUT_I16_MAX_P_AVX2;
 #endif
 #else
+    (void)P;
     return 1;
 #endif
 }
@@ -2341,7 +2346,7 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
     pack_x(v, D, P, D, s.xt);
 #endif
     out_t ot = {m, v, s.xt, P, mx, sm, ts, tstart, tlogit, s.panels, (float *)(ws + w.logits), kmax, NULL, NULL, NULL};
-    if (m->tab_q && out_use_i16()) { /* 每個位置的活化量成 int16 split；有非有限值就整個呼叫改走 fp32 面板 */
+    if (m->tab_q && out_use_i16(P)) { /* 每個位置的活化量成 int16 split；有非有限值就整個呼叫改走 fp32 面板 */
         int16_t *ah = (int16_t *)(ws + w.act_h), *al_ = (int16_t *)(ws + w.act_l);
         float *asx = (float *)(ws + w.act_s);
         int ok = 1;
