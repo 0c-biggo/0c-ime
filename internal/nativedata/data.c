@@ -200,6 +200,15 @@ done:
     return ok;
 }
 
+#ifdef _WIN32
+void zc_data_trim(zc_data *p) {
+    if (!p || !zc_data_trim_enabled()) return;
+    zc_dictionary_trim(&p->lex_bytes);
+    zc_dictionary_trim(&p->lm_bytes);
+    zc_dictionary_trim(&p->english_bytes);
+}
+#endif
+
 zc_data *zc_data_open(const char *dir, const char **failed) {
     const char *error="manifest.json";
     zc_data *p=calloc(1,sizeof(*p));

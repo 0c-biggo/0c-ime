@@ -22,6 +22,9 @@ struct zc_service {
     const char *vocab_state;
     uint64_t saved_version;
     bool vocab_dirty;
+#ifdef _WIN32
+    uint64_t trimmed_key; // 已釋放時的最後輸入時間；有新輸入才會再釋放
+#endif
 };
 
 void zc_service_free(zc_service *s) {
@@ -214,6 +217,25 @@ static const char *open_vocab(zc_service *s) {
     s->saved_version=version(s);
     return NULL;
 }
+
+#ifdef _WIN32
+#define ZC_TRIM_IDLE_SECONDS 30
+
+// 超過閒置秒數沒有輸入，就把字典映射頁移出工作集。ZC_DATA_TRIM_IDLE_SEC 可改秒數，ZC_DATA_TRIM=0 關閉。
+void zc_service_trim_idle(zc_service *s) {
+    if (!s || !s->data || !zc_data_trim_enabled()) return;
+    static uint64_t limit;
+    if (!limit) {
+        const char *v=getenv("ZC_DATA_TRIM_IDLE_SEC");
+        long n=v ? atol(v) : ZC_TRIM_IDLE_SECONDS;
+        limit=(uint64_t)(n>0 ? n : ZC_TRIM_IDLE_SECONDS)*UINT64_C(1000000000);
+    }
+    uint64_t key=zc_ipc_last_key(s->server);
+    if (s->trimmed_key==key || now(s)-key<limit) return;
+    zc_data_trim(s->data);
+    s->trimmed_key=key;
+}
+#endif
 
 zc_service *zc_service_open(zc_service_config cfg, const char **failed) {
     const char *error="engine.lock";

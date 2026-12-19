@@ -140,10 +140,28 @@ bool zc_dictionary_open(zc_dictionary *d, const char *dir, const char *name, siz
     return d->mapping || d->heap;
 }
 
+#ifdef _WIN32
+// 環境變數 ZC_DATA_TRIM=0 關閉驗證後與閒置時的釋放；預設開啟。
+bool zc_data_trim_enabled(void) {
+    const char *v=getenv("ZC_DATA_TRIM");
+    return !(v && !strcmp(v,"0"));
+}
+
+// 把映射頁移出本程序工作集。檔案內容與系統檔案快取不受影響，之後再讀只是輕量頁錯誤。
+// 對沒有鎖定的頁呼叫 VirtualUnlock 有這個效果，其他記憶體不動；
+// 回傳失敗（ERROR_NOT_LOCKED）是預期結果。
+void zc_dictionary_trim(const zc_dictionary *d) {
+    if (d->mapping) (void)VirtualUnlock((LPVOID)d->mapping,d->bytes);
+}
+#endif
+
 void zc_dictionary_ready(const zc_dictionary *d) {
 #ifdef __linux__
     // 雜湊、CRC 與欄位檢查掃過整份字典。只卸掉本程序的映射頁，保留檔案快取。
     if (d->mapping) (void)madvise((void *)d->mapping,d->bytes,MADV_DONTNEED);
+#elif defined(_WIN32)
+    // Windows 上驗證掃完後，同樣把已掃過的頁移出工作集。
+    if (zc_data_trim_enabled()) zc_dictionary_trim(d);
 #else
     (void)d;
 #endif

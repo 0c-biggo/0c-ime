@@ -65,6 +65,7 @@ static int serve(host *h) {
     zc_pipes_state state=ZC_PIPES_RUNNING;
     while (WaitForSingleObject(stopping,0)==WAIT_TIMEOUT) {
         state=zc_pipes_step(p,100,time(NULL),&saved);
+        zc_service_trim_idle(s);
 #ifdef ZC_E2E_TEST
         if (state==ZC_PIPES_DRAINED && !zc_e2e_pause(h->user,"writer_saved")) {
             zc_ipc_resume(zc_service_server(s));
