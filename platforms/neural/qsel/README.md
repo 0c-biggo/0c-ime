@@ -75,7 +75,7 @@ const char *qsel_strerror(int code);
 ```
 
 - 輸入、輸出跟 `model.onnx` 相同；`qsel_score_packed` 直接吃 Go 核心交給宿主的位元組（`neural.Inputs.Pack`），Swift／Kotlin 不用再拆成張量。
-- 每次呼叫自己配置活化值、結束前釋放；大小見 `qsel_workspace_bytes`（上界，假設遮罩全開）。
+- 每次呼叫配置一次工作區，回傳前釋放。注意力的 Q、K 與 MLP 暫存共用空間。選字模型完成最後一層後，詞表投影重用已結束的暫存區，保留輸入向量和矩陣乘法需要的空間。`qsel_workspace_bytes` 回報遮罩全開時的工作區上界，不含前綴快取。
 - `qsel_open` 不讀權重，只驗檔頭與張量表，毫秒內完成；所以記憶體不足時可以直接 `qsel_close`，之後再開。
 - 同一個 handle 一次跑一個呼叫（內部有 mutex）；執行緒在 `qsel_open` 建立，呼叫之間睡著。分數與執行緒數無關（逐位元相同）。
 - 輸入超出範圍（id、base、tone、type、proj_pos、target）回 `QSEL_EINPUT`，不讀界外。
@@ -84,7 +84,7 @@ const char *qsel_strerror(int code);
 
 打字時同一句的請求，開頭的「BOS、前文、SEP、最後一個音節之前的讀音」都一樣，只有最後一個音節與候選樹在變。模型每一列只看遮罩允許的列，APP 的遮罩又只讓每一列看自己和前面的列，所以開頭這段每一層的 key／value 跟後面無關，可以留給下一次用。
 
-- `qsel_set_prefix_cache(m, max_rows)` 打開後，每次呼叫留下前面最多 `max_rows` 列每一層的 key、value（轉過位置之後），連同這些列的輸入與遮罩；下一次呼叫只算共同前綴之後的列。
+- `qsel_set_prefix_cache(m, max_rows)` 打開後，每次只保留最早投影位置之前、最多 `max_rows` 列的 key、value、輸入與遮罩。完整候選樹仍參與本次評分，下一鍵重用共同前綴。
 - 沿用的條件只看輸入，不靠呼叫端保證：前綴每一列的五個輸入相同、遮罩在前綴內相同、兩次呼叫裡都不看前綴之後的列、而且至少看一列（整列遮掉的列要平均全部 L 列）。要投影的列不沿用（快取不存輸出），所以沿用的列數不超過最小的 `proj_pos`。
 - 分數跟不開快取逐位元相同：每一列的運算順序不因同一塊裡有哪些列而變（矩陣乘法每列各佔一個 lane，注意力、LayerNorm 各列獨立）。Accelerate 的 sgemm 不保證列數不同時分塊一樣，那邊只保證在捨入誤差內。
 - 記憶體：每列 層數 × 2 × hidden × 4 bytes（q4x-b16 是 32 KiB），加上輸入與遮罩。呼叫之間一直佔著，下一次呼叫會縮到這次留下的列數；`qsel_release_pages` 與 `max_rows` 0 會釋放。
@@ -92,6 +92,8 @@ const char *qsel_strerror(int code);
 - 量測（#336，2026-11-25）：APP 核心照手機節奏打字錄下的 740 次請求（10 句連打、前文累積到 64 字的 146 次，與 Common Voice 60 句每 3 句清前文的 594 次），相鄰請求共同前綴占全部列的 57%。M127F 2 threads：p50 131→83 ms、p95 347→238 ms、平均 161→102 ms；`max_rows` 100 時快取最多 3.1 MB，取樣的 Private Dirty 尖峰 6.3→9.0 MB。不開快取的分數跟改動前逐位元相同，開了也相同（x86、M127F、M1 NEON）；Accelerate 版相差最多 1.1e-5（相對 9.4e-7），對 float64 的最大差不變。
 
 ## 桌面（qsel v2、0c-neural）
+
+Windows 的低記憶體通知與 macOS 的記憶體壓力警告一到，worker 就停用並釋放前綴快取，閒置等下一鍵時也一樣；正在算的那一次會先算完（快取跟推論共用 handle 的鎖）。macOS 回到正常、Windows 到高記憶體通知（低門檻的三倍）才開回，下一鍵重新建立。這不會縮短 64 字前文，也不會強制清除唯讀權重頁。沒有通知可用時沿用啟動設定。`make test` 另建 `0c-neural-test`（`QSEL_WORKER_TEST`），從 socket 注入通知並以動作 3 讀回快取狀態，驗證閒置釋放、壓力下評分與解除後重建；只定義 `QSEL_WORKER_INFO` 時保留平台通知、只多動作 3，用來在真機觸發系統通知驗證。
 
 桌面的兩個模型是 fp32 的 `model.onnx`（Hugging Face 公開版）：選字 sequence-v2 decoder 與補標點的雙向 encoder，都是 8 層、D512。`cmd/0c-qsel`（`internal/neural/qsel`）把它轉成 qsel v2，權重照原樣 fp32、不量化，只把線性層從 ONNX MatMul 的 [K,N] 轉成 [N][K]。轉檔器只接受認得的圖（運算子數量、每層接法、常數），不認得就拒絕；同一個 `model.onnx` 永遠轉出相同的位元組，打包與本機下載後轉出的檔案可以直接比對雜湊。
 

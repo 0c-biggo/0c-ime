@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/internal/compile"
 	"github.com/0c-biggo/0c-ime/internal/datapack"
 )
@@ -44,9 +45,21 @@ func main() {
 	flag.StringVar(&o.Rare, "rare", o.Rare, "罕用來源（逗號分隔）：只來自這些來源的字詞在候選視窗排在其他字之後")
 	flag.StringVar(&o.Exclude, "exclude", o.Exclude, "排除的來源 ID（逗號分隔），供消融使用")
 	flag.StringVar(&o.Boost, "boost", o.Boost, "沒有詞頻的詞依來源給虛擬次數，如 moi-places=5")
-	seal := flag.String("seal", "", "只混淆既有資料包目錄中的字典檔（打包時使用），不編譯")
+	seal := flag.String("seal", "", "只混淆既有資料包目錄中的字典檔（舊格式），不編譯")
+	desktop := flag.String("desktop-lm", "", "驗證既有資料包目錄，將桌面版 lm.bin 寫到標準輸出")
 	flag.Parse()
 
+	if *desktop != "" {
+		if *seal != "" {
+			fmt.Fprintln(os.Stderr, "0c-compile: -desktop-lm 與 -seal 不可同時使用")
+			os.Exit(2)
+		}
+		if err := writeDesktopLM(*desktop); err != nil {
+			fmt.Fprintln(os.Stderr, "0c-compile:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *seal != "" {
 		if err := datapack.SealDir(*seal); err != nil {
 			fmt.Fprintln(os.Stderr, "0c-compile:", err)
@@ -79,4 +92,21 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("\n已寫入 %s\n", *out)
+}
+
+func writeDesktopLM(dir string) error {
+	_, sys, err := datapack.OpenCompact(dir)
+	if err != nil {
+		return err
+	}
+	m, ok := sys.(*lm.Compact)
+	if !ok {
+		return fmt.Errorf("需要已編譯的 lm.bin")
+	}
+	b := m.EncodeDesktop()
+	if _, err := lm.DecodeCompact(b); err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(b)
+	return err
 }

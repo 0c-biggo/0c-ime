@@ -16,7 +16,7 @@ import tempfile
 
 from collect_notices import collect
 from linux_install_helpers import digest, regular, verify
-from pairing_lock import write_pairing_lock
+from pairing_lock import pairing_lock
 import hf_models
 
 PAIRING_LOCK_NAME = "pairing.lock.json"
@@ -100,7 +100,7 @@ def check_english(data):
 
 
 def copy_english(source, destination, go):
-    """Stage an independent English pack before sealing/signing; no model re-pairing.
+    """Stage an independent English pack before packing/signing; no model re-pairing.
 
     Desktop ships the frequency pack (format 2, #358). A data package that already carries one is copied;
     one without an English pack, or with the older format 1 (0.2.14 and earlier data packages), gets a pack
@@ -214,14 +214,30 @@ def json_bytes(value):
     return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def prepare_data_manifest(data, neural=None):
-    """Verify model binding and return the unchanged dictionary manifest hash.
+def pack_desktop_lm(data, info, go):
+    """只處理已核對過的暫存副本。Go 驗證原包後轉檔，在同一目錄替換，避免截斷已映射的檔案。"""
+    path = regular(data / "lm.bin")
+    if info.get("sha256") != digest(path) or info.get("size") != path.stat().st_size:
+        raise ValueError("資料包雜湊或大小不符：lm.bin")
+    with tempfile.TemporaryDirectory(dir=data) as tmp:
+        target = Path(tmp) / "lm.bin"
+        with target.open("wb") as output:
+            subprocess.run([go, "run", "./cmd/0c-compile", "-desktop-lm", str(data.resolve())],
+                           cwd=ROOT, stdout=output, check=True)
+        sha = digest(target)
+        if sha == info["sha256"]:
+            return False
+        info.update(sha256=sha, size=target.stat().st_size)
+        target.replace(path)
+        return True
 
-    Packaging must not delete source metadata or rebind models to conceal provenance.
-    """
+
+def prepare_data_manifest(data, neural=None, *, go=None):
+    """Validate the original binding before packing the staged language model."""
     path = regular(data / "manifest.json")
     original = path.read_bytes()
     old = hashlib.sha256(original).hexdigest()
+    packages = {}
     if neural is not None:
         neural = Path(neural)
         for kind in NEURAL_PACKAGES:
@@ -234,20 +250,36 @@ def prepare_data_manifest(data, neural=None):
             recorded = [m["dictionary_sha256"] for m in (package_manifest, vocab) if "dictionary_sha256" in m]
             if kind == "select" and len(recorded) != 2 or any(value != old for value in recorded):
                 raise ValueError("神經選字模型與本套件字典不配對" if kind == "select" else f"神經模型 {kind} 與本套件字典不配對")
-    return old
+            packages[kind] = (package_manifest, vocab)
+    manifest = json.loads(original)
+    if go is None or not pack_desktop_lm(data, manifest["files"]["lm.bin"], go):
+        return old
+    updated = json_bytes(manifest)
+    new = hashlib.sha256(updated).hexdigest()
+    writes = [(path, updated)]
+    for kind, (package_manifest, vocab) in packages.items():
+        if "dictionary_sha256" in vocab:
+            vocab["dictionary_sha256"] = new
+        vocab_bytes = json_bytes(vocab)
+        if "dictionary_sha256" in package_manifest:
+            package_manifest["dictionary_sha256"] = new
+        package_manifest["files"]["vocab.json"] = hashlib.sha256(vocab_bytes).hexdigest()
+        writes += [(neural / kind / "vocab.json", vocab_bytes), (neural / kind / "manifest.json", json_bytes(package_manifest))]
+    for target, content in writes:
+        target.write_bytes(content)
+    return new
 
 
-def prepare_shipped_data(data, neural=None, *, public=True):
-    """Validate staged data and model pairing without changing provenance or bindings."""
+def prepare_shipped_data(data, neural=None, *, public=True, go=None):
+    """Keep all source records and update bindings only for repacked desktop data."""
     check_data(data, public)
-    return prepare_data_manifest(data, neural)
-
-
-def seal_data(stage, go, *, public=True):
-    """Validate before obfuscation; source metadata and model bindings stay unchanged."""
-    neural = stage / "neural"
-    prepare_shipped_data(stage / "data", neural if neural.is_dir() else None, public=public)
-    subprocess.run([go, "run", "./cmd/0c-compile", "-seal", str(stage / "data")], cwd=ROOT, check=True)
+    shipped = prepare_data_manifest(data, neural, go=go)
+    if neural is not None and go is not None:
+        lock = Path(neural) / PAIRING_LOCK_NAME
+        content = pairing_lock(shipped)
+        if not lock.exists() or regular(lock).read_bytes() != content:  # 重跑不改寫
+            lock.write_bytes(content)
+    return shipped
 
 
 def copy_neural(source, stage):
@@ -366,11 +398,10 @@ def build(args):
         if args.neural:
             copy_neural(args.neural, stage)
             check_linux_elf(stage / "neural/0c-neural", machine)
-        seal_data(stage, args.go, public=public)
+        prepare_shipped_data(stage / "data", stage / "neural" if args.neural else None, public=public, go=args.go)
         if args.neural:  # #180：出貨字典的模型配對清單（官網套件內建模型，用不到下載；每個出貨字典都有一份）
             if public:  # 公開包內建 Hugging Face 公開版，配對結果就是這份 pairing.lock
                 hf_models.check_shipped(stage / "neural", stage / "data")
-            write_pairing_lock(stage / "data", stage / "neural" / PAIRING_LOCK_NAME)
         copy(ROOT / "scripts/install_package.py", "install.py")
         copy_release_docs(release_docs, stage)
         copy_licenses(stage)

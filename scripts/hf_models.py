@@ -324,6 +324,9 @@ def check_shipped(neural, data, lock_path=LOCK):
             except ValueError as error:
                 raise ValueError(f"{error}；官網套件要內建 Hugging Face 公開版（models.lock）") from None
     shipped_worker(neural)
+    lock_file = neural / "pairing.lock.json"
+    if lock_file.exists() and lock_file.read_bytes() != expected:
+        raise ValueError("neural/pairing.lock.json 不是出貨字典的配對清單（打包時要由 prepare_shipped_data 重寫）")
     return expected
 
 

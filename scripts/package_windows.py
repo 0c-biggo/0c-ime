@@ -19,7 +19,7 @@ import zipfile
 
 from linux_install_helpers import digest, regular
 from collect_notices import collect
-from package_release import ROOT, DATA_FILES, check_licenses, copy_licenses, check_release_docs, copy_release_docs, check_data, copy_neural, copy_english, seal_data
+from package_release import ROOT, DATA_FILES, check_licenses, copy_licenses, check_release_docs, copy_release_docs, check_data, copy_neural, copy_english, prepare_shipped_data
 import hf_models
 
 # 內嵌 Python 的 ._pth 或 PYTHONPATH 指向另一份原始碼時，會打包出那份程式（2026-10-01 曾因沿用舊建置目錄的
@@ -397,7 +397,7 @@ def build(args):
         if args.sign:
             authenticode_sign(ours, args)
         copy_english(data, stage / "data", args.go)
-        seal_data(stage, args.go, public=not args.preview)
+        prepare_shipped_data(stage / "data", stage / "neural" if args.neural else None, public=not args.preview, go=args.go)
         if args.neural and not args.preview:  # #180：公開包內建 Hugging Face 公開版，配對出貨字典
             hf_models.check_shipped(stage / "neural", stage / "data")
         copy(PLATFORM / "install.ps1", "install.ps1")

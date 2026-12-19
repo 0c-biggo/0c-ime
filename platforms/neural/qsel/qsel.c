@@ -1303,30 +1303,42 @@ static void plan(const qsel_model *m, int64_t L, int64_t P, int64_t RN, int64_t 
     uint64_t off = 0;
     memset(w, 0, sizeof *w);
 #define AT(f, bytes) do { w->f = (size_t)off; off += al(bytes); } while (0)
-    AT(x, (uint64_t)L * D * 4);
-    AT(h, (uint64_t)L * D * 4);
-    AT(q, (uint64_t)L * D * 4);
-    AT(k, (uint64_t)L * D * 4);
+    /* 輸出層還要讀 v，並使用矩陣乘法的轉置區和每執行緒的權重暫存。 */
     AT(v, (uint64_t)L * D * 4);
     {
         uint64_t a = xt_floats((uint64_t)L, D), b = xt_floats(mrows, (uint64_t)m->inter);
         AT(xt, (a > b ? a : b) * 4);
     }
-    AT(mlp_up, mrows * 2 * (uint64_t)m->inter * 4);
-    AT(mlp_gate, mrows * (uint64_t)m->inter * 4);
     AT(panels, T * ACC_NT * kmax * 4);
+    uint64_t shared = off;
+    AT(x, (uint64_t)L * D * 4);
+    AT(h, (uint64_t)L * D * 4);
     AT(rowbuf, T * (uint64_t)L * 4);
     AT(cosv, (uint64_t)L * half * 4);
     AT(sinv, (uint64_t)L * half * 4);
     AT(rowptr, ((uint64_t)L + 1) * 4);
     AT(cols, (uint64_t)nnz * 4);
-    AT(tsort, (uint64_t)RN * 3 * 4);
-    AT(tstart, (chunks + 1) * 4);
-    AT(tlogit, (uint64_t)RN * 4);
-    AT(mx, chunks * (uint64_t)P * 4);
-    AT(sm, chunks * (uint64_t)P * 4);
-    AT(logits, T * (uint64_t)P * VCHUNK * 4);
+    /* 每層先結束注意力才跑 MLP。最後一層跑完後，分類頭可再次使用 q、k。 */
+    uint64_t scratch = off;
+    AT(q, (uint64_t)L * D * 4);
+    AT(k, (uint64_t)L * D * 4);
+    uint64_t attention_end = off;
+    off = scratch;
+    AT(mlp_up, mrows * 2 * (uint64_t)m->inter * 4);
+    AT(mlp_gate, mrows * (uint64_t)m->inter * 4);
+    uint64_t layers_end = off > attention_end ? off : attention_end;
+    /* 選字的詞表投影在上面各層結束後才開始。補標點沒有這一步。 */
+    off = shared;
+    if (m->kind == QSEL_SELECT) {
+        AT(tsort, (uint64_t)RN * 3 * 4);
+        AT(tstart, (chunks + 1) * 4);
+        AT(tlogit, (uint64_t)RN * 4);
+        AT(mx, chunks * (uint64_t)P * 4);
+        AT(sm, chunks * (uint64_t)P * 4);
+        AT(logits, T * (uint64_t)P * VCHUNK * 4);
+    }
 #undef AT
+    if (off < layers_end) off = layers_end;
     w->total = off > SIZE_MAX ? SIZE_MAX : (size_t)off;
 }
 
@@ -1502,13 +1514,16 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
     uint8_t *nmask = NULL;
     int32_t *nreach = NULL;
     if (m->pc_max > 0) {
+        /* 從第一個投影位置開始就要重新算。候選樹的 KV 不必留到下一鍵。
+         * proj_pos 不保證排序，先找界線，再找遮罩允許的完整前綴。 */
+        int limit = m->pc_max;
+        for (int p = 0; p < P; p++)
+            if (in->proj_pos[p] < limit) limit = (int)in->proj_pos[p];
+        keep = prefix_keep(limit, L, rowptr, cols);
         if (m->pc_rows > 0) {
             c = prefix_reuse(m, in, rowptr, cols);
-            /* 只留 key、value，不留各列的輸出：要投影的列照算 */
-            for (int p = 0; p < P; p++)
-                if (in->proj_pos[p] < c) c = (int)in->proj_pos[p];
+            if (c > keep) c = keep;
         }
-        keep = prefix_keep(m->pc_max, L, rowptr, cols); /* >= c：c 以前的列都不看 c 以後 */
         if (keep > m->pc_alloc) {
             size_t bytes;
             float *kv = kv_bytes(m, keep, &bytes) ? realloc(m->pc_kv, bytes) : NULL;
@@ -1677,7 +1692,8 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
     run(m, out_task, &ot, chunks);
 
     /* merge the chunks in a fixed order: log p = (x - max) - log(sum exp(x - max)) */
-    float *lse_max = q, *lse_log = q + P; /* q is free now (P <= L) */
+    /* 所有輸出工作均已結束，logits 至少有 P * VCHUNK 個 float。 */
+    float *lse_max = ot.logits, *lse_log = ot.logits + P;
     for (int p = 0; p < P; p++) {
         float top = -INFINITY;
         for (int c = 0; c < chunks; c++)

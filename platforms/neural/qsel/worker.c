@@ -25,9 +25,22 @@
 #include <fcntl.h>
 #include <io.h>
 #include <windows.h>
+#elif defined(QSEL_WORKER_TEST)
+#include <pthread.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#elif defined(__APPLE__)
+#include <dispatch/dispatch.h>
 #endif
 
 #include "qsel.h"
+
+#if defined(QSEL_WORKER_TEST) && defined(_WIN32)
+#error "測試建置的壓力注入只在 POSIX（make test）"
+#endif
+#ifdef QSEL_WORKER_TEST
+#define QSEL_WORKER_INFO 1 /* 動作 3：回報前綴快取。單獨定義時保留平台通知，用來驗證真的通知 */
+#endif
 
 #ifndef QSEL_SOURCE_SHA
 #define QSEL_SOURCE_SHA "unknown"
@@ -40,6 +53,147 @@ static const char source_tag[] = "0CNEURAL-SOURCE:" QSEL_SOURCE_SHA;
 #define MAX_FRAME (64u << 20) /* 選字的遮罩是 L*L bytes；L 最多 4096 */
 
 static int read_full(void *p, size_t n) { return fread(p, 1, n, stdin) == n; }
+
+/* 記憶體壓力：通知一到就停用並釋放前綴快取，閒置等下一鍵時也一樣；壓力解除再開回，下一鍵重新建立。
+ * qsel_set_prefix_cache 跟推論共用 handle 的鎖，所以通知只會等這次呼叫結束，不會在推論中途拿走 KV。
+ * 權重是唯讀映射，OS 自己會回收，這裡不驅逐，下一鍵不必從磁碟讀回；也不縮短 64 字前文。
+ * 一個 worker 只有一個模型；沒有通知可用時沿用啟動設定。 */
+#if defined(QSEL_WORKER_TEST) || defined(_WIN32) || defined(__APPLE__)
+#define PRESSURE_MONITOR 1
+typedef struct {
+    qsel_model *m;
+    int prefix;
+} pressure_target;
+
+static void pressure_apply(const pressure_target *t, int low) { qsel_set_prefix_cache(t->m, low ? 0 : t->prefix); }
+
+#if defined(QSEL_WORKER_TEST)
+/* 測試建置（make test）：以環境變數 ZC_NEURAL_TEST_PRESSURE_FD 給的 socket 注入通知，'1' 有壓力、'0' 解除，
+ * 處理完回寫同一個位元組。
+ * 走跟平台通知相同的 pressure_apply；動作 3（QSEL_WORKER_INFO）回報前綴快取的狀態。出貨的 worker 沒有這兩項。 */
+typedef struct {
+    pressure_target t;
+    int fd;
+    pthread_t thread;
+} pressure_monitor;
+
+static void *pressure_loop(void *arg) {
+    pressure_monitor *p = arg;
+    char c;
+    while (read(p->fd, &c, 1) == 1 && (pressure_apply(&p->t, c == '1'), write(p->fd, &c, 1) == 1)) {
+    }
+    return NULL;
+}
+
+static pressure_monitor *monitor_start(pressure_target t) {
+    const char *fd = getenv("ZC_NEURAL_TEST_PRESSURE_FD");
+    pressure_monitor *p = fd ? calloc(1, sizeof *p) : NULL;
+    if (!p) return NULL;
+    p->t = t;
+    p->fd = atoi(fd);
+    if (pthread_create(&p->thread, NULL, pressure_loop, p)) {
+        free(p);
+        return NULL;
+    }
+    return p;
+}
+
+static void monitor_stop(pressure_monitor *p) {
+    shutdown(p->fd, SHUT_RDWR); /* 叫醒阻塞的 read */
+    pthread_join(p->thread, NULL);
+    close(p->fd);
+    free(p);
+}
+#elif defined(_WIN32)
+/* 低記憶體與高記憶體通知是狀態型的 handle：低的時候放掉快取，等到高（預設是低門檻的三倍）才開回，
+ * 兩個門檻之間不來回切換，也不用輪詢。 */
+typedef struct {
+    pressure_target t;
+    HANDLE low, high, quit, thread;
+} pressure_monitor;
+
+static DWORD WINAPI pressure_loop(void *arg) {
+    pressure_monitor *p = arg;
+    for (;;) {
+        HANDLE low[2] = {p->quit, p->low}, high[2] = {p->quit, p->high};
+        if (WaitForMultipleObjects(2, low, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) return 0;
+        pressure_apply(&p->t, 1);
+        if (WaitForMultipleObjects(2, high, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) return 0;
+        pressure_apply(&p->t, 0);
+    }
+}
+
+static void monitor_free(pressure_monitor *p) {
+    if (p->thread) {
+        SetEvent(p->quit);
+        WaitForSingleObject(p->thread, INFINITE);
+        CloseHandle(p->thread);
+    }
+    if (p->quit) CloseHandle(p->quit);
+    if (p->high) CloseHandle(p->high);
+    if (p->low) CloseHandle(p->low);
+    free(p);
+}
+
+static pressure_monitor *monitor_start(pressure_target t) {
+    pressure_monitor *p = calloc(1, sizeof *p);
+    if (!p) return NULL;
+    p->t = t;
+    p->low = CreateMemoryResourceNotification(LowMemoryResourceNotification);
+    p->high = CreateMemoryResourceNotification(HighMemoryResourceNotification);
+    p->quit = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (p->low && p->high && p->quit) p->thread = CreateThread(NULL, 64 << 10, pressure_loop, p, 0, NULL);
+    if (!p->thread) {
+        monitor_free(p);
+        return NULL;
+    }
+    return p;
+}
+
+static void monitor_stop(pressure_monitor *p) { monitor_free(p); }
+#elif defined(__APPLE__)
+/* 記憶體壓力事件在自己的序列佇列上處理；停止時取消後排一個空工作，等進行中的處理結束才關模型。 */
+typedef struct {
+    pressure_target t;
+    dispatch_queue_t queue;
+    dispatch_source_t source;
+} pressure_monitor;
+
+static void pressure_changed(void *arg) {
+    pressure_monitor *p = arg;
+    unsigned long level = dispatch_source_get_data(p->source);
+    pressure_apply(&p->t, (level & (DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL)) != 0);
+}
+
+static void drained(void *arg) { (void)arg; }
+
+static pressure_monitor *monitor_start(pressure_target t) {
+    pressure_monitor *p = calloc(1, sizeof *p);
+    if (!p) return NULL;
+    p->t = t;
+    p->queue = dispatch_queue_create("com.biggo.0c.neural.pressure", DISPATCH_QUEUE_SERIAL);
+    p->source = p->queue ? dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+        DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL, p->queue) : NULL;
+    if (!p->source) {
+        if (p->queue) dispatch_release(p->queue);
+        free(p);
+        return NULL;
+    }
+    dispatch_set_context(p->source, p);
+    dispatch_source_set_event_handler_f(p->source, pressure_changed);
+    dispatch_resume(p->source);
+    return p;
+}
+
+static void monitor_stop(pressure_monitor *p) {
+    dispatch_source_cancel(p->source);
+    dispatch_sync_f(p->queue, NULL, drained);
+    dispatch_release(p->source);
+    dispatch_release(p->queue);
+    free(p);
+}
+#endif
+#endif /* PRESSURE_MONITOR */
 
 static int write_frame(const void *a, size_t na, const void *b, size_t nb) {
     uint32_t len = (uint32_t)(na + nb);
@@ -125,6 +279,9 @@ static int run(int argc, char **argv) {
 
     uint8_t *buf = NULL, *out = NULL;
     size_t cap = 0, ocap = 0;
+#ifdef PRESSURE_MONITOR
+    pressure_monitor *monitor = prefix && qsel_kind(m) == QSEL_SELECT ? monitor_start((pressure_target){m, prefix}) : NULL;
+#endif
     for (;;) {
         uint32_t len;
         if (!read_full(&len, 4)) break; /* stdin 關閉 */
@@ -185,6 +342,22 @@ static int run(int argc, char **argv) {
                 memcpy(reply + 9, &C, 4);
                 head = 13, onum = (size_t)L * C * 4;
             }
+#ifdef QSEL_WORKER_INFO
+        } else if (op == 3 && blen == 0) { /* 測試建置：u32 上次沿用列數、u32 留著的列數、u64 bytes */
+            int reused, kept;
+            size_t bytes;
+            qsel_prefix_info(m, &reused, &kept, &bytes);
+            uint32_t v[2] = {(uint32_t)reused, (uint32_t)kept};
+            uint64_t b64 = bytes;
+            if (ocap < 8) {
+                free(out);
+                out = malloc(ocap = 64);
+                if (!out) return fail("reply", QSEL_ENOMEM);
+            }
+            memcpy(reply + 5, v, 8);
+            memcpy(out, &b64, 8);
+            rc = QSEL_OK, head = 13, onum = 8;
+#endif
         } else {
             rc = QSEL_EINPUT;
         }
@@ -192,6 +365,9 @@ static int run(int argc, char **argv) {
         if (!write_frame(reply, head, out, onum)) break;
         if (rc && rc != QSEL_EINPUT) return 1;
     }
+#ifdef PRESSURE_MONITOR
+    if (monitor) monitor_stop(monitor);
+#endif
     free(buf);
     free(out);
     qsel_close(m);

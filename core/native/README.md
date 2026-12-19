@@ -209,7 +209,7 @@
 
 [`zc_data_open`](../../internal/nativedata/data.h) 讀取已編譯的資料包目錄，路徑使用 UTF-8。可傳入 `const char **failed` 取得失敗檔名。宿主持有資料包，讓各輸入框共用唯讀的詞庫、語言模型及英文詞典。所有借用者結束後呼叫 `zc_data_close`。
 
-- `lexicon.bin`、`lm.bin` 及 `english/words.bin` 可為明文或 `0cDATA`。宿主在記憶體解封後比對明文 SHA-256，再交給核心建立索引。資料包格式 1 的文件前文權重為 0.1，格式 2 使用 `runtime` 指定的值，含明確停用的 0。
+- `lexicon.bin`、`lm.bin` 及 `english/words.bin` 以唯讀方式映射，映射失敗或遇到舊版 `0cDATA` 時改用記憶體副本。兩條路徑都驗證明文 SHA-256 和核心格式。Linux 驗證後以 `MADV_DONTNEED` 移除已掃過的唯讀頁，保留檔案快取。資料包使用期間不可截斷或覆寫原檔，更新時須以新檔替換。資料包格式 1 的文件前文權重為 0.1，格式 2 使用 `runtime` 指定的值，含明確停用的 0。
 - 英文目錄不存在或為空時使用內建詞表。若更新 Go 的 `english.Prototype()`，以 `go run scripts/native_english_prototype.go > internal/nativedata/prototype.h` 同步。英文套件不完整時載入失敗。與 Go 桌面一致，格式 2 會檢查 `bigram.bin` 的清單欄位，桌面不讀取該檔案。
 - Linux 宿主需要 OpenSSL 的標頭與 `-lcrypto`（Ubuntu 的 `libssl-dev`），macOS 使用 CommonCrypto，Windows 連結 `bcrypt.lib`。單獨建置 `native-core` 不需這些宿主依賴。
 
@@ -324,4 +324,4 @@ CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar LDFLAGS=-static \
 
 - 每個輸入框各自持有一個零初始化的 `zc_composer`。依序呼叫 [zc_press](zhuyin.h)，用 `zc_pending` 取得畫面上的注音，退格呼叫 `zc_backspace`。完成音節時先檢查 `step.done`，接受後才 `zc_reset`。拒絕時保留原狀，可繼續修正。許氏會另外保留退格歷史，配置失敗回傳 `ZC_NO_MEMORY` 並保持原狀。輸入框結束時呼叫 `zc_destroy`。
 - 宿主提供唯讀的 ZUINLEX v1 位元組給 [zc_lex_open](lexicon.h)。可以讓多個輸入框共用同一份詞庫。將已接受的音節陣列傳給 `zc_lex_find`，以 `zc_lex_entry` 走訪回傳的半開區間。詞面使用指標和位元組長度，沒有結尾 NUL。所有讀取結束後先 `zc_lex_close`，再由宿主釋放資料包。
-- 宿主以 [zc_lm_open](lm.h) 載入唯讀的 ZUINLM v2。每個輸入框以 [zc_decoder_new](decode.h) 建立可重用的搜尋空間。路徑與候選清單借用這份空間，需在下一次解碼或查候選前讀完。個人片語的詞面和索引也會隨模型更新失效。`zc_complete` 保留原路徑，可直接傳入路徑中的前詞與尾段。先釋放解碼器，再關閉共用的語言模型與詞庫，最後釋放資料包。
+- 宿主以 [zc_lm_open](lm.h) 載入唯讀的 ZUINLM v2 或 v3。v3 只有後詞 ID 欄位改成小端序連續 18 bits，每四筆佔九個位元組，最後一個位元組多出的高位補零。查詢直接讀三個位元組再移位取值，機率表和索引不變。每個輸入框以 [zc_decoder_new](decode.h) 建立可重用的搜尋空間。路徑與候選清單借用這份空間，需在下一次解碼或查候選前讀完。個人片語的詞面和索引也會隨模型更新失效。`zc_complete` 保留原路徑，可直接傳入路徑中的前詞與尾段。先釋放解碼器，再關閉共用的語言模型與詞庫，最後釋放資料包。

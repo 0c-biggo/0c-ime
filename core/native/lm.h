@@ -8,7 +8,7 @@
 typedef struct zc_lm zc_lm;
 #define ZC_UNSEEN_ID UINT32_MAX
 
-// ZUINLM v2。呼叫端保持資料包唯讀且有效，直到 zc_lm_close。
+// ZUINLM v2、v3。呼叫端保持資料包唯讀且有效，直到 zc_lm_close。
 zc_lm *zc_lm_open(const void *data, size_t size);
 // 離線管理自訂詞時可能沒有安裝資料包。空表為唯讀借用，不必關閉。
 const zc_lm *zc_lm_empty(void);

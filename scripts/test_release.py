@@ -169,27 +169,37 @@ class ReleaseTests(unittest.TestCase):
                     packager.prepare_data_manifest(data, neural)
                 self.assertEqual(snapshot(stage), before)
 
-    def test_seal_data_rejects_before_obfuscation_or_metadata_changes(self):
+    def test_rejects_before_desktop_packing_or_metadata_changes(self):
         stage = self.root / "stage"
         self.write_paired_data(stage)
         before = self.data_snapshot(stage)
         with patch.object(packager.subprocess, "run") as run:
             with self.assertRaisesRegex(ValueError, "-public"):
-                packager.seal_data(stage, "go")
+                packager.prepare_shipped_data(stage / "data", stage / "neural", go="go")
         run.assert_not_called()
         self.assertEqual(self.data_snapshot(stage), before)
 
-    def test_seal_data_preserves_provenance_and_pairing(self):
+    def test_desktop_packing_preserves_provenance_and_pairing(self):
         for public in (False, True):
             with self.subTest(public=public):
-                stage = self.root / str(public)
-                self.write_paired_data(stage, public=public)
-                before = self.data_snapshot(stage)
-                with patch.object(packager.subprocess, "run") as run:
-                    packager.seal_data(stage, "go", public=public)
-                run.assert_called_once_with(["go", "run", "./cmd/0c-compile", "-seal", str(stage / "data")],
-                                            cwd=packager.ROOT, check=True)
-                self.assertEqual(self.data_snapshot(stage), before)
+                data, neural, manifest, old = self.write_paired_data(self.root / str(public), public=public)
+                notice = (data / "NOTICE.txt").read_bytes()
+
+                def convert(cmd, *, cwd, stdout, check):
+                    self.assertEqual(cmd, ["go", "run", "./cmd/0c-compile", "-desktop-lm", str(data.resolve())])
+                    self.assertEqual(cwd, packager.ROOT)
+                    self.assertTrue(check)
+                    stdout.write(b"packed lm")
+
+                with patch.object(packager.subprocess, "run", side_effect=convert):
+                    new = packager.prepare_shipped_data(data, neural, go="go", public=public)
+                self.assertNotEqual(new, old)
+                self.assertEqual(new, installer.digest(data / "manifest.json"))
+                manifest["files"]["lm.bin"] = {"sha256": installer.digest(data / "lm.bin"), "size": 9}
+                self.assertEqual(json.loads((data / "manifest.json").read_bytes()), manifest)
+                self.assertEqual((data / "NOTICE.txt").read_bytes(), notice)
+                self.assertEqual(packager.prepare_data_manifest(data, neural), new)
+                self.assertEqual((neural / "pairing.lock.json").read_bytes(), packager.pairing_lock(new))
 
     def test_english_staging_keeps_chinese_hash_and_detects_tampering(self):
         source = self.bundle / "data"
@@ -1395,6 +1405,90 @@ Successfully verified: 0c-update.exe
             subprocess.run([*common, "install"], capture_output=True, text=True, env=env, check=True)
             subprocess.run([*common, "uninstall"], capture_output=True, text=True, check=True)
             self.assertEqual(personal.read_text(), "#!/bin/sh\n")
+
+    def system_install_fixture(self):
+        if not shutil.which("make"):
+            self.skipTest("沒有 make")
+        if "GNU coreutils" not in subprocess.run(["ln", "--version"], capture_output=True, text=True).stdout:
+            self.skipTest("不是 GNU coreutils")
+        root = Path(__file__).resolve().parents[1]
+        build, data, stage = self.root / "build", self.root / "data", self.root / "stage"
+        for name in ["0c-server", "0c-update", "0c-mcp", "qsel/0c-neural", "fcitx5/lib0c.so"]:
+            (build / name).parent.mkdir(parents=True, exist_ok=True)
+            (build / name).write_text("#!/bin/sh\n")
+            (build / name).chmod(0o755)
+        (data / "english").mkdir(parents=True)
+        command = ["make", "-s", "-C", str(root), "PREFIX=/usr", "VERSION=9.8.7", f"DESTDIR={stage}", f"SYSBUILD={build}",
+                   f"DATA={data}", "PAIRING_LOCK=/nonexistent", "FCITX5=1", "FCITX5_ADDONDIR=/usr/lib/fcitx5",
+                   "IBUS=0", "SETTINGS=0", "install"]
+        files = ["manifest.json", "lm.bin", "english/words.bin"]
+        installed = {name: stage / "usr/share/0c/data" / name for name in files}
+        installed["lib0c.so"] = stage / "usr/lib/fcitx5/lib0c.so"
+
+        def install(content, **env):
+            for name in files:
+                (data / name).write_bytes(content)
+            (build / "fcitx5/lib0c.so").write_bytes(content)
+            return subprocess.run(command, capture_output=True, text=True, env={**os.environ, **env})
+
+        return install, installed, stage
+
+    def test_system_install_replaces_mapped_files_without_touching_the_old_inode(self):
+        # 第二頁在新版結尾之外。先確認 inode 已換，再讀舊映射，以免就地截短時測試本身收到 SIGBUS。
+        import mmap
+        install, installed, stage = self.system_install_fixture()
+        old, new = b"a" * mmap.PAGESIZE + b"old tail", b"new"
+        result = install(old)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        held = {}
+        for name, path in installed.items():
+            with path.open("rb") as stream:
+                mapping = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+                self.addCleanup(mapping.close)
+                held[name] = os.fstat(stream.fileno()).st_ino, mapping
+        result = install(new)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, path in installed.items():
+            inode, mapping = held[name]
+            self.assertNotEqual(path.stat().st_ino, inode, name)
+            self.assertEqual(mapping[:], old, name)
+            self.assertEqual(path.read_bytes(), new, name)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o644, name)
+        self.assertEqual(installed["english/words.bin"].parent.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(list(stage.rglob(".0c-install.*")), [])
+
+    def test_system_install_stops_before_replacing_data_if_find_fails(self):
+        install, installed, stage = self.system_install_fixture()
+        result = install(b"old")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # 模擬 find 已輸出檔名才報錯，避免 root 執行時 chmod 000 仍能讀。
+        find = self.root / "find"
+        find.write_text('#!/bin/sh\nif [ "$2" = -type ] && [ "$3" = f ]; then\n'
+                        '  "$REAL_FIND" "$@"\n  echo "failed to list data" >&2\n  exit 1\nfi\n'
+                        'exec "$REAL_FIND" "$@"\n')
+        find.chmod(0o755)
+        scratch = self.root / "tmp"
+        scratch.mkdir()
+        result = install(b"new", PATH=f"{self.root}:{os.environ['PATH']}", REAL_FIND=shutil.which("find"), TMPDIR=str(scratch))
+        self.assertIn("failed to list data", result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        for name, path in installed.items():
+            self.assertEqual(path.read_bytes(), b"old", name)
+        self.assertEqual(list(scratch.iterdir()), [])
+        self.assertEqual(list(stage.rglob(".0c-install.*")), [])
+
+    def test_system_install_rejects_directory_in_place_of_mapped_file(self):
+        install, installed, stage = self.system_install_fixture()
+        result = install(b"old")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lm = installed["lm.bin"]
+        lm.unlink()
+        lm.mkdir()
+        result = install(b"new")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(installed["manifest.json"].read_bytes(), b"old")
+        self.assertEqual(list(lm.iterdir()), [])
+        self.assertEqual(list(stage.rglob(".0c-install.*")), [])
 
 
 class HFModelsTests(unittest.TestCase):

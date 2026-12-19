@@ -1,6 +1,7 @@
 package lm
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -14,15 +15,16 @@ import (
 
 // Compact 是緊湊的唯讀語言模型。詞依字串排序，unigram 以二分搜尋查詢。
 //
-// bigram 依（前詞, 後詞）排序，前詞由 leftStart 隱含：每筆只存後詞 ID（3 位元組）與
-// 量化後的機率（1 位元組，log10 刻度），共 4 位元組，仍可在同一前詞的一段內二分搜尋。
+// bigram 依（前詞, 後詞）排序，前詞由 leftStart 隱含：每筆只存後詞 ID（v2 為 24 bits，v3 為 18 bits）與
+// 量化後的機率（1 位元組，log10 刻度），仍可在同一前詞的一段內二分搜尋。
 type Compact struct {
 	bucket    map[rune][2]uint32 // 首字 → 以該字開頭的詞在排序陣列中的範圍（載入時重建）
 	strs      string
 	off       []uint32 // 第 i 個詞 = strs[off[i]:off[i+1]]；len = 詞數+1
 	uni       []float32
 	leftStart []uint32 // 以第 i 個詞為前詞的 bigram 位於 [leftStart[i], leftStart[i+1])；len = 詞數+1
-	right     []byte   // 每筆 3 位元組的後詞 ID（小端序）
+	right     []byte   // 後詞 ID（小端序）
+	packed    bool     // v3 連續排列 18 位元
 	q         []byte   // 每筆 1 位元組的量化 log10 機率
 
 	quantileOnce sync.Once // UniQuantileByLen 第一次用到時才算
@@ -111,6 +113,12 @@ func BuildCompact(uni map[string]float64, bi map[[2]string]float64) (*Compact, e
 }
 
 func (c *Compact) rightAt(i int) uint32 {
+	if c.packed {
+		// 四筆佔九個位元組，起點依序偏移 0、2、4、6 bits。最大也只跨三個位元組。
+		j := 2*i + i/4
+		v := uint32(c.right[j]) | uint32(c.right[j+1])<<8 | uint32(c.right[j+2])<<16
+		return (v >> (2 * (i % 4))) & ((1 << 18) - 1)
+	}
 	return uint32(c.right[3*i]) | uint32(c.right[3*i+1])<<8 | uint32(c.right[3*i+2])<<16
 }
 
@@ -202,30 +210,73 @@ func (c *Compact) Words() int   { return len(c.uni) }
 func (c *Compact) Bigrams() int { return len(c.q) }
 
 const (
-	magic   = "ZUINLM\x00\x00"
-	version = 2
+	magic          = "ZUINLM\x00\x00"
+	version        = 2
+	packedVersion  = 3
+	maxPackedWords = 1 << 18
 )
 
+// EncodeDesktop 只在桌面打包時重排後詞 ID，機率與索引逐位元保留。
+// 詞表過大時沿用 v2，不截斷 ID。每四筆剛好九個 bytes，尾端不足四筆補零。
+func (c *Compact) EncodeDesktop() []byte {
+	if c.packed || len(c.uni) > maxPackedWords {
+		return c.Encode()
+	}
+	n := len(c.q)
+	right := make([]byte, 2*n+(n+3)/4)
+	for i := range c.q {
+		j := 2*i + i/4
+		v := c.rightAt(i) << (2 * (i % 4))
+		right[j] |= byte(v)
+		right[j+1], right[j+2] = byte(v>>8), byte(v>>16)
+	}
+	return c.encode(packedVersion, right)
+}
+
 func (c *Compact) Encode() []byte {
-	w := binfmt.NewWriter(magic, version)
+	v := uint32(version)
+	if c.packed {
+		v = packedVersion
+	}
+	return c.encode(v, c.right)
+}
+
+func (c *Compact) encode(v uint32, right []byte) []byte {
+	w := binfmt.NewWriter(magic, v)
 	w.String(c.strs)
 	w.U32s(c.off)
 	w.F32s(c.uni)
 	w.U32s(c.leftStart)
-	w.Bytes8(c.right)
+	w.Bytes8(right)
 	w.Bytes8(c.q)
 	return w.Finish()
 }
 
 func DecodeCompact(b []byte) (*Compact, error) {
-	r := binfmt.NewReader(b, magic, version)
-	c := &Compact{strs: r.String(), off: r.U32s(), uni: r.F32s(), leftStart: r.U32s(), right: r.Bytes8(), q: r.Bytes8()}
+	v := uint32(version)
+	if len(b) >= 12 && binary.LittleEndian.Uint32(b[8:]) == packedVersion {
+		v = packedVersion
+	}
+	r := binfmt.NewReader(b, magic, v)
+	c := &Compact{packed: v == packedVersion, strs: r.String(), off: r.U32s(), uni: r.F32s(), leftStart: r.U32s(), right: r.Bytes8(), q: r.Bytes8()}
 	if err := r.Done(); err != nil {
 		return nil, err
 	}
 	n := len(c.uni)
-	if len(c.off) != n+1 || len(c.leftStart) != n+1 || len(c.right) != 3*len(c.q) || uint64(c.leftStart[n]) != uint64(len(c.q)) {
+	count := uint64(len(c.q))
+	size := 3 * count
+	if c.packed {
+		size = (18*count + 7) / 8
+	}
+	if n >= 1<<24 || (c.packed && n > maxPackedWords) || len(c.off) != n+1 || len(c.leftStart) != n+1 ||
+		uint64(len(c.right)) != size || c.leftStart[0] != 0 || uint64(c.leftStart[n]) != count {
 		return nil, errors.New("資料檔各欄長度不一致")
+	}
+	if c.off[0] != 0 || uint64(c.off[n]) != uint64(len(c.strs)) {
+		return nil, errors.New("詞表起迄位移不符")
+	}
+	if c.packed && count%4 != 0 && c.right[len(c.right)-1]>>(2*(count%4)) != 0 {
+		return nil, errors.New("bigram 後詞 ID 的尾端補位非零")
 	}
 	for i := 0; i < n; i++ {
 		// 用 uint64 比較：32 位元平台上 int(uint32) 會把大位移變成負數而通過檢查
@@ -235,7 +286,7 @@ func DecodeCompact(b []byte) (*Compact, error) {
 		if i > 0 && c.word(i-1) >= c.word(i) {
 			return nil, errors.New("詞表未排序")
 		}
-		if c.leftStart[i] > c.leftStart[i+1] {
+		if c.leftStart[i] > c.leftStart[i+1] || uint64(c.leftStart[i+1]) > count {
 			return nil, errors.New("bigram 索引未排序")
 		}
 		for k := int(c.leftStart[i]); k < int(c.leftStart[i+1]); k++ {

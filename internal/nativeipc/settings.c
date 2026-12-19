@@ -279,6 +279,7 @@ static bool decode(zc_settings *cfg, json *obj) {
     o->cjk_digit_space=o->cjk_latin_space && flag(obj,"cjk_digit_space",false);
     o->no_learning=!flag(obj,"personal_learning",true);
     o->error_hint=flag(obj,"zhuyin_error_hint",true);
+    o->chinese_completion_off=!flag(obj,"chinese_completion",true);
     o->right_accepts_rewrite=flag(obj,"right_accepts_rewrite",false);
     o->output_simplified=flag(obj,"output_simplified",false);
     fuzzy(cfg,yyjson_obj_get(obj,"fuzzy"));

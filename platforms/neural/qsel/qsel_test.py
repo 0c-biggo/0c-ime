@@ -121,7 +121,7 @@ def prefix_tests(lib, path, check):
             for q in cached:
                 check(np.array_equal(q.score(x).view(np.uint32), want), f'prefix cache changed the scores (call {calls})')
             r, kept, nbytes = cached[0].prefix_info()
-            check(kept <= x['ids'].shape[-1] and nbytes > 0, f'call {calls}: kept {kept} rows, {nbytes} bytes')
+            check(0 < kept <= x['proj_pos'].min() and nbytes > 0, f'call {calls}: kept {kept} rows, {nbytes} bytes')
             check(cached[1].prefix_info()[1] <= 24, 'the cache kept more rows than allowed')
             reused, rows, calls = reused + r, rows + x['ids'].shape[-1], calls + 1
     check(reused > rows // 4, f'typing reused only {reused} of {rows} rows')
@@ -143,6 +143,7 @@ def prefix_tests(lib, path, check):
         r = q.prefix_info()[0]
         check(np.array_equal(got, want), f'{name}: scores differ from scoring without the cache')
         check(r == want_reused, f'{name}: reused {r} rows, want {want_reused}')
+        check(q.prefix_info()[1] <= y['proj_pos'].min(), f'{name}: cached a projected row')
         q.score(y)  # 反過來：快取 y，再算 base
         check(np.array_equal(q.score(base).view(np.uint32), plain.score(base).view(np.uint32)), f'{name}: back to base differs')
     r = S // 2
@@ -153,6 +154,8 @@ def prefix_tests(lib, path, check):
     edited('a prefix row attends less', lambda y: y['mask'].__setitem__((0, 0, r, 0), False), r)
     edited('a prefix row attends nothing', lambda y: y['mask'].__setitem__((0, 0, r, slice(None)), False), r)
     edited('a projected row in the prefix', lambda y: y.__setitem__('proj_pos', np.concatenate([[r], y['proj_pos']])), r)
+    edited('unordered projections starting at zero',
+           lambda y: y.__setitem__('proj_pos', np.append(y['proj_pos'], np.int64(0))), 0)
 
     # 記憶體要還得回來：關掉快取時，以及記憶體警告（release_pages）時。
     q = cached[0]
@@ -166,13 +169,114 @@ def prefix_tests(lib, path, check):
     check(q.prefix_cache(0) == 0 and q.prefix_info()[1:] == (0, 0), 'turning the cache off kept it')
     q.score(base)
     check(q.prefix_info() == (0, 0, 0), 'a cache that is off kept rows')
+    # 桌面在記憶體壓力升降時切換快取。恢復後要重新建立前綴，不沿用先前的內容。
+    want = plain.score(base).view(np.uint32)
+    for rows in (160, 0, 160):
+        check(q.prefix_cache(rows) == 0, 'cannot change prefix budget')
+        check(np.array_equal(q.score(base).view(np.uint32), want), 'changing prefix budget changed scores')
+        check(q.prefix_info()[:2] == (0, min(rows, proj0)), 'stale prefix after budget change')
+        check(np.array_equal(q.score(base).view(np.uint32), want), 'repeated request changed scores')
+        check(q.prefix_info()[0] == min(rows, proj0), 'prefix did not recover after budget change')
     for h in [plain] + cached:
         h.close()
+
+
+def pressure_tests(worker, lib, path, check):
+    """測試建置的 0c-neural：記憶體壓力通知一到就放掉前綴快取（閒置時也是），解除後下一鍵重建，分數都不變。
+
+    通知從 ZC_NEURAL_TEST_PRESSURE_FD 的 socket 注入，走跟 Windows／macOS 通知相同的 pressure_apply；
+    動作 3 讀回前綴快取（上次沿用列數、留著的列數、bytes）。"""
+    import socket
+    import subprocess
+    from contextlib import closing
+    from threading import Timer
+
+    ours, theirs = socket.socketpair()
+    with ours, theirs, closing(Qsel(lib, path, None, 1)) as plain:
+        ours.settimeout(10)
+        cmd = [worker, '--model', path, '--threads', '2', '--prefix-rows', '160']
+        env = dict(os.environ, ZC_NEURAL_TEST_PRESSURE_FD=str(theirs.fileno()))
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, pass_fds=[theirs.fileno()]) as p:
+            theirs.close()
+            # socket 的逾時管不到 stdin／stdout。worker 卡在回覆途中也要能離開阻塞的讀寫。
+            watchdog = Timer(30, p.kill)
+            try:
+                watchdog.start()
+                try:
+                    check_pressure(p, ours, plain, check)
+                finally:
+                    watchdog.cancel()
+                    watchdog.join()
+            finally:
+                if p.poll() is None:
+                    p.kill()  # Popen 離開 with 時會 wait
+
+
+def check_pressure(p, ours, plain, check):
+    seq = typing(np.random.default_rng(5), 4)
+    n = [0]
+
+    def read_exact(size):
+        data = p.stdout.read(size)
+        if len(data) != size:
+            raise EOFError(f'worker stopped or exceeded 30s, received {len(data)} of {size} bytes')
+        return data
+
+    def frame():
+        size = struct.unpack('<I', read_exact(4))[0]
+        return read_exact(size)
+
+    def call(op, body=b''):
+        n[0] += 1
+        payload = struct.pack('<IB', n[0], op) + body
+        p.stdin.write(struct.pack('<I', len(payload)) + payload)
+        p.stdin.flush()
+        reply = frame()
+        check(struct.unpack('<IB', reply[:5]) == (n[0], 0), f'worker refused action {op}')
+        return reply[5:]
+
+    def info():
+        reused, kept, nbytes = struct.unpack('<IIQ', call(3))
+        return reused, kept, nbytes
+
+    def score(x):
+        got = np.frombuffer(call(1, pack(x))[4:], np.float32).view(np.uint32)
+        check(np.array_equal(got, plain.score(x).view(np.uint32)), 'worker scores differ from the library')
+
+    def notify(level):  # 等 worker 處理完才回來
+        try:
+            ours.sendall(level)
+            check(ours.recv(1) == level, 'pressure notification not acknowledged')
+        except TimeoutError as error:
+            raise TimeoutError(f'worker did not acknowledge pressure level {level!r} within 10s') from error
+
+    check(frame()[:8] == b'0CNEURAL', 'test worker did not send ready')
+    for x in seq[:2]:
+        score(x)
+    reused, kept, nbytes = info()
+    check(reused > 0 and kept > 0 and nbytes > 0, f'prefix cache not in use before pressure: {reused, kept, nbytes}')
+    notify(b'1')  # 閒置時收到警告：不等下一次選字就放掉
+    check(info()[1:] == (0, 0), 'idle pressure did not release the prefix cache')
+    score(seq[2])
+    check(info() == (0, 0, 0), 'scoring under pressure kept a prefix')
+    notify(b'0')  # 解除：下一鍵重建快取，再下一鍵沿用
+    score(seq[2])
+    reused, kept, _ = info()
+    check(reused == 0 and kept > 0, f'prefix cache not rebuilt after pressure: {reused, kept}')
+    score(seq[3])
+    check(info()[0] > 0, 'prefix cache not reused after pressure cleared')
+    notify(b'1')
+    notify(b'0')
+    score(seq[3])  # 連續的通知不影響分數
+    p.stdin.close()  # 有注入通道開著時照常結束
+    check(p.wait(timeout=10) == 0, f'test worker exited {p.returncode}')
+    print('memory pressure: idle release, scoring under pressure, recovery')
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--lib', required=True)
+    ap.add_argument('--worker', help='make test 建的 0c-neural-test（QSEL_WORKER_TEST），測記憶體壓力')
     ap.add_argument('--cases', type=int, default=60)
     args = ap.parse_args()
     failures = []
@@ -227,6 +331,8 @@ def main():
                 check(rc == 0 and n.value == want.size and np.array_equal(out, got[0]), f'case {i}: packed (shift {shift})')
         print(f'{args.cases} random cases, largest relative difference from float64 {worst:.2e}')
         prefix_tests(args.lib, path, check)
+        if args.worker:
+            pressure_tests(args.worker, args.lib, path, check)
 
         # refused inputs
         x, _ = random_inputs(rng, vocab=CFG['vocab'], n_bases=CFG['n_bases'], max_syllables=6)

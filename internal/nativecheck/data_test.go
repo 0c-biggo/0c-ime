@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -224,4 +226,44 @@ func TestDataPack(t *testing.T) {
 		other, _ := dataFixture(t)
 		checkData(t, other, "", selection, false)
 	}
+}
+
+func TestDesktopBigram(t *testing.T) {
+	dir, m := dataFixture(t)
+	sys, err := lm.DecodeCompact(dataRead(t, dir, "lm.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var queries strings.Builder
+	sys.EachBigram(func(left, w string, p float64) { fmt.Fprintf(&queries, "?\t%s\t%s\n", left, w) })
+	if queries.Len() == 0 {
+		t.Fatal("missing bigrams")
+	}
+	run := func() []byte {
+		cmd := driver(t, "decode", "--data", dir)
+		cmd.Stdin = strings.NewReader(queries.String())
+		got, err := cmd.CombinedOutput()
+		if err != nil || bytes.Count(got, []byte("\n")) != sys.Bigrams()+1 {
+			t.Fatalf("%v %s", err, got)
+		}
+		return got
+	}
+	want := run()
+	write := func(b []byte) {
+		dataWrite(t, dir, "lm.bin", b)
+		m["files"].(map[string]any)["lm.bin"] = map[string]string{"sha256": englishpack.Sum(b)}
+		dataJSON(t, dir, m)
+	}
+	b := sys.EncodeDesktop()
+	write(b)
+	checkData(t, dir, "", "", false)
+	if got := run(); !bytes.Equal(got, want) {
+		t.Fatalf("v3 %s, v2 %s", got, want)
+	}
+	// 保留正確的資料包雜湊和 CRC，讓兩個讀取端實際驗證 18-bit 欄位。
+	id := len(b) - 4 - sys.Bigrams() - 4 - (18*sys.Bigrams()+7)/8
+	b[id], b[id+1] = 255, 255
+	binary.LittleEndian.PutUint32(b[len(b)-4:], crc32.ChecksumIEEE(b[:len(b)-4]))
+	write(b)
+	checkData(t, dir, "lm.bin", "", false)
 }
