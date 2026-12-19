@@ -163,7 +163,11 @@ static void check_dot(void) {
                             }
                         blocks++;
                     }
+#if QSEL_VNNI
+        printf("int16 block kernel out_i16 (x86 VNNI dispatch mode %d: 0 AVX2, 1 AVX512-VNNI, 3 EVEX-256): %ld shapes bit-identical to the int64 reference\n", vnni_mode_pick(), blocks);
+#else
         printf("int16 block kernel out_i16: %ld shapes bit-identical to the int64 reference\n", blocks);
+#endif
     }
     /* 已知值：D=1024、全 +32767 對全 +128／+128 */
     for (int i = 0; i < 1024; i++) w[i] = 32767, xh[i] = 128, xl[i] = 128;

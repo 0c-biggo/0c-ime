@@ -963,12 +963,165 @@ QSEL_DP_TARGET static void out_i16_dp(const int16_t *tab, const float *tsc, int 
 }
 #endif
 
+/* x86 VNNI（vpdpwssd：int16×int16 兩兩相加累進 int32，不飽和）：把 AVX2 版 2 條 madd＋2 條 add 併成 1 條。
+ * 逐列內積仍是精確整數：每條 int32 通道每步累加 2 個乘積，|w·hi|、|w·lo| ≤ 32767·128，D ≤ 4096 時通道總和 ≤ (D/16)·2^22 < 2^31，
+ * 之後轉 int64 再合併（h·256＋l），所以結果與 AVX2／參考逐位元相同。D 是 32 的倍數（檔案載入時檢查）。
+ * 偵測：AVX512-VNNI（512 位元；需 F、BW、VL、VNNI 與 OS 保存 ZMM）→ 無則 AVX2。
+ * QSEL_I16_VNNI=off（關）／512／256（強制；256 走 AVX512VL 的 256 位元 EVEX 編碼，演算法相同，測試用）。 */
+#if QSEL_AVX2 && ((defined(__GNUC__) && !defined(__clang__)) || defined(__clang__) || defined(_MSC_VER))
+#define QSEL_VNNI 1
+#else
+#define QSEL_VNNI 0
+#endif
+#if QSEL_VNNI
+#if defined(__GNUC__) || defined(__clang__)
+#define QSEL_T512 __attribute__((target("avx512f,avx512bw,avx512vl,avx512vnni")))
+#define QSEL_TEVEX __attribute__((target("avx512f,avx512vl,avx512vnni")))
+#else
+#define QSEL_T512
+#define QSEL_TEVEX
+#endif
+
+typedef void (*i16_tile_fn)(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *out);
+
+#define VNNI512_TILE(NAME, RB, PB)                                                                                              \
+    QSEL_T512 static void NAME(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *out) { \
+        __m512i h[RB][PB], l[RB][PB];                                                                                           \
+        for (int r = 0; r < RB; r++)                                                                                            \
+            for (int p = 0; p < PB; p++) h[r][p] = l[r][p] = _mm512_setzero_si512();                                            \
+        for (int k = 0; k < D; k += 32) {                                                                                       \
+            __m512i wv[RB];                                                                                                     \
+            for (int r = 0; r < RB; r++) wv[r] = _mm512_loadu_si512((const void *)(w[r] + k));                                  \
+            for (int p = 0; p < PB; p++) {                                                                                      \
+                __m512i a = _mm512_loadu_si512((const void *)(xh[p] + k)), b = _mm512_loadu_si512((const void *)(xl[p] + k)); \
+                for (int r = 0; r < RB; r++) {                                                                                  \
+                    h[r][p] = _mm512_dpwssd_epi32(h[r][p], wv[r], a);                                                           \
+                    l[r][p] = _mm512_dpwssd_epi32(l[r][p], wv[r], b);                                                           \
+                }                                                                                                               \
+            }                                                                                                                   \
+        }                                                                                                                       \
+        for (int r = 0; r < RB; r++)                                                                                            \
+            for (int p = 0; p < PB; p++) {                                                                                      \
+                __m512i hs = _mm512_add_epi64(_mm512_cvtepi32_epi64(_mm512_castsi512_si256(h[r][p])),                           \
+                                              _mm512_cvtepi32_epi64(_mm512_extracti64x4_epi64(h[r][p], 1)));                    \
+                __m512i ls = _mm512_add_epi64(_mm512_cvtepi32_epi64(_mm512_castsi512_si256(l[r][p])),                           \
+                                              _mm512_cvtepi32_epi64(_mm512_extracti64x4_epi64(l[r][p], 1)));                    \
+                out[r * PB + p] = _mm512_reduce_add_epi64(_mm512_add_epi64(_mm512_slli_epi64(hs, 8), ls));                      \
+            }                                                                                                                   \
+    }
+
+#define VNNI256_TILE(NAME, TGT, DPW, RB, PB)                                                                                    \
+    TGT static void NAME(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *out) {    \
+        __m256i h[RB][PB], l[RB][PB];                                                                                           \
+        for (int r = 0; r < RB; r++)                                                                                            \
+            for (int p = 0; p < PB; p++) h[r][p] = l[r][p] = _mm256_setzero_si256();                                            \
+        for (int k = 0; k < D; k += 16) {                                                                                       \
+            __m256i wv[RB];                                                                                                     \
+            for (int r = 0; r < RB; r++) wv[r] = _mm256_loadu_si256((const __m256i *)(w[r] + k));                               \
+            for (int p = 0; p < PB; p++) {                                                                                      \
+                __m256i a = _mm256_loadu_si256((const __m256i *)(xh[p] + k)), b = _mm256_loadu_si256((const __m256i *)(xl[p] + k)); \
+                for (int r = 0; r < RB; r++) {                                                                                  \
+                    h[r][p] = DPW(h[r][p], wv[r], a);                                                                           \
+                    l[r][p] = DPW(l[r][p], wv[r], b);                                                                           \
+                }                                                                                                               \
+            }                                                                                                                   \
+        }                                                                                                                       \
+        for (int r = 0; r < RB; r++)                                                                                            \
+            for (int p = 0; p < PB; p++) {                                                                                      \
+                __m256i hs = _mm256_add_epi64(_mm256_cvtepi32_epi64(_mm256_castsi256_si128(h[r][p])),                           \
+                                              _mm256_cvtepi32_epi64(_mm256_extracti128_si256(h[r][p], 1)));                     \
+                __m256i ls = _mm256_add_epi64(_mm256_cvtepi32_epi64(_mm256_castsi256_si128(l[r][p])),                           \
+                                              _mm256_cvtepi32_epi64(_mm256_extracti128_si256(l[r][p], 1)));                     \
+                __m256i v = _mm256_add_epi64(_mm256_slli_epi64(hs, 8), ls);                                                     \
+                __m128i t = _mm_add_epi64(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));                           \
+                out[r * PB + p] = (int64_t)_mm_cvtsi128_si64(t) + (int64_t)_mm_extract_epi64(t, 1);                             \
+            }                                                                                                                   \
+    }
+
+VNNI512_TILE(vnni512_t22, 2, 2)
+VNNI512_TILE(vnni512_t21, 2, 1)
+VNNI512_TILE(vnni512_t12, 1, 2)
+VNNI512_TILE(vnni512_t11, 1, 1)
+#define DPW_EVEX(a, b, c) _mm256_dpwssd_epi32(a, b, c)
+VNNI256_TILE(vnnie_t22, QSEL_TEVEX, DPW_EVEX, 2, 2)
+VNNI256_TILE(vnnie_t21, QSEL_TEVEX, DPW_EVEX, 2, 1)
+VNNI256_TILE(vnnie_t12, QSEL_TEVEX, DPW_EVEX, 1, 2)
+VNNI256_TILE(vnnie_t11, QSEL_TEVEX, DPW_EVEX, 1, 1)
+
+enum { VNNI_NONE = 0, VNNI_512 = 1, VNNI_EVEX = 3 };
+static int cpu_vnni_cap(int *has512, int *hasevex) {
+    *has512 = *hasevex = 0;
+#if defined(_MSC_VER)
+    int r[4];
+    __cpuid(r, 0);
+    int maxleaf = r[0];
+    if (maxleaf < 7) return 0;
+    __cpuid(r, 1);
+    if (!((r[2] >> 27) & 1) || !((r[2] >> 28) & 1)) return 0; /* OSXSAVE、AVX */
+    unsigned long long xcr = _xgetbv(0);
+    int zmm = (xcr & 0xE6) == 0xE6;
+    __cpuidex(r, 7, 0);
+    int f = (r[1] >> 16) & 1, bw = (r[1] >> 30) & 1, vl = (r[1] >> 31) & 1, vnni = (r[2] >> 11) & 1;
+    *has512 = zmm && f && bw && vl && vnni;
+    *hasevex = *has512;
+#else
+    __builtin_cpu_init();
+    *has512 = __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vl") &&
+              __builtin_cpu_supports("avx512vnni");
+    *hasevex = *has512;
+#endif
+    return 1;
+}
+static int vnni_mode_pick(void) {
+    static int mode = -1;
+    if (mode >= 0) return mode;
+    int c512, cevex;
+    mode = VNNI_NONE;
+    cpu_vnni_cap(&c512, &cevex);
+    const char *e = getenv("QSEL_I16_VNNI");
+    if (e && !strcmp(e, "off")) return mode;
+    if (e && !strcmp(e, "256")) mode = cevex ? VNNI_EVEX : VNNI_NONE;
+    else if (e && !strcmp(e, "512")) mode = c512 ? VNNI_512 : VNNI_NONE;
+    else mode = c512 ? VNNI_512 : VNNI_NONE;
+    return mode;
+}
+static void out_i16_vnni(int mode, const int16_t *tab, const float *tsc, int D, int nb, int P, const int16_t *ah, const int16_t *al,
+                         const float *asx, float *lg, int ld) {
+    i16_tile_fn t22, t21, t12, t11;
+    if (mode == VNNI_512) t22 = vnni512_t22, t21 = vnni512_t21, t12 = vnni512_t12, t11 = vnni512_t11;
+    else t22 = vnnie_t22, t21 = vnnie_t21, t12 = vnnie_t12, t11 = vnnie_t11;
+    for (int p0 = 0; p0 < P; p0 += 8) /* 8 個位置的活化（≤ 16 KB）留在 L1，表一次掃過（同 AVX2 版） */
+        for (int b = 0; b < nb; b += 2) {
+            int rb = nb - b < 2 ? nb - b : 2;
+            const int16_t *w[2] = {tab + (size_t)b * D, tab + (size_t)(b + 1) * D};
+            for (int p = p0; p < P && p < p0 + 8; p += 2) {
+                int pb = P - p < 2 ? P - p : 2;
+                const int16_t *xh[2] = {ah + (size_t)p * D, ah + (size_t)(p + 1) * D}, *xl[2] = {al + (size_t)p * D, al + (size_t)(p + 1) * D};
+                int64_t d[4];
+                if (rb == 2) (pb == 2 ? t22 : t21)(w, xh, xl, D, d);
+                else (pb == 2 ? t12 : t11)(w, xh, xl, D, d);
+                for (int r = 0; r < rb; r++)
+                    for (int q = 0; q < pb; q++) lg[(size_t)(p + q) * ld + b + r] = (float)d[r * pb + q] * tsc[b + r] * asx[p + q];
+            }
+        }
+}
+#endif /* QSEL_VNNI */
+
 static void out_i16(const int16_t *tab, const float *tsc, int D, int nb, int P, const int16_t *ah, const int16_t *al, const float *asx, float *lg,
                     int ld) {
 #if QSEL_NEON && (defined(__linux__) || defined(__APPLE__))
     if (have_dotprod()) {
         out_i16_dp(tab, tsc, D, nb, P, ah, al, asx, lg, ld);
         return;
+    }
+#endif
+#if QSEL_VNNI
+    {
+        int vm = vnni_mode_pick();
+        if (vm) {
+            out_i16_vnni(vm, tab, tsc, D, nb, P, ah, al, asx, lg, ld);
+            return;
+        }
     }
 #endif
 #if QSEL_AVX2 || QSEL_NEON || QSEL_SSE2
