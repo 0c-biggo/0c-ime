@@ -1,9 +1,11 @@
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE 1 // 讓 Darwin 的 fcntl.h 宣告 O_NOFOLLOW
 #else
+#define _DEFAULT_SOURCE 1
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "files.h"
+#include "unseal.h"
 #include <string.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -15,6 +17,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/mman.h>
 #ifdef __linux__
 _Static_assert(sizeof(off_t) >= 8, "32-bit file offsets can cause EOVERFLOW in readdir");
 #endif
@@ -28,13 +31,13 @@ char *zc_pack_path(const char *dir, const char *name) {
     return path;
 }
 
-FILE *zc_pack_regular(const char *path, uint64_t *size, bool no_links) {
+static FILE *open_regular(const char *path, uint64_t *size, bool no_links, bool dictionary) {
     if (!path) return NULL;
 #ifdef _WIN32
     wchar_t *name=zc_wide(path);
     if (!name) return NULL;
     if (no_links && (GetFileAttributesW(name)&FILE_ATTRIBUTE_REPARSE_POINT)) { free(name); return NULL; }
-    FILE *f=_wfopen(name,L"rbN");
+    FILE *f=_wfopen(name,dictionary ? L"rbNS" : L"rbN");
     free(name);
     if (!f) return NULL;
     struct _stat64 st;
@@ -44,6 +47,7 @@ FILE *zc_pack_regular(const char *path, uint64_t *size, bool no_links) {
     }
     fclose(f);
 #else
+    (void)dictionary;
     int fd=open(path,O_RDONLY|O_NONBLOCK|O_CLOEXEC|(no_links ? O_NOFOLLOW : 0));
     if (fd<0) return NULL;
     struct stat st;
@@ -57,20 +61,92 @@ FILE *zc_pack_regular(const char *path, uint64_t *size, bool no_links) {
     return NULL;
 }
 
+FILE *zc_pack_regular(const char *path, uint64_t *size, bool no_links) {
+    return open_regular(path,size,no_links,false);
+}
+
+static void *read_stream(FILE *f, size_t size, bool dictionary) {
+    char *buf=malloc(size);
+    // 舊版封裝或無法映射時才需常駐副本。不要逐出唯讀映射使用的檔案頁。
+#ifdef __APPLE__
+    if (dictionary && buf) (void)fcntl(fileno(f),F_NOCACHE,1);
+#endif
+    if (buf && (fread(buf,1,size,f)!=size || fgetc(f)!=EOF || ferror(f))) {
+        free(buf);
+        buf=NULL;
+    }
+#if defined(__linux__) && defined(POSIX_FADV_DONTNEED)
+    if (dictionary && buf) (void)posix_fadvise(fileno(f),0,0,POSIX_FADV_DONTNEED);
+#endif
+    (void)dictionary;
+    return buf;
+}
+
 void *zc_pack_read(const char *dir, const char *name, size_t limit, bool no_links, size_t *bytes) {
     char *path=zc_pack_path(dir,name);
     uint64_t size;
     FILE *f=zc_pack_regular(path,&size,no_links);
     free(path);
     if (!f) return NULL;
-    char *buf=size<=limit ? malloc((size_t)size) : NULL;
-    if (buf && (fread(buf,1,(size_t)size,f)!=size || fgetc(f)!=EOF || ferror(f))) {
-        free(buf);
-        buf=NULL;
-    }
+    void *buf=size<=limit ? read_stream(f,(size_t)size,false) : NULL;
     fclose(f);
     *bytes=(size_t)size;
     return buf;
+}
+
+static const uint8_t *map_dictionary(FILE *f, size_t size) {
+#ifdef _WIN32
+    HANDLE file=(HANDLE)_get_osfhandle(_fileno(f));
+    HANDLE section=CreateFileMappingW(file,NULL,PAGE_READONLY,0,0,NULL);
+    if (!section) return NULL;
+    const uint8_t *p=MapViewOfFile(section,FILE_MAP_READ,0,0,size);
+    CloseHandle(section);
+    return p;
+#else
+    void *p=mmap(NULL,size,PROT_READ,MAP_PRIVATE,fileno(f),0);
+    return p==MAP_FAILED ? NULL : p;
+#endif
+}
+
+void zc_dictionary_close(zc_dictionary *d) {
+    if (d->mapping) {
+#ifdef _WIN32
+        UnmapViewOfFile(d->mapping);
+#else
+        munmap((void *)d->mapping,d->bytes);
+#endif
+    }
+    free(d->heap);
+    *d=(zc_dictionary){0};
+}
+
+bool zc_dictionary_open(zc_dictionary *d, const char *dir, const char *name, size_t limit, bool no_links) {
+    char *path=zc_pack_path(dir,name);
+    uint64_t size;
+    FILE *f=open_regular(path,&size,no_links,true);
+    free(path);
+    if (!f) return false;
+    if (size<=limit) {
+        d->mapping=map_dictionary(f,(size_t)size);
+        d->bytes=(size_t)size;
+        // 映射不移動檔案位置。沿用同一個已檢查的檔案，舊包不對映射寫入。
+        if (!d->mapping || zc_is_sealed(d->mapping,d->bytes)) {
+            zc_dictionary_close(d);
+            d->bytes=(size_t)size;
+            d->heap=read_stream(f,d->bytes,true);
+        }
+    }
+    fclose(f);
+    return d->mapping || d->heap;
+}
+
+void zc_dictionary_ready(const zc_dictionary *d) {
+#ifdef __linux__
+    // 雜湊、CRC 與欄位檢查掃過整份字典。只卸掉本程序的映射頁，保留檔案快取。
+    if (d->mapping) (void)madvise((void *)d->mapping,d->bytes,MADV_DONTNEED);
+#else
+    (void)d;
+#endif
 }
 
 bool zc_pack_matches(yyjson_val *field, const uint8_t digest[32]) {

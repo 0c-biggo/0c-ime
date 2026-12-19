@@ -85,11 +85,10 @@ static bool apply(uint8_t *p, size_t n, const uint8_t *iv) {
 #endif
 
 const uint8_t *zc_unseal(uint8_t *data, size_t *size) {
-    static const uint8_t magic[]={'0','c','D','A','T','A',0,1};
     if (!data || !size) return NULL;
-    if (*size<sizeof(magic) || memcmp(data,magic,sizeof(magic))) return data;
-    size_t header=sizeof(magic)+16;
-    if (*size<header || !apply(data+header,*size-header,data+sizeof(magic))) return NULL;
+    if (!zc_is_sealed(data,*size)) return data;
+    size_t header=ZC_SEAL_MAGIC_SIZE+16;
+    if (*size<header || !apply(data+header,*size-header,data+ZC_SEAL_MAGIC_SIZE)) return NULL;
     *size-=header;
     return data+header;
 }

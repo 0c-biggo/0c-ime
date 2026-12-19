@@ -1544,6 +1544,8 @@ static bool remember_completion(zc_session *s, zc_completion c, size_t start) {
 }
 
 static bool tail_suggestion(zc_session *s, size_t a) {
+    bool rewrite=s->preview || s->d->tuning.rewrite_prefix;
+    if (s->opt.chinese_completion_off && !rewrite) return true;
     size_t last=s->count-1, start=s->path[last].start;
     for (size_t i=start; i<s->n; ++i) if (*s->cells[i].fixed) return true;
     size_t first=last;
@@ -1598,11 +1600,13 @@ static bool tail_suggestion(zc_session *s, size_t a) {
     }
     free(choices);
     if (best.confidence>0) {
+        // Tab 要求同音改寫預覽時也不能把已停用的續字存成可接受的建議。
+        if (s->opt.chinese_completion_off) return true;
         s->suffix_offset=zc_slice(best.entry,0,s->n-start).bytes;
         s->suggestion=copy_word(best.entry);
         return s->suggestion && remember_completion(s,best,start);
     }
-    if (!s->preview && !s->d->tuning.rewrite_prefix) return true;
+    if (!rewrite) return true;
     // 同音改寫必須由 Tab 要求。只從分詞邊界起算，不能跨手選鎖或字面文字。
     size_t from=first;
     for (size_t i=first; i<=last; ++i) {

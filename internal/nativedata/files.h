@@ -10,6 +10,15 @@
 char *zc_pack_path(const char *dir, const char *name);
 FILE *zc_pack_regular(const char *path, uint64_t *size, bool no_links);
 void *zc_pack_read(const char *dir, const char *name, size_t limit, bool no_links, size_t *bytes);
+// 兩種儲存方式只會有一種。映射保留完整檔長，舊包在 heap 副本上解封。
+typedef struct {
+    const uint8_t *mapping;
+    uint8_t *heap;
+    size_t bytes;
+} zc_dictionary;
+bool zc_dictionary_open(zc_dictionary *d, const char *dir, const char *name, size_t limit, bool no_links);
+void zc_dictionary_ready(const zc_dictionary *d);
+void zc_dictionary_close(zc_dictionary *d);
 bool zc_pack_matches(yyjson_val *field, const uint8_t digest[32]);
 
 typedef enum { ZC_DIR_ERROR, ZC_DIR_ABSENT, ZC_DIR_PRESENT } zc_dir_status;

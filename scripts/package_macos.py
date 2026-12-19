@@ -104,21 +104,20 @@ def build(args):
         # 設定程式把它填進範例。簽章（developer_id_sign 逐一簽 App 內的 Mach-O）與公證跟著 App。
         mcp = Path(temp) / "0c-mcp"
         subprocess.run([args.go, "build", "-trimpath", "-o", str(mcp), "./cmd/0c-mcp"], cwd=ROOT, check=True, env=target)
-        # 字典在簽章前混淆：app 的 ad-hoc 簽章涵蓋 Resources，之後不能再改內容。
-        sealed = Path(temp) / "sealed-data"
-        shutil.copytree(data, sealed)
+        # 字典在簽章前轉檔：app 的 ad-hoc 簽章涵蓋 Resources，之後不能再改內容。
+        staged = Path(temp) / "staged-data"
+        shutil.copytree(data, staged)
         # 使用模型副本核對原有綁定；打包不修改來源紀錄或重新配對模型。
         neural = Path(temp) / "neural" if args.neural else None
         if neural:
             shutil.copytree(args.neural, neural)
-        shipped_manifest = prepare_shipped_data(sealed, neural, public=not args.preview)
+        shipped_manifest = prepare_shipped_data(staged, neural, public=not args.preview, go=args.go)
         if neural and not args.preview:  # #180：公開包內建 Hugging Face 公開版，配對出貨字典
-            hf_models.check_shipped(neural, sealed)
-        copy_english(sealed, sealed, args.go)
-        subprocess.run([args.go, "run", "./cmd/0c-compile", "-seal", str(sealed)], cwd=ROOT, check=True)
+            hf_models.check_shipped(neural, staged)
+        copy_english(staged, staged, args.go)
         # App 內附一份 0c-update 與排程 plist，以 SMAppService 註冊（系統設定顯示「靈犀注音」，#25）；
         # 套件根目錄的 0c-update 照舊供安裝與一行安裝使用。
-        make = ["make", "-C", str(PLATFORM), "-B", "app", f"DATA_DIR={sealed}", f"UPDATER={stage / '0c-update'}",
+        make = ["make", "-C", str(PLATFORM), "-B", "app", f"DATA_DIR={staged}", f"UPDATER={stage / '0c-update'}",
                 f"AGENT_INTERVAL={60 if args.e2etest and not args.production_timing else 900}",
                 f"BUNDLE_VERSION={bundle_version(args.version)}", f"SHORT_VERSION={short_version(args.version)}",
                 f"BUILD_VERSION={args.version}", f"MCP={mcp}", f"ARCH={MACHINE[args.arch]}"]
@@ -127,7 +126,7 @@ def build(args):
         if settings_app:
             make.append(f"SETTINGS_APP={settings_app.resolve()}")
         subprocess.run(make, check=True)
-        subprocess.run([str(PLATFORM / "build/0c-server"), "-check-data", "-data", str(sealed)], check=True)
+        subprocess.run([str(PLATFORM / "build/0c-server"), "-check-data", "-data", str(staged)], check=True)
         # ditto keeps the signature intact; the bundle contains no links.
         subprocess.run(["ditto", str(PLATFORM / "build/0c.app"), str(stage / "0c.app")], check=True)
         if args.sign_identity:

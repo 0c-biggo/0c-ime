@@ -30,6 +30,8 @@ func keywords(key string) []string {
 		return []string{"選字", "前面", "後面"}
 	case "advance-after-select":
 		return []string{"候選", "移動"}
+	case "chinese-completion":
+		return []string{"Tab", "補字", "聯想", "預測", "自動完成", "續字"}
 	case "right-accepts-rewrite":
 		return []string{"右鍵", "方向鍵", "補全", "同音", "替換", "修正"}
 	case "candidate-size": // #396：家人眼力不好想放大候選字

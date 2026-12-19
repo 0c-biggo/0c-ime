@@ -15,12 +15,12 @@ import (
 func TestDefaultsMissingFieldsAndRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := Path(filepath.Join(dir, "user.json"))
-	if s, err := Load(path); err != nil || s != freshSettings() || s.Selection != Neural || s.Punctuation || !s.DocumentContext {
+	if s, err := Load(path); err != nil || s != freshSettings() || s.Selection != Neural || s.Punctuation || !s.DocumentContext || !s.ChineseCompletion {
 		t.Fatalf("缺檔應回預設值：%+v %v", s, err)
 	}
 	os.WriteFile(path, []byte(`{"selection":"statistical"}`), 0o600)
 	s, err := Load(path)
-	if err != nil || s.Selection != Statistical || s.Punctuation || !s.DocumentContext {
+	if err != nil || s.Selection != Statistical || s.Punctuation || !s.DocumentContext || !s.ChineseCompletion {
 		t.Fatalf("缺漏欄位應沿用預設值：%+v %v", s, err)
 	}
 	if err = s.Set("punctuation", "on"); err != nil {
@@ -31,6 +31,32 @@ func TestDefaultsMissingFieldsAndRoundTrip(t *testing.T) {
 	}
 	if back, _ := Load(path); back != s {
 		t.Fatalf("來回不一致：%+v", back)
+	}
+}
+
+func TestChineseCompletionIsIndependent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	if err := os.WriteFile(path, []byte(`{"english_autocomplete":true,"right_accepts_rewrite":true,"future":42}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"off", "on"} {
+		s, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Set("chinese-completion", value); err != nil {
+			t.Fatal(err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(path)
+		if err != nil || got.ChineseCompletion != (value == "on") || !got.EnglishAutocomplete || !got.RightAcceptsRewrite || got.Selection != Neural {
+			t.Fatalf("%s: %+v %v", value, got, err)
+		}
+		if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), `"future": 42`) {
+			t.Fatalf("其他欄位未保留：%s %v", b, err)
+		}
 	}
 }
 
@@ -410,7 +436,7 @@ func TestCorruptFileIsReportedAndCanBeQuarantined(t *testing.T) {
 func TestItemsListEveryKeyWithCurrentValue(t *testing.T) {
 	s := Default()
 	items := s.Items()
-	want := 27 + len(fuzzy.Pairs()) + len(ruleSpecs()) // 含 right-accepts-rewrite、 simplified-hotkey（#192）、toneless（#150）、shift-symbol-halfwidth（#258）、cjk-latin-space（#273；#365 擴成三選一，沒有多一項）、zhuyin-error-hint（#300）、shift-tap-ms（#319）、personal-learning（#297）
+	want := 28 + len(fuzzy.Pairs()) + len(ruleSpecs()) // 含 right-accepts-rewrite、 simplified-hotkey（#192）、toneless（#150）、shift-symbol-halfwidth（#258）、cjk-latin-space（#273；#365 擴成三選一，沒有多一項）、zhuyin-error-hint（#300）、shift-tap-ms（#319）、personal-learning（#297）
 	if CapsLockEnglishSetting(runtime.GOOS) {
 		want++ // caps-lock-english（#173）只有 Windows、Linux
 	}

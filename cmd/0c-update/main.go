@@ -86,6 +86,7 @@ func listSettings(w io.Writer, r settings.Report, path string) {
 	fmt.Fprintf(w, "mixed-input=%s（中英混打，試用；off 使用手動中英切換）\n", onOff(s.MixedInput))
 	fmt.Fprintf(w, "candidate-cursor=%s（修改游標前方／後方字詞）\n", s.CandidateCursor)
 	fmt.Fprintf(w, "advance-after-select=%s（選字後游標移到下一個字）\n", onOff(s.AdvanceAfterSelect))
+	fmt.Fprintf(w, "chinese-completion=%s（顯示中文補全提示）\n", onOff(s.ChineseCompletion))
 	fmt.Fprintf(w, "right-accepts-rewrite=%s（游標在組字最後時 → 也接受會改已打文字的建議，同 Tab；off 只有 Tab 能接受）\n", onOff(s.RightAcceptsRewrite))
 	fmt.Fprintf(w, "candidate-layout=%s（選字排列）\nemoji-shortcut=%s（表情自選快捷鍵）\n", s.CandidateLayout, s.EmojiShortcut)
 	fmt.Fprintf(w, "emoji-equals-first=%s（將 = 放在 Emoji 第一項）\n", onOff(s.EmojiEqualsFirst))

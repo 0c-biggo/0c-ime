@@ -125,6 +125,16 @@ func TestNativeCLI(t *testing.T) {
 			t.Fatalf("標準注音應暫停聲調選填：%s", got)
 		}
 	})
+	t.Run("chinese-completion", func(t *testing.T) {
+		record := filepath.Join(t.TempDir(), "completion.jsonl")
+		got := run(t, "a86qi6\n:k Tab\n\n:q\n", "-chinese-completion=false", "-record", record)
+		if !strings.Contains(got, "提交：麻婆") || strings.Contains(got, "豆腐") {
+			t.Fatal(got)
+		}
+		if raw, err := os.ReadFile(record); err != nil || !bytes.Contains(raw, []byte("-chinese-completion=false")) {
+			t.Fatalf("缺少重播設定 %v\n%s", err, raw)
+		}
+	})
 	t.Run("right-accepts-rewrite", func(t *testing.T) {
 		keys := "recieve\n:k Right\n\n:q\n"
 		if got := run(t, keys, "-mixed-input"); !strings.Contains(got, "提交：recieve") {

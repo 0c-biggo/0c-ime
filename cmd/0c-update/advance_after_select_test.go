@@ -8,14 +8,18 @@ import (
 
 // #133：「選字後游標移到下一個字」經 settings --json 給設定程式；引擎載入的值不同時標示待套用。
 func TestAdvanceAfterSelectContractReportsPendingAndUnknownRuntime(t *testing.T) {
-	testSelectionToggle(t, "advance-after-select", "advance_after_select", "選字後游標移到下一個字")
+	testSelectionToggle(t, "advance-after-select", "advance_after_select", "選字後游標移到下一個字", "off")
 }
 
 func TestRightAcceptsRewriteContractReportsPendingAndUnknownRuntime(t *testing.T) {
-	testSelectionToggle(t, "right-accepts-rewrite", "right_accepts_rewrite", "→ 也接受改字建議")
+	testSelectionToggle(t, "right-accepts-rewrite", "right_accepts_rewrite", "→ 也接受改字建議", "off")
 }
 
-func testSelectionToggle(t *testing.T, key, field, label string) {
+func TestChineseCompletionContractReportsPendingAndUnknownRuntime(t *testing.T) {
+	testSelectionToggle(t, "chinese-completion", "chinese_completion", "顯示中文補全提示", "on")
+}
+
+func testSelectionToggle(t *testing.T, key, field, label, defaultValue string) {
 	t.Helper()
 	base := t.TempDir()
 	writeSettings(t, base, `{"`+field+`":true}`)
@@ -35,7 +39,7 @@ func testSelectionToggle(t *testing.T, key, field, label string) {
 	}
 	for _, it := range settings.Default().Items() {
 		if it.Key == key {
-			if it.Value != "off" || it.Default != "off" || it.Label != label || it.Description == "" {
+			if it.Value != defaultValue || it.Default != defaultValue || it.Label != label || it.Description == "" {
 				t.Fatalf("UI contract: %+v", it)
 			}
 			return

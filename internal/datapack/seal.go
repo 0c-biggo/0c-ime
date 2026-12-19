@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 )
 
-// 隨套件出貨的字典以 AES-256-CTR 混淆，提高直接擷取的門檻。引擎在本機必須能讀，
+// 舊版套件的字典以 AES-256-CTR 混淆，提高直接擷取的門檻。引擎在本機必須能讀，
 // 金鑰隨程式出貨，這不是保密；manifest.json 維持明文與明文雜湊，字典配對不受影響。
 var sealMagic = []byte("0cDATA\x00\x01")
 
@@ -61,7 +61,7 @@ func unseal(b []byte) ([]byte, error) {
 	return body, nil
 }
 
-// SealDir 就地混淆資料包目錄中的字典檔（打包時使用）；manifest.json 不動。
+// SealDir 就地混淆資料包目錄中的字典檔（舊版格式）；manifest.json 不動。
 func SealDir(dir string) error {
 	names := append([]string(nil), SealedFiles...)
 	// 英文資料包的 words.bin；詞頻包（格式 2，#358）的詞對 bigram.bin 一併混淆。

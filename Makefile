@@ -269,6 +269,13 @@ define install_template
 install -d $(dir $(DESTDIR)$(2)) && sed $(3) $(1) > $(DESTDIR)$(2) && chmod 644 $(DESTDIR)$(2)
 endef
 
+# 換掉執行中程式映射的檔案（引擎 mmap 的字典、Fcitx5 dlopen 的 lib0c.so）：同目錄暫存檔再 rename，舊程序留在原 inode。
+# cp、install 都就地覆寫同一個 inode，已驗證的內容會在執行中改變，檔案變短時讀到結尾外還會 SIGBUS。
+# $(1) 來源、$(2) 安裝位置（都是 shell 字串，可引用變數）、$(3) 權限。
+define atomic_install
+d=$$(dirname $(2)) && install -d "$$d" && tmp=$$(mktemp "$$d/.0c-install.XXXXXX") && { install -m$(3) $(1) "$$tmp" && mv -fT -- "$$tmp" $(2) || { rm -f "$$tmp"; false; }; }
+endef
+
 .PHONY: build build-server build-go build-neural build-fcitx5 build-settings install uninstall check-version
 
 build: build-server build-go $(if $(filter 1,$(NEURAL)),build-neural) $(if $(filter 1,$(FCITX5)),build-fcitx5) $(if $(filter 1,$(SETTINGS)),$(if $(SETTINGS_BIN),,build-settings))
@@ -308,9 +315,16 @@ install: check-version
 		echo '$(ZC_UPDATE_LINK) 已是別的 0c-update（例如官網安裝），不覆蓋；系統安裝的在 $(ZC_LIBEXEC)/0c-update' >&2; \
 	else install -d $(DESTDIR)$(BINDIR) && ln -sfr $(DESTDIR)$(ZC_LIBEXEC)/0c-update $(ZC_UPDATE_LINK); fi
 	$(foreach m,0c-update 0c-mcp,$(call install_template,platforms/linux-system/man/$(m).1.in,$(MANDIR)/man1/$(m).1,-e 's|@VERSION@|$(VERSION)|g' -e 's|@DATE@|$(MAN_DATE)|g') &&) true
-	install -d $(DESTDIR)$(ZC_SHARE)/data
-	cp -R --no-preserve=mode,ownership '$(DATA)/.' $(DESTDIR)$(ZC_SHARE)/data/
-	chmod -R u=rwX,go=rX $(DESTDIR)$(ZC_SHARE)/data
+	@# 完整列出字典才開始逐檔原子替換，避免管線吞掉 find 的錯誤。全部成功才換 manifest.json。
+	@set -e; src='$(DATA)'; dst='$(DESTDIR)$(ZC_SHARE)/data'; \
+	list=$$(mktemp); trap 'rm -f "$$list"' EXIT; \
+	(CDPATH= cd "$$src" && find . -type f ! -path ./manifest.json -print0) > "$$list"; \
+	install -d -m755 "$$dst"; \
+	xargs -0 -r sh -c 'src=$$1; dst=$$2; shift 2; for f do \
+		$(call atomic_install,"$$src/$$f","$$dst/$$f",644) || exit 1; \
+	done' sh "$$src" "$$dst" < "$$list"; \
+	$(call atomic_install,"$$src/manifest.json","$$dst/manifest.json",644)
+	find $(DESTDIR)$(ZC_SHARE)/data -type d -exec chmod 755 {} +
 ifneq ($(wildcard $(PAIRING_LOCK)),)
 	install -Dm644 '$(PAIRING_LOCK)' $(DESTDIR)$(ZC_SHARE)/neural/pairing.lock.json
 	@grep -q "$$(sha256sum '$(DATA)/manifest.json' | cut -d' ' -f1)" '$(PAIRING_LOCK)' || echo '注意：$(PAIRING_LOCK) 不是 $(DATA) 的配對清單，下載的模型不會啟用' >&2
@@ -321,7 +335,7 @@ endif
 	chmod 644 $(DESTDIR)$(ZC_SHARE)/distribution.json
 	$(foreach i,0c-zhuyin 0c-english,install -Dm644 platforms/linux-fcitx5/icons/$(i).svg $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/scalable/status/$(i).svg &&) true
 ifeq ($(FCITX5),1)
-	install -Dm644 $(SYSBUILD)/fcitx5/lib0c.so $(DESTDIR)$(FCITX5_ADDONDIR)/lib0c.so
+	$(call atomic_install,$(SYSBUILD)/fcitx5/lib0c.so,$(DESTDIR)$(FCITX5_ADDONDIR)/lib0c.so,644)
 	$(call install_template,platforms/linux-fcitx5/0c-addon.conf,$(DATAROOTDIR)/fcitx5/addon/0c.conf,'s|^Library=lib0c$$|Library=$(FCITX5_LIBRARY)|')
 	install -Dm644 platforms/linux-fcitx5/0c-im.conf $(DESTDIR)$(DATAROOTDIR)/fcitx5/inputmethod/zuin.conf
 endif

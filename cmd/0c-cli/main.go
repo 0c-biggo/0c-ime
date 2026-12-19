@@ -62,6 +62,7 @@ func run() (err error) {
 	shiftSymbolHalfwidth := flag.Bool("shift-symbol-halfwidth", false, "注音模式的 Shift＋符號鍵打半形（#258），全形改用 Ctrl＋符號或 ↓。重播需使用相同開關")
 	allSymbolsHalfwidth := flag.Bool("all-symbols-halfwidth", false, "注音模式所有符號鍵打按鍵上的半形字元（#282，同設定 shift-symbol-halfwidth all），Ctrl＋標點固定開，漢語拼音和小鶴雙拼仍可使用聲調選填。重播需使用相同開關")
 	advanceAfterSelect := flag.Bool("advance-after-select", false, "選字後游標移到所選詞後面（前方模式往後移一個字）。重播需使用相同開關")
+	chineseCompletion := flag.Bool("chinese-completion", true, "顯示中文補全提示。重播需使用相同開關")
 	rightAcceptsRewrite := flag.Bool("right-accepts-rewrite", false, "游標在組字最後時 → 也接受會改已打文字的建議（同音替換、次佳提示、拼字修正），同 Tab。重播需使用相同開關")
 	candidateCursor := flag.String("candidate-cursor", "after", "修改字詞的位置：after（游標後方）或 before（游標前方）。重播需使用相同設定")
 	outputSimplified := flag.Bool("output-simplified", false, "送出時轉成簡體字（組字與候選仍是繁體）")
@@ -87,6 +88,7 @@ func run() (err error) {
 	opts.EscKeepComposition = !*escClear
 	opts.SpaceInsertsSpace = !*spaceSelects
 	opts.AdvanceAfterSelect = *advanceAfterSelect
+	opts.ChineseCompletionOff = !*chineseCompletion
 	opts.RightAcceptsRewrite = *rightAcceptsRewrite
 	if *candidateCursor != "after" && *candidateCursor != "before" {
 		return fmt.Errorf("未知的修改字詞位置 %q（before、after）", *candidateCursor)
@@ -169,6 +171,9 @@ func run() (err error) {
 		}
 		if *advanceAfterSelect {
 			fmt.Fprintln(rec, "# 重播需要相同的選字後游標設定：0c-cli -advance-after-select")
+		}
+		if !*chineseCompletion {
+			fmt.Fprintln(rec, "# 重播需要相同的中文補全設定：0c-cli -chinese-completion=false")
 		}
 		if *rightAcceptsRewrite {
 			fmt.Fprintln(rec, "# 重播需要相同的 → 接受改字建議設定：0c-cli -right-accepts-rewrite")

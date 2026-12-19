@@ -66,9 +66,13 @@ $(BUILD)/qsel_sizes_test: qsel_sizes_test.c $(SRC)
 $(BUILD)/qsel_bench: qsel_bench.c $(QSEL_OBJS)
 	$(CC) $(CFLAGS) -o $@ qsel_bench.c $(QSEL_OBJS) $(LDLIBS)
 
-test: $(BUILD)/libqsel.so $(BUILD)/qsel_sizes_test
+# 測試用 worker：多了注入記憶體壓力與回報前綴快取的動作 3（worker.c 的 QSEL_WORKER_TEST），出貨的 worker 沒有。
+$(BUILD)/0c-neural-test: $(WORKER_SOURCES) $(QSEL_OBJS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DQSEL_WORKER_TEST -o $@ worker.c $(QSEL_OBJS) $(LDLIBS)
+
+test: $(BUILD)/libqsel.so $(BUILD)/qsel_sizes_test $(BUILD)/0c-neural-test
 	$(BUILD)/qsel_sizes_test
-	$(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so
+	$(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so --worker $(BUILD)/0c-neural-test
 ifneq ($(filter x86_64-%,$(ARCH)),)
 	QSEL_NO_AVX2=1 $(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so
 endif

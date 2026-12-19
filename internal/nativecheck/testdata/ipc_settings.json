@@ -2,6 +2,7 @@
   "common": {
     "advance_after_select": "false",
     "api_state": "off",
+    "chinese_completion": "true",
     "composing": "0",
     "connections": "1",
     "ctrl_punctuation_keys": ",.';?!:()",

@@ -8,10 +8,17 @@
 
 struct zc_lm {
     column words, off, uni, left, right, q;
+    bool packed;
     double floor[ZC_CUSTOM_LENGTH+1];
 };
 
 static uint32_t right_at(const zc_lm *l, size_t i) {
+    if (l->packed) {
+        // v3 每四筆九個位元組。最後一筆仍只讀三個位元組，不越過欄尾。
+        const uint8_t *p = l->right.data + (2*i + i/4);
+        uint32_t bits = u16(p) | ((uint32_t)p[2] << 16);
+        return (bits >> (2*(i%4))) & 0x3ffffu;
+    }
     const uint8_t *p = l->right.data + 3*i;
     return u16(p) | ((uint32_t)p[2] << 16);
 }
@@ -26,8 +33,11 @@ static int compare(const zc_lm *l, size_t i, const char *w, size_t bytes) {
 
 static bool validate(const zc_lm *l) {
     size_t n = l->uni.count;
-    if (n >= (1u << 24) || l->off.count != n+1 || l->left.count != n+1 ||
-        l->right.count % 3 || l->right.count / 3 != l->q.count ||
+    uint64_t count = l->q.count;
+    uint64_t bytes = l->packed ? (18*count+7)/8 : 3*count;
+    if (n >= (1u << 24) || (l->packed && n > (1u << 18)) || l->off.count != n+1 || l->left.count != n+1 ||
+        l->right.count != bytes ||
+        (l->packed && count%4 && (l->right.data[bytes-1] >> (2*(count%4)))) ||
         u32(l->left.data) || u32(l->off.data) ||
         u32(l->left.data + 4*n) != l->q.count ||
         u32(l->off.data + 4*n) != l->words.count) return false;
@@ -112,7 +122,8 @@ zc_lm *zc_lm_open(const void *data, size_t size) {
         {&l->words, 1}, {&l->off, 4}, {&l->uni, 4},
         {&l->left, 4}, {&l->right, 1}, {&l->q, 1}
     };
-    if (!zc_columns(data, size, "ZUINLM\0", 2, fields, sizeof(fields)/sizeof(*fields)) ||
+    l->packed = data && size >= 12 && u32((const uint8_t *)data+8) == 3;
+    if (!zc_columns(data, size, "ZUINLM\0", l->packed ? 3 : 2, fields, sizeof(fields)/sizeof(*fields)) ||
         !validate(l) || !word_floors(l)) {
         free(l);
         return NULL;

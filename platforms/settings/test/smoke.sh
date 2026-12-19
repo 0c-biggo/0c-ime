@@ -275,7 +275,7 @@ if window_up; then
   check "英文自動補字開關可改回 off" grep -q '"english_autocomplete": false' "$(settings_of live)"
 else bad "live/mode 視窗沒有出現"; cat /tmp/app-live-mode.log; fi
 stop_app
-# 「選字」：選字排列、整頁預覽、選字鍵、每頁候選數、選字方式、依前文選字 → 空白鍵選字、修改字詞的位置 → 選字後游標、改字建議 → Esc。
+# 「選字」：選字排列、整頁預覽、選字鍵、每頁候選數、選字方式、依前文選字 → 空白鍵選字、修改字詞的位置 → 選字後游標、中文補全、改字建議 → Esc。
 launch live candidates
 if window_up; then
   ready
@@ -292,6 +292,14 @@ if window_up; then
   import -window root "$OUT/advance-after-select-on.png"
   press space
   check "選字後游標開關可改回 off" grep -q '"advance_after_select": false' "$(settings_of live)"
+  # 中文補全預設開啟，和改字建議分開設定。
+  press Tab space
+  check "中文補全提示可關閉" grep -q '"chinese_completion": false' "$(settings_of live)"
+  # 讓整列說明捲進畫面，再把焦點移回中文補全。
+  xdotool key --delay 150 Tab shift+Tab
+  import -window root "$OUT/chinese-completion-off.png"
+  press space
+  check "中文補全提示可重新開啟" grep -q '"chinese_completion": true' "$(settings_of live)"
   # GitHub #121：句尾的右方向鍵可選擇接受改字，預設關閉。
   press Tab space
   check "右方向鍵接受改字建議可開啟" grep -q '"right_accepts_rewrite": true' "$(settings_of live)"
@@ -480,13 +488,13 @@ if window_up; then
   check "Emoji 重新啟用後子選項可再次操作" toggle_value first_off
 else bad "toggles/keyboard 重新開啟失敗"; cat /tmp/app-toggles-keyboard.log; fi
 stop_app
-# 「打錯注音時提示」（#300，預設開）在「選字」的不打聲調後面（導覽後第 13 個）；空白鍵關閉、再開。
+# 「打錯注音時提示」（#300，預設開）在「選字」的不打聲調後面（導覽後第 14 個）；空白鍵關閉、再開。
 # 再下一項是「記住我選的字詞」（#297，預設開）；空白鍵關閉、再開。
-# 模糊音在「選字」最後：含整頁預覽在內，導覽後第 21 個。
+# 模糊音在「選字」最後：含整頁預覽在內，導覽後第 22 個。
 launch toggles candidates
 if window_up; then
   ready
-  tabs $((NAV + 13)); press space
+  tabs $((NAV + 14)); press space
   check "預設開啟的打錯注音時提示可以關閉，保留未知設定" toggle_value hint_off
   import -window root "$OUT/zhuyin-error-hint-off.png"
   press space
@@ -719,12 +727,12 @@ sys.exit(0 if it.get('disabled') and it.get('disabled_reason')=='不打聲調時
 PY_TONELESS
 # 中英切換頁：混打反灰、寫「不打聲調時關閉」，附到「選字」改「不打聲調也能選字」的連結。
 shoot toneless mode
-# 「選字」頁：不打聲調排在其他選字項目之後、模糊音之前（導覽後第 12 個）；空白鍵關閉，混打的原值不動。
+# 「選字」頁：不打聲調排在其他選字項目之後、模糊音之前（導覽後第 13 個）；空白鍵關閉，混打的原值不動。
 launch toneless candidates
 if window_up; then
   ready
   import -window root "$OUT/toneless-candidates.png"
-  tabs $((NAV + 12)); press space
+  tabs $((NAV + 13)); press space
   check "不打聲調開關可關閉，保留混打原值" bash -c "grep -q '\"toneless\": false' '$(settings_of toneless)' && grep -q '\"mixed_input\": true' '$(settings_of toneless)'"
   import -window root "$OUT/toneless-off.png"
 else bad "toneless/candidates 視窗沒有出現"; cat /tmp/app-toneless-candidates.log; fi
