@@ -48,6 +48,8 @@
 #include <immintrin.h>
 #ifdef _MSC_VER
 #include <intrin.h>
+#else
+#include <cpuid.h>
 #endif
 #define QSEL_AVX2 1
 #else
@@ -966,8 +968,8 @@ QSEL_DP_TARGET static void out_i16_dp(const int16_t *tab, const float *tsc, int 
 /* x86 VNNI（vpdpwssd：int16×int16 兩兩相加累進 int32，不飽和）：把 AVX2 版 2 條 madd＋2 條 add 併成 1 條。
  * 逐列內積仍是精確整數：每條 int32 通道每步累加 2 個乘積，|w·hi|、|w·lo| ≤ 32767·128，D ≤ 4096 時通道總和 ≤ (D/16)·2^22 < 2^31，
  * 之後轉 int64 再合併（h·256＋l），所以結果與 AVX2／參考逐位元相同。D 是 32 的倍數（檔案載入時檢查）。
- * 偵測：AVX512-VNNI（512 位元；需 F、BW、VL、VNNI 與 OS 保存 ZMM）→ 無則 AVX2。
- * QSEL_I16_VNNI=off（關）／512／256（強制；256 走 AVX512VL 的 256 位元 EVEX 編碼，演算法相同，測試用）。 */
+ * 偵測：AVX512-VNNI（512 位元；需 F、BW、VL、VNNI 與 OS 保存 ZMM）→ AVX-VNNI（256 位元 VEX）→ 無則 AVX2。
+ * QSEL_I16_VNNI=off（關）／512／256（強制；256 在無 AVX-VNNI 但有 AVX512-VNNI+VL 的 CPU 走 EVEX 編碼，演算法相同，測試用）。 */
 #if QSEL_AVX2 && ((defined(__GNUC__) && !defined(__clang__)) || defined(__clang__) || defined(_MSC_VER))
 #define QSEL_VNNI 1
 #else
@@ -977,9 +979,24 @@ QSEL_DP_TARGET static void out_i16_dp(const int16_t *tab, const float *tsc, int 
 #if defined(__GNUC__) || defined(__clang__)
 #define QSEL_T512 __attribute__((target("avx512f,avx512bw,avx512vl,avx512vnni")))
 #define QSEL_TEVEX __attribute__((target("avx512f,avx512vl,avx512vnni")))
+/* AVX-VNNI（VEX，256 位元）：GCC 11+／clang 12+ 預設編入（Intel SDE 10.17 -adl 驗過：3,024 形狀＋960 點積與 int64 參考逐位元相同，11,993 分數 md5 與 AVX2 相同）；
+ * -DQSEL_DISABLE_AVXVNNI 關掉。MSVC 的 VEX 版（/DQSEL_ENABLE_AVXVNNI 建的 worker）同樣在 SDE 下驗過，所以也預設編入。 */
+#if !defined(QSEL_DISABLE_AVXVNNI) && ((defined(__clang__) && __clang_major__ >= 12) || (!defined(__clang__) && __GNUC__ >= 11))
+#define QSEL_HAVE_AVXVNNI 1
+#define QSEL_TVEX __attribute__((target("avxvnni")))
+#else
+#define QSEL_HAVE_AVXVNNI 0
+#define QSEL_TVEX
+#endif
 #else
 #define QSEL_T512
 #define QSEL_TEVEX
+#define QSEL_TVEX
+#ifndef QSEL_DISABLE_AVXVNNI
+#define QSEL_HAVE_AVXVNNI (_MSC_VER >= 1930)
+#else
+#define QSEL_HAVE_AVXVNNI 0
+#endif
 #endif
 
 typedef void (*i16_tile_fn)(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *out);
@@ -1047,10 +1064,17 @@ VNNI256_TILE(vnnie_t22, QSEL_TEVEX, DPW_EVEX, 2, 2)
 VNNI256_TILE(vnnie_t21, QSEL_TEVEX, DPW_EVEX, 2, 1)
 VNNI256_TILE(vnnie_t12, QSEL_TEVEX, DPW_EVEX, 1, 2)
 VNNI256_TILE(vnnie_t11, QSEL_TEVEX, DPW_EVEX, 1, 1)
+#if QSEL_HAVE_AVXVNNI
+#define DPW_VEX(a, b, c) _mm256_dpwssd_avx_epi32(a, b, c)
+VNNI256_TILE(vnnix_t22, QSEL_TVEX, DPW_VEX, 2, 2)
+VNNI256_TILE(vnnix_t21, QSEL_TVEX, DPW_VEX, 2, 1)
+VNNI256_TILE(vnnix_t12, QSEL_TVEX, DPW_VEX, 1, 2)
+VNNI256_TILE(vnnix_t11, QSEL_TVEX, DPW_VEX, 1, 1)
+#endif
 
-enum { VNNI_NONE = 0, VNNI_512 = 1, VNNI_EVEX = 3 };
-static int cpu_vnni_cap(int *has512, int *hasevex) {
-    *has512 = *hasevex = 0;
+enum { VNNI_NONE = 0, VNNI_512 = 1, VNNI_VEX = 2, VNNI_EVEX = 3 };
+static int cpu_vnni_cap(int *has512, int *hasvex, int *hasevex) {
+    *has512 = *hasvex = *hasevex = 0;
 #if defined(_MSC_VER)
     int r[4];
     __cpuid(r, 0);
@@ -1059,36 +1083,68 @@ static int cpu_vnni_cap(int *has512, int *hasevex) {
     __cpuid(r, 1);
     if (!((r[2] >> 27) & 1) || !((r[2] >> 28) & 1)) return 0; /* OSXSAVE、AVX */
     unsigned long long xcr = _xgetbv(0);
-    int zmm = (xcr & 0xE6) == 0xE6;
+    int ymm = (xcr & 6) == 6, zmm = (xcr & 0xE6) == 0xE6;
     __cpuidex(r, 7, 0);
+    int max_sub = r[0]; /* 葉 7 的最大子葉；< 1 時沒有子葉 1，不能讀（舊 CPU 會回傳垃圾） */
     int f = (r[1] >> 16) & 1, bw = (r[1] >> 30) & 1, vl = (r[1] >> 31) & 1, vnni = (r[2] >> 11) & 1;
     *has512 = zmm && f && bw && vl && vnni;
     *hasevex = *has512;
+    if (max_sub >= 1) {
+        __cpuidex(r, 7, 1);
+        *hasvex = ymm && ((r[0] >> 4) & 1);
+    }
 #else
     __builtin_cpu_init();
     *has512 = __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vl") &&
               __builtin_cpu_supports("avx512vnni");
     *hasevex = *has512;
+#if QSEL_HAVE_AVXVNNI
+    /* 手寫 CPUID.(7,1).EAX[4] 與 XCR0 的 YMM 位元：__builtin_cpu_supports("avxvnni") 在較舊的 GCC／clang 沒有這個名字（編譯失敗，不是優雅關閉） */
+    {
+        unsigned a, b, c, d;
+        if (__get_cpuid_max(0, 0) >= 7) {
+            __cpuid_count(7, 0, a, b, c, d);
+            if (a >= 1) {
+                __cpuid(1, a, b, c, d);
+                if (((c >> 27) & 1) && ((c >> 28) & 1)) { /* OSXSAVE、AVX */
+                    unsigned lo, hi;
+                    __asm__ volatile(".byte 0x0f, 0x01, 0xd0" : "=a"(lo), "=d"(hi) : "c"(0)); /* xgetbv(0) */
+                    (void)hi;
+                    if ((lo & 6) == 6) {
+                        __cpuid_count(7, 1, a, b, c, d);
+                        *hasvex = (a >> 4) & 1;
+                    }
+                }
+            }
+        }
+    }
+#endif
 #endif
     return 1;
 }
 static int vnni_mode_pick(void) {
     static int mode = -1;
     if (mode >= 0) return mode;
-    int c512, cevex;
+    int c512, cvex, cevex;
     mode = VNNI_NONE;
-    cpu_vnni_cap(&c512, &cevex);
+    cpu_vnni_cap(&c512, &cvex, &cevex);
     const char *e = getenv("QSEL_I16_VNNI");
     if (e && !strcmp(e, "off")) return mode;
-    if (e && !strcmp(e, "256")) mode = cevex ? VNNI_EVEX : VNNI_NONE;
+    if (e && !strcmp(e, "256")) mode = cvex ? VNNI_VEX : cevex ? VNNI_EVEX : VNNI_NONE;
     else if (e && !strcmp(e, "512")) mode = c512 ? VNNI_512 : VNNI_NONE;
-    else mode = c512 ? VNNI_512 : VNNI_NONE;
+    else mode = c512 ? VNNI_512 : cvex ? VNNI_VEX : VNNI_NONE;
+#if !QSEL_HAVE_AVXVNNI
+    if (mode == VNNI_VEX) mode = VNNI_NONE;
+#endif
     return mode;
 }
 static void out_i16_vnni(int mode, const int16_t *tab, const float *tsc, int D, int nb, int P, const int16_t *ah, const int16_t *al,
                          const float *asx, float *lg, int ld) {
     i16_tile_fn t22, t21, t12, t11;
     if (mode == VNNI_512) t22 = vnni512_t22, t21 = vnni512_t21, t12 = vnni512_t12, t11 = vnni512_t11;
+#if QSEL_HAVE_AVXVNNI
+    else if (mode == VNNI_VEX) t22 = vnnix_t22, t21 = vnnix_t21, t12 = vnnix_t12, t11 = vnnix_t11;
+#endif
     else t22 = vnnie_t22, t21 = vnnie_t21, t12 = vnnie_t12, t11 = vnnie_t11;
     for (int p0 = 0; p0 < P; p0 += 8) /* 8 個位置的活化（≤ 16 KB）留在 L1，表一次掃過（同 AVX2 版） */
         for (int b = 0; b < nb; b += 2) {
@@ -1153,7 +1209,8 @@ static void out_i16(const int16_t *tab, const float *tsc, int D, int nb, int P, 
  * 整數核每 16 元素 2 madd＋2 add（對 fp32 的 2 FMA），位置數 P 大時比 fp32 面板慢；位置少時面板路徑還要付還原成本，整數核較快。
  * 交叉點（Ryzen 7 7700 輸出表段微基準，D=512、12,288 列、單緒，整數核 ÷ 面板路徑）：
  *   AVX2 整數核：P≤6 快，P=8 起慢（P=8 為 1.2–1.3 倍、P=16 為 1.5 倍）→ P≤6 用整數核；
- *   VNNI 整數核：P≤12 快或持平，P=16 起慢（1.25 倍）→ P≤12 用整數核。
+ *   VNNI 整數核：P≤12 快或持平，P=16 起慢（1.25 倍）→ P≤12 用整數核（AVX512-VNNI 與 EVEX-256 實機量；AVX-VNNI VEX 本機無硬體，
+ *   沒實機量，比照 EVEX-256 用同一門檻）。
  * 其他架構（NEON、SSE2 基線）維持整數核。位置數 P 是一次呼叫的輸出位置數；門檻寫死於此，不讀環境變數。 */
 #define OUT_I16_MAX_P_AVX2 6
 #define OUT_I16_MAX_P_VNNI 12
