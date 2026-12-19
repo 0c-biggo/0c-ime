@@ -190,7 +190,13 @@ func TestSelectionSettingAndBundledDiscovery(t *testing.T) {
 		if settingsJSON != "" {
 			os.WriteFile(filepath.Join(filepath.Dir(user), "settings.json"), []byte(settingsJSON), 0o600)
 		}
-		sock := filepath.Join(root, "0c.sock")
+		// Unix socket paths are limited to ~104 bytes on macOS; t.TempDir() embeds the (non-ASCII) subtest name, so keep the socket in a short directory.
+		sockDir, err := os.MkdirTemp("", "zs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(sockDir) })
+		sock := filepath.Join(sockDir, "0c.sock")
 		server := serverCommand(binary, "-data", filepath.Join(root, "data"), "-user", user, "-socket", sock)
 		if err := server.Start(); err != nil {
 			t.Fatal(err)
