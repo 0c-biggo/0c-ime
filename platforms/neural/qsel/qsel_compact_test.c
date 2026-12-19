@@ -129,12 +129,12 @@ static void check_dot(void) {
     }
     /* 整塊輸出核心 out_i16 對逐點 int64 參考：列數、位置數（含奇數與 >8）、D、極端值 */
     {
-        static int16_t tab[7 * 1056], ah[19 * 1056], al[19 * 1056];
+        static int16_t tab[7 * 4096], ah[19 * 4096], al[19 * 4096];
         float tsc[8], asx[20], g1[19 * 9], g2[19 * 9];
-        int Ds[] = {32, 64, 96, 512, 544, 1056};
+        int Ds[] = {32, 64, 96, 512, 544, 1056, 4096}; /* 4096：VNNI 256 通道總和離 2^31 最近（只差 65,536） */
         long blocks = 0;
         for (int valid = 0; valid < 2; valid++) /* valid＝1：只用 quant_act 會產生的活化（|hi·256+lo| ≤ 32767），dotprod 核的前提 */
-        for (int di = 0; di < 6; di++)
+        for (int di = 0; di < 7; di++)
             for (int nb = 1; nb <= 7; nb++)
                 for (int P = 1; P <= 19; P += (P < 6 ? 1 : 4))
                     for (int mode = 0; mode < 4; mode++) {
@@ -165,6 +165,12 @@ static void check_dot(void) {
                     }
 #if QSEL_VNNI
         printf("int16 block kernel out_i16 (x86 VNNI dispatch mode %d: 0 AVX2, 1 AVX512-VNNI, 2 AVX-VNNI, 3 EVEX-256): %ld shapes bit-identical to the int64 reference\n", vnni_mode_pick(), blocks);
+        {   /* 要求的模式這台沒有就明講 SKIP，不要靜默用別的核綠過去 */
+            const char *e = getenv("QSEL_I16_VNNI");
+            int vm = vnni_mode_pick();
+            if (e && ((!strcmp(e, "512") && vm != 1) || (!strcmp(e, "256") && vm != 2 && vm != 3)))
+                printf("SKIP: QSEL_I16_VNNI=%s requested but this CPU or build selected mode %d; the kernel of that mode was NOT tested\n", e, vm);
+        }
 #else
         printf("int16 block kernel out_i16: %ld shapes bit-identical to the int64 reference\n", blocks);
 #endif

@@ -84,6 +84,7 @@ test: $(BUILD)/libqsel.so $(BUILD)/qsel_sizes_test $(BUILD)/qsel_compact_test $(
 ifneq ($(filter x86_64-%,$(ARCH)),)
 	$(MAKE) $(BUILD)/qsel_compact_test_avx2
 	$(BUILD)/qsel_compact_test_avx2
+	for m in off 256 512; do echo "QSEL_I16_VNNI=$m"; QSEL_I16_VNNI=$m $(BUILD)/qsel_compact_test_avx2 || exit 1; done
 endif
 	$(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so --worker $(BUILD)/0c-neural-test
 ifneq ($(filter x86_64-%,$(ARCH)),)
