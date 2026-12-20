@@ -104,6 +104,8 @@ Windows 的低記憶體通知與 macOS 的記憶體壓力警告一到，worker �
 - dtype 只有 1（f32）與 3（i64）。選字的輸出層與輸入嵌入共用（tied），張量表裡兩個 slot 指向同一段。
 - 補標點另有 slot 12–15：分類頭第一層 dense 的權重與 bias、第二層的權重與 bias（類別數＝第二層的列數）。
 
+**精簡檔（選配的 qsel v3，預設不產生）：** `0c-qsel -compact -model … -out …` 轉出版本欄位為 3 的檔，或在 `scripts/prepare_neural.py` 加上 `--compact-select` 產生實驗套件。兩者都只適用於選字，套件的補標點固定用 v2。選字模型層內的 6 個線性層（q、k、v、o、up、down）存 binary16（dtype 4，就近捨入），詞表輸出層與輸入嵌入共用的那張表存 int16（dtype 5：int16 `[vocab][D]` 接每列一個 fp32 縮放 `max|w|/32767`；兩個 slot 仍指向同一段）。其餘張量照舊 fp32。v2 檔與讀它的程式不受影響；舊版 worker 讀到 v3 會因版本拒絕。D 須為 32 的倍數。讀端：binary16 解碼成 fp32 後走原本的乘加（x86 有 F16C 時用 F16C，沒有時用軟體解碼，結果位元相同、只是慢）；輸出層的活化值量成 int16、再拆成高低各 8 位元，與 int16 表做整數點積（int64 合併，AVX2 版與 C 版位元相同），分數再乘兩個縮放。**分數不會與 fp32 檔位元相同，選字首選也不保證相同**；使用前請用自己的評估集對 fp32 檔比對。
+
 **計算：** x86 的 AVX2＋FMA 版本與一般 C 版各編一份，由 `qsel_dispatch.c` 依 CPU（含作業系統是否保存 YMM）選用；arm64 用 NEON。fp32 乘加，矩陣乘法每 128 個 k 分段累加。可用 `qsel_parity.py`、`punct_parity.py` 比對與 onnxruntime 的分數、選字排序和補標點結果。
 
 **worker 協定**（`worker.c` 開頭有完整說明）：`0c-neural --model <model.qsel> --threads <1–8> [--prefix-rows <0–4096>]`；stdin／stdout 上 u32 長度＋內容的框架。啟動並暖機後送 88 bytes 的就緒框架（`0CNEURAL`、協定版本、種類、類別數、是否 AVX2、檔頭記的兩個 SHA-256）；請求 `u32 序號 u8 動作`，動作 1 是選字（`qsel_score_packed` 的打包輸入）、2 是補標點（token ids）；回覆帶同一個序號與狀態。輸入不合法只回 `QSEL_EINPUT`、繼續服務；stdin 關閉就結束。輸入組裝與補標點分窗在 Go 端（`internal/neural`）。

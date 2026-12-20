@@ -32,6 +32,12 @@ def load(path, data_path=None):
             raw_t[slot] = np.frombuffer(b, np.float32).reshape(rows, cols).astype(np.float64)
         elif dt == 3:
             raw_t[slot] = np.frombuffer(b, np.int64).copy()
+        elif dt == 4:  # binary16（v3）
+            raw_t[slot] = np.frombuffer(b, np.float16).reshape(rows, cols).astype(np.float64)
+        elif dt == 5:  # int16 表（v3）：值＝q·scale（fp32 乘法）；嵌入與輸出層共用，兩個 slot 都解成一樣的 fp32 值
+            q = np.frombuffer(b[:rows * cols * 2], np.int16).reshape(rows, cols).astype(np.float32)
+            sc = np.frombuffer(b[rows * cols * 2:], np.float32)
+            raw_t[slot] = (q * sc[:, None]).astype(np.float64)
         else:
             q = np.frombuffer(b, np.uint8).reshape(rows, cols // 2)
             lo, hi = (q & 15).astype(np.int64) - 8, (q >> 4).astype(np.int64) - 8

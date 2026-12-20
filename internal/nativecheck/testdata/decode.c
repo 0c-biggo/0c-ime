@@ -25,7 +25,7 @@ static double char_uni(zc_decoder *d, zc_entry e, const zc_syllable *bases, size
     d->lone_bases=n ? bases : NULL;
     d->lone_count=n>1 ? n : 0;
     if (n) d->lone=bases[0];
-    uint32_t id=zc_lm_find(d->lm,e.surface,e.bytes);
+    uint32_t id=zc_lm_entry_id(d->lm,e);
     return zc_char_uni(d,e,zc_prior(d,e,id));
 }
 
@@ -563,7 +563,7 @@ int run_driver(int argc, char **argv) {
             zc_entry e, left=text(first);
             assert(zc_lex_entry(lex,strtoull(second,NULL,10),&e));
             zc_adjust(personal,&e);
-            uint32_t a=zc_lm_find(lm,left.surface,left.bytes), b=zc_lm_find(lm,e.surface,e.bytes);
+            uint32_t a=zc_lm_entry_id(lm,left), b=zc_lm_entry_id(lm,e);
             double uni=zc_lm_uni(lm,b), bi=zc_lm_bi(lm,a,b), prior;
             double arc=zc_probability(personal,left,e,uni,bi,true,&prior);
             printf("%.17g\t%.17g\t%.17g\n",arc,zc_probability(personal,left,e,uni,bi,false,NULL),prior);

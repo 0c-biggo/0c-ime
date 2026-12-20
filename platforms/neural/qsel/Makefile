@@ -70,8 +70,22 @@ $(BUILD)/qsel_bench: qsel_bench.c $(QSEL_OBJS)
 $(BUILD)/0c-neural-test: $(WORKER_SOURCES) $(QSEL_OBJS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DQSEL_WORKER_TEST -o $@ worker.c $(QSEL_OBJS) $(LDLIBS)
 
-test: $(BUILD)/libqsel.so $(BUILD)/qsel_sizes_test $(BUILD)/0c-neural-test
+# 精簡檔（v3）的核心單元測試：binary16 解碼、活化量化、int16 點積（x86 另編 -mavx2 -mfma 一份測 AVX2 核）
+$(BUILD)/qsel_compact_test: qsel_compact_test.c $(SRC)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -D_FILE_OFFSET_BITS=64 -UNDEBUG -o $@ qsel_compact_test.c $(LDLIBS)
+$(BUILD)/qsel_compact_test_avx2: qsel_compact_test.c $(SRC)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -D_FILE_OFFSET_BITS=64 -UNDEBUG -mavx2 -mfma -o $@ qsel_compact_test.c $(LDLIBS)
+
+test: $(BUILD)/libqsel.so $(BUILD)/qsel_sizes_test $(BUILD)/qsel_compact_test $(BUILD)/0c-neural-test
 	$(BUILD)/qsel_sizes_test
+	$(BUILD)/qsel_compact_test
+ifneq ($(filter x86_64-%,$(ARCH)),)
+	$(MAKE) $(BUILD)/qsel_compact_test_avx2
+	$(BUILD)/qsel_compact_test_avx2
+	for m in off 256 512; do echo "QSEL_I16_VNNI=$m"; QSEL_I16_VNNI=$m $(BUILD)/qsel_compact_test_avx2 || exit 1; done
+endif
 	$(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so --worker $(BUILD)/0c-neural-test
 ifneq ($(filter x86_64-%,$(ARCH)),)
 	QSEL_NO_AVX2=1 $(PY) -I qsel_test.py --lib $(BUILD)/libqsel.so

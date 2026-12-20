@@ -46,9 +46,22 @@
 /* x86：以 -mavx2 -mfma（MSVC 為 /arch:AVX2，同時開放 FMA）編譯的那一份用 AVX2 的核心；其他照一般 C（SSE2）。 */
 #if !QSEL_NEON && defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
 #include <immintrin.h>
+#ifdef _MSC_VER
+#include <intrin.h>
+#else
+#include <cpuid.h>
+#endif
 #define QSEL_AVX2 1
 #else
 #define QSEL_AVX2 0
+#endif
+
+/* x86-64 無 AVX2 的那一份：SSE2 是 x86-64 基線，輸出表的 int16 點積用 _mm_madd_epi16 */
+#if !QSEL_NEON && !QSEL_AVX2 && (defined(__SSE2__) || defined(_M_X64))
+#include <emmintrin.h>
+#define QSEL_SSE2 1
+#else
+#define QSEL_SSE2 0
 #endif
 
 /* -DQSEL_ACCELERATE (Apple): the matrix products go to Accelerate's cblas_sgemm on
@@ -66,13 +79,13 @@
 
 /* ---- file format (see qsel_convert.py) ---- */
 
-#define QSEL_VERSION 2 /* 1：手機的 q4 選字模型；2：另記模型種類（offset 20），權重可為 fp32 */
+#define QSEL_VERSION 3 /* 1：手機的 q4 選字模型；2：另記模型種類（offset 20），權重可為 fp32；3：選配的精簡檔（層內線性層 binary16、詞表輸出層 int16） */
 #define HDR_FIXED 424
 #define HDR_ENTRY 32
 #define MAX_LAYERS 32
 #define MAX_TENSORS (16 + MAX_LAYERS * 16)
 
-enum { DT_F32 = 1, DT_Q4B16 = 2, DT_I64 = 3 };
+enum { DT_F32 = 1, DT_Q4B16 = 2, DT_I64 = 3, DT_F16 = 4, DT_I16ROW = 5 }; /* 4、5 只出現在 v3 */
 enum {
     S_EMB_NORM, S_FINAL_NORM, S_HEAD_DENSE, S_HEAD_NORM, S_DEC_EMB, S_BASE_EMB, S_TONE_EMB,
     S_TYPE_EMB, S_OUT_IDS, S_OUT_BIAS, S_OUT_Q, S_OUT_S,
@@ -103,6 +116,7 @@ typedef struct {
     const float *s;   /* [n][k/16] */
     const float *f;   /* fp32 [n][k]；有 f 時 q、s 為 NULL */
     int n, k;
+    const uint16_t *h; /* binary16 [n][k]（v3）；有 h 時 q、s、f 為 NULL */
 } q4mat;
 
 typedef struct {
@@ -125,6 +139,9 @@ struct qsel_model {
     float eps, scale, inv_freq[64];
     const float *emb_norm, *final_norm, *head_dense, *head_norm, *dec_emb, *base_emb, *tone_emb,
         *type_emb, *out_bias;
+    /* v3 精簡檔：輸入嵌入與輸出層共用一張 int16 表 q[vocab][D]＋每列 fp32 縮放（值＝q·scale）；dec_emb 為 NULL */
+    const int16_t *tab_q;
+    const float *tab_sc;
     const int64_t *out_ids;
     q4mat out;
     /* 補標點：分類頭（n_cls 類） */
@@ -315,6 +332,9 @@ static int get_q4(const entry_t *e, int qslot, int n, int k, q4mat *w) {
     if (e[qslot].present && e[qslot].dtype == DT_F32) {
         if (!get(e, qslot, DT_F32, n, k, &q) || e[qslot + 1].present) return 0;
         w->f = q;
+    } else if (e[qslot].present && e[qslot].dtype == DT_F16) {
+        if (!get(e, qslot, DT_F16, n, k, &q) || e[qslot + 1].present) return 0;
+        w->h = q;
     } else {
         if (!get(e, qslot, DT_Q4B16, n, k, &q) || !get(e, qslot + 1, DT_F32, n, k / 16, &s)) return 0;
         w->q = q;
@@ -389,6 +409,11 @@ static int parse(qsel_model *m) {
         if (!elements) return QSEL_EFORMAT;
         if (dtype == DT_Q4B16) {
             if (cols % 16 || len != elements / 2) return QSEL_EFORMAT;
+        } else if (dtype == DT_F16 || dtype == DT_I16ROW) {
+            /* v3 才有；int16 表只放在輸入嵌入與輸出層（兩者共用同一段），每列另有一個 fp32 縮放 */
+            if (version < 3 || elements > UINT64_MAX / 8) return QSEL_EFORMAT;
+            if (len != elements * 2 + (dtype == DT_I16ROW ? (uint64_t)rows * 4 : 0)) return QSEL_EFORMAT;
+            if (dtype == DT_I16ROW && ((slot != S_DEC_EMB && slot != S_OUT_Q) || cols % 32 || cols > 4096)) return QSEL_EFORMAT;
         } else {
             unsigned width = dtype == DT_F32 ? 4 : dtype == DT_I64 ? 8 : 0;
             if (!width || elements > UINT64_MAX / width || len != elements * width) return QSEL_EFORMAT;
@@ -402,14 +427,31 @@ static int parse(qsel_model *m) {
     NEED(S_FINAL_NORM, DT_F32, 1, D, m->final_norm);
     NEED(S_HEAD_DENSE, DT_F32, D, D, m->head_dense);
     NEED(S_HEAD_NORM, DT_F32, 1, D, m->head_norm);
-    NEED(S_DEC_EMB, DT_F32, m->vocab, D, m->dec_emb);
+    if (e[S_DEC_EMB].present && e[S_DEC_EMB].dtype == DT_I16ROW) {
+        /* 精簡檔：只有選字模型，而且輸出層是同一張表 */
+        if (!select || !get(e, S_DEC_EMB, DT_I16ROW, m->vocab, D, &p)) return QSEL_EFORMAT;
+        m->tab_q = p;
+        m->tab_sc = (const float *)((const uint8_t *)p + (size_t)m->vocab * D * 2);
+        for (int i = 0; i < m->vocab; i++)
+            if (!(m->tab_sc[i] >= 0 && m->tab_sc[i] <= 3.0e38f)) return QSEL_EFORMAT; /* 非有限、負值 */
+    } else {
+        NEED(S_DEC_EMB, DT_F32, m->vocab, D, m->dec_emb);
+    }
     NEED(S_TYPE_EMB, DT_F32, m->n_types, D, m->type_emb);
     if (select) {
         NEED(S_BASE_EMB, DT_F32, m->n_bases, D, m->base_emb);
         NEED(S_TONE_EMB, DT_F32, m->n_tones, D, m->tone_emb);
         NEED(S_OUT_IDS, DT_I64, 1, m->n_out, m->out_ids);
         NEED(S_OUT_BIAS, DT_F32, 1, m->vocab, m->out_bias);
-        if (!get_q4(e, S_OUT_Q, m->vocab, D, &m->out)) return QSEL_EFORMAT;
+        if (m->tab_q) {
+            if (!get(e, S_OUT_Q, DT_I16ROW, m->vocab, D, &p) || p != (const void *)m->tab_q || e[S_OUT_S].present)
+                return QSEL_EFORMAT;
+            m->out = (q4mat){.n = m->vocab, .k = D};
+        } else if (e[S_OUT_Q].present && e[S_OUT_Q].dtype == DT_I16ROW) {
+            return QSEL_EFORMAT; /* 輸出層是 int16 表時，輸入嵌入也必須是同一張 */
+        } else if (!get_q4(e, S_OUT_Q, m->vocab, D, &m->out)) {
+            return QSEL_EFORMAT;
+        }
         if (version == 1 && m->out.f) return QSEL_EFORMAT;
     } else {
         /* 補標點：分類頭；沒有讀音嵌入與詞表輸出層 */
@@ -417,9 +459,9 @@ static int parse(qsel_model *m) {
         m->n_cls = (int)e[S_CLS2_W].rows;
         if (m->n_cls < 2 || m->n_cls > 64) return QSEL_EFORMAT;
         if (!get(e, S_CLS1_W, DT_F32, D, D, &p)) return QSEL_EFORMAT;
-        m->cls1 = (q4mat){NULL, NULL, p, D, D};
+        m->cls1 = (q4mat){.f = p, .n = D, .k = D};
         if (!get(e, S_CLS2_W, DT_F32, m->n_cls, D, &p)) return QSEL_EFORMAT;
-        m->cls2 = (q4mat){NULL, NULL, p, m->n_cls, D};
+        m->cls2 = (q4mat){.f = p, .n = m->n_cls, .k = D};
         NEED(S_CLS1_B, DT_F32, 1, D, m->cls1_b);
         NEED(S_CLS2_B, DT_F32, 1, m->n_cls, m->cls2_b);
         for (int s = S_BASE_EMB; s <= S_TONE_EMB; s++)
@@ -450,7 +492,7 @@ static int parse(qsel_model *m) {
 #ifndef _WIN32
     {
         uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
-        uintptr_t a = (uintptr_t)m->dec_emb, z = a + (uintptr_t)m->vocab * D * 4;
+        uintptr_t a = m->tab_q ? (uintptr_t)m->tab_q : (uintptr_t)m->dec_emb, z = a + (uintptr_t)m->vocab * D * (m->tab_q ? 2 : 4);
         a = (a + pg - 1) & ~(pg - 1);
         z &= ~(pg - 1);
         if (z > a) madvise((void *)a, z - a, MADV_RANDOM);
@@ -548,11 +590,653 @@ void qsel_release_pages(qsel_model *m) {
 
 /* ---- kernels ---- */
 
+/* ---- binary16 weights (v3) ---- */
+
+/* 一個 binary16 轉 fp32（精確；與 F16C 的結果位元相同）。 */
+static float h2f1(uint16_t h) {
+    uint32_t s = (uint32_t)(h & 0x8000u) << 16, e = (h >> 10) & 31u, m = h & 1023u, b;
+    if (e == 0) { /* 零與次正規數：m·2^-24，m ≤ 1023 在 fp32 裡精確 */
+        float f = (float)m * 5.9604644775390625e-08f;
+        memcpy(&b, &f, 4);
+        b |= s;
+    } else {
+        b = s | ((e == 31 ? 255u : e + 112u) << 23) | (m << 13);
+    }
+    float f;
+    memcpy(&f, &b, 4);
+    return f;
+}
+static void h2f_soft(const uint16_t *src, float *dst, int n) {
+    for (int i = 0; i < n; i++) dst[i] = h2f1(src[i]);
+}
+#if QSEL_AVX2
+/* F16C 與 AVX2 是不同的 CPUID 位元（實際上 AVX2 的 CPU 都有）；沒有時用上面的軟體解碼，結果相同、只是慢 */
+static int have_f16c(void) {
+    static int v = -1;
+    if (v < 0) {
+#if defined(_MSC_VER)
+        int r[4];
+        __cpuid(r, 1);
+        v = (r[2] >> 29) & 1;
+#else
+        __builtin_cpu_init();
+        v = __builtin_cpu_supports("f16c") ? 1 : 0;
+#endif
+    }
+    return v;
+}
+#if defined(__GNUC__) && !defined(_MSC_VER)
+__attribute__((target("f16c")))
+#endif
+static void h2f_f16c(const uint16_t *src, float *dst, int n) {
+    int i = 0;
+    for (; i + 8 <= n; i += 8) _mm256_storeu_ps(dst + i, _mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)(src + i))));
+    for (; i < n; i++) dst[i] = h2f1(src[i]);
+}
+#endif
+#if defined(_M_X64) || defined(__SSE2__)
+/* 無 F16C 的 x86-64（SSE2 基線）：向量化的軟體解。位元運算把 f16 的指數與尾數搬進 fp32 欄位，再乘 2^112 補指數偏移
+ * （次正規數也因此精確正規化）；指數 31（inf／NaN）把指數補成 255。除 NaN 外與 h2f1 逐位元相同（測試涵蓋 65536 個型樣）。 */
+static void h2f_sse2(const uint16_t *src, float *dst, int n) {
+    int i = 0;
+    const __m128i z = _mm_setzero_si128(), m7fff = _mm_set1_epi32(0x7fff), exp31 = _mm_set1_epi32(0x7c00);
+    const __m128 magic = _mm_castsi128_ps(_mm_set1_epi32(0x77800000)); /* 2^112 */
+    for (; i + 4 <= n; i += 4) {
+        __m128i h = _mm_unpacklo_epi16(_mm_loadl_epi64((const __m128i *)(src + i)), z);
+        __m128i o = _mm_slli_epi32(_mm_and_si128(h, m7fff), 13);
+        o = _mm_castps_si128(_mm_mul_ps(_mm_castsi128_ps(o), magic));
+        __m128i inf = _mm_cmpeq_epi32(_mm_and_si128(h, exp31), exp31);
+        o = _mm_or_si128(o, _mm_and_si128(inf, _mm_set1_epi32(255 << 23)));
+        o = _mm_or_si128(o, _mm_slli_epi32(_mm_and_si128(h, _mm_set1_epi32(0x8000)), 16));
+        _mm_storeu_ps(dst + i, _mm_castsi128_ps(o));
+    }
+    for (; i < n; i++) dst[i] = h2f1(src[i]);
+}
+#endif
+static void h2f_n(const uint16_t *src, float *dst, int n) {
+#if QSEL_AVX2
+    if (have_f16c()) {
+        h2f_f16c(src, dst, n);
+        return;
+    }
+#endif
+#if QSEL_NEON
+    /* aarch64：FCVTL（ARMv8 基線指令，精確轉換；非 NaN 與軟體解逐位元相同） */
+    int i = 0;
+    for (; i + 4 <= n; i += 4) vst1q_f32(dst + i, vcvt_f32_f16(vreinterpret_f16_u16(vld1_u16(src + i))));
+    for (; i < n; i++) dst[i] = h2f1(src[i]);
+#elif defined(_M_X64) || defined(__SSE2__)
+    h2f_sse2(src, dst, n);
+#else
+    h2f_soft(src, dst, n);
+#endif
+}
+
+/* ---- int16 table (v3): scores of the output layer as exact integer dot products ---- */
+
+/* 輸出表 q[v][D]（int16，每列縮放 sc_v）與活化 g[D]：g 以 sx＝max|g|/32767 量成 int16 的 q_g，再拆成 hi·256＋lo
+ * （hi＝lrint(q_g/256) ∈ [-128,128]、lo ∈ [-128,128]）。點積 Σ q·(hi·256＋lo) 以整數精確算（int64 合併），分數＝(float)acc·sc_v·sx。
+ * 每條 int32 累加鏈不溢位：D ≤ 4096、|q| ≤ 32767、|hi|、|lo| ≤ 128。 */
+static int quant_act(const float *x, int D, int16_t *xh, int16_t *xl, float *sx) {
+    float mx = 0;
+    for (int k = 0; k < D; k++) {
+        if (!isfinite(x[k])) return -1;
+        float a = fabsf(x[k]);
+        if (a > mx) mx = a;
+    }
+    float s = mx / 32767.f;
+    *sx = s;
+    for (int k = 0; k < D; k++) {
+        long q = s == 0 ? 0 : lrintf(x[k] / s);
+        if (q > 32767) q = 32767;
+        if (q < -32767) q = -32767;
+        long hi = lrintf((float)q / 256.0f);
+        xh[k] = (int16_t)hi;
+        xl[k] = (int16_t)(q - hi * 256);
+    }
+    return 0;
+}
+
+static inline int64_t dot_i16_ref(const int16_t *w, const int16_t *xh, const int16_t *xl, int D) {
+    int64_t h = 0, l = 0;
+    for (int k = 0; k < D; k++) h += (int64_t)w[k] * xh[k], l += (int64_t)w[k] * xl[k];
+    return h * 256 + l;
+}
+
+#if QSEL_AVX2
+/* int32 水平和在 D > 512 會溢位，所以一律先提升到 int64 再相加。D 是 32 的倍數（檔案載入時檢查）。 */
+static int64_t hsum64_i32x8(__m256i a) {
+    __m256i s = _mm256_add_epi64(_mm256_cvtepi32_epi64(_mm256_castsi256_si128(a)),
+                                 _mm256_cvtepi32_epi64(_mm256_extracti128_si256(a, 1)));
+    __m128i t = _mm_add_epi64(_mm256_castsi256_si128(s), _mm256_extracti128_si256(s, 1));
+    return (int64_t)_mm_cvtsi128_si64(t) + (int64_t)_mm_extract_epi64(t, 1);
+}
+#if defined(__GNUC__)
+__attribute__((unused))
+#endif
+static int64_t dot_i16(const int16_t *w, const int16_t *xh, const int16_t *xl, int D) {
+    __m256i h0 = _mm256_setzero_si256(), l0 = h0, h1 = h0, l1 = h0;
+    int k = 0;
+    for (; k + 32 <= D; k += 32) {
+        __m256i w0 = _mm256_loadu_si256((const __m256i *)(w + k)), w1 = _mm256_loadu_si256((const __m256i *)(w + k + 16));
+        h0 = _mm256_add_epi32(h0, _mm256_madd_epi16(w0, _mm256_loadu_si256((const __m256i *)(xh + k))));
+        l0 = _mm256_add_epi32(l0, _mm256_madd_epi16(w0, _mm256_loadu_si256((const __m256i *)(xl + k))));
+        h1 = _mm256_add_epi32(h1, _mm256_madd_epi16(w1, _mm256_loadu_si256((const __m256i *)(xh + k + 16))));
+        l1 = _mm256_add_epi32(l1, _mm256_madd_epi16(w1, _mm256_loadu_si256((const __m256i *)(xl + k + 16))));
+    }
+    return (hsum64_i32x8(h0) + hsum64_i32x8(h1)) * 256 + hsum64_i32x8(l0) + hsum64_i32x8(l1);
+}
+#else
+#define dot_i16 dot_i16_ref
+#endif
+
+/* 輸出表掃描的整塊核心：表的第 b0..b0+nb-1 列（每列 D 個 int16、列比例 tsc）對 P 個位置的 int16 split 活化，
+ * lg[p*ld + b] = (float)dot * sc * asx[p]（運算次序與逐點呼叫 dot_i16 相同，所以位元相同）。
+ * AVX2：2 列×2 位置的暫存器分塊（w 與 x 各載一次供 4 個點積用，水平加以 hadd 樹一次收 4 個點積，
+ * 不再每個點積各做 4 次 int32→int64 的水平加）。整數和仍然精確：每 512 元素為一段，段內 int32 總和
+ * 的絕對值 ≤ 512·32767·128 < 2^31（表值 |w| ≤ 32767，活化 |hi|、|lo| ≤ 128），段與段之間用 int64 合併。 */
+#ifdef _MSC_VER
+#define QSEL_AI __forceinline
+#else
+#define QSEL_AI inline __attribute__((always_inline))
+#endif
+#if QSEL_AVX2
+static QSEL_AI void i16_tile(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, const int RB,
+                             const int PB, int64_t *out) {
+    int64_t t[4] = {0, 0, 0, 0};
+    for (int k0 = 0; k0 < D; k0 += 512) {
+        int ke = D - k0 < 512 ? D : k0 + 512;
+        __m256i h[2][2], l[2][2];
+        for (int r = 0; r < 2; r++)
+            for (int p = 0; p < 2; p++) h[r][p] = l[r][p] = _mm256_setzero_si256();
+        for (int k = k0; k < ke; k += 16) {
+            __m256i wv[2];
+            for (int r = 0; r < RB; r++) wv[r] = _mm256_loadu_si256((const __m256i *)(w[r] + k));
+            for (int p = 0; p < PB; p++) {
+                __m256i a = _mm256_loadu_si256((const __m256i *)(xh[p] + k)), b = _mm256_loadu_si256((const __m256i *)(xl[p] + k));
+                for (int r = 0; r < RB; r++) {
+                    h[r][p] = _mm256_add_epi32(h[r][p], _mm256_madd_epi16(wv[r], a));
+                    l[r][p] = _mm256_add_epi32(l[r][p], _mm256_madd_epi16(wv[r], b));
+                }
+            }
+        }
+        /* 8 個向量（點積 j 的 h、l）→ hadd 樹 → lane 2j＝h 和、lane 2j+1＝l 和 */
+        __m256i v[8];
+        for (int j = 0; j < 4; j++) {
+            int r = j / PB, p = j % PB;
+            v[2 * j] = j < RB * PB ? h[r][p] : _mm256_setzero_si256();
+            v[2 * j + 1] = j < RB * PB ? l[r][p] : _mm256_setzero_si256();
+        }
+        __m256i e = _mm256_hadd_epi32(_mm256_hadd_epi32(v[0], v[1]), _mm256_hadd_epi32(v[2], v[3]));
+        __m256i f = _mm256_hadd_epi32(_mm256_hadd_epi32(v[4], v[5]), _mm256_hadd_epi32(v[6], v[7]));
+        __m256i s = _mm256_add_epi32(_mm256_permute2x128_si256(e, f, 0x20), _mm256_permute2x128_si256(e, f, 0x31));
+        int32_t a[8];
+        _mm256_storeu_si256((__m256i *)a, s);
+        for (int j = 0; j < RB * PB; j++) t[j] += (int64_t)a[2 * j] * 256 + a[2 * j + 1];
+    }
+    for (int j = 0; j < RB * PB; j++) out[j] = t[j];
+}
+#elif QSEL_NEON
+/* aarch64 基線（ARMv8-A，不需 dotprod）：SMLAL／SMLAL2 把 int16×int16 累加進 int32 通道；2 列×2 位置分塊，
+ * 每 8 個元素一次載入；int32 總和的界與 AVX2 版相同（每 512 元素一段，段間用 int64 合併）。 */
+static QSEL_AI void i16_tile(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, const int RB,
+                             const int PB, int64_t *out) {
+    int64_t t[4] = {0, 0, 0, 0};
+    for (int k0 = 0; k0 < D; k0 += 512) {
+        int ke = D - k0 < 512 ? D : k0 + 512;
+        int32x4_t h0[2][2], h1[2][2], l0[2][2], l1[2][2];
+        for (int r = 0; r < 2; r++)
+            for (int p = 0; p < 2; p++) h0[r][p] = h1[r][p] = l0[r][p] = l1[r][p] = vdupq_n_s32(0);
+        for (int k = k0; k < ke; k += 8) {
+            int16x8_t wv[2];
+            for (int r = 0; r < RB; r++) wv[r] = vld1q_s16(w[r] + k);
+            for (int p = 0; p < PB; p++) {
+                int16x8_t a = vld1q_s16(xh[p] + k), b = vld1q_s16(xl[p] + k);
+                for (int r = 0; r < RB; r++) {
+                    h0[r][p] = vmlal_s16(h0[r][p], vget_low_s16(wv[r]), vget_low_s16(a));
+                    h1[r][p] = vmlal_high_s16(h1[r][p], wv[r], a);
+                    l0[r][p] = vmlal_s16(l0[r][p], vget_low_s16(wv[r]), vget_low_s16(b));
+                    l1[r][p] = vmlal_high_s16(l1[r][p], wv[r], b);
+                }
+            }
+        }
+        for (int r = 0; r < RB; r++)
+            for (int p = 0; p < PB; p++) {
+                int32_t H = vaddvq_s32(vaddq_s32(h0[r][p], h1[r][p])), L = vaddvq_s32(vaddq_s32(l0[r][p], l1[r][p]));
+                t[r * PB + p] += (int64_t)H * 256 + L;
+            }
+    }
+    for (int j = 0; j < RB * PB; j++) out[j] = t[j];
+}
+#elif QSEL_SSE2
+/* 無 AVX2 的 x86-64（SSE2 基線）：_mm_madd_epi16，每次 8 個元素；2 列×2 位置分塊；int32 總和的界同 AVX2 版（每 512 元素一段）。 */
+static QSEL_AI void i16_tile(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, const int RB,
+                             const int PB, int64_t *out) {
+    int64_t t[4] = {0, 0, 0, 0};
+    for (int k0 = 0; k0 < D; k0 += 512) {
+        int ke = D - k0 < 512 ? D : k0 + 512;
+        __m128i h[2][2], l[2][2];
+        for (int r = 0; r < 2; r++)
+            for (int p = 0; p < 2; p++) h[r][p] = l[r][p] = _mm_setzero_si128();
+        for (int k = k0; k < ke; k += 8) {
+            __m128i wv[2];
+            for (int r = 0; r < RB; r++) wv[r] = _mm_loadu_si128((const __m128i *)(w[r] + k));
+            for (int p = 0; p < PB; p++) {
+                __m128i a = _mm_loadu_si128((const __m128i *)(xh[p] + k)), b = _mm_loadu_si128((const __m128i *)(xl[p] + k));
+                for (int r = 0; r < RB; r++) {
+                    h[r][p] = _mm_add_epi32(h[r][p], _mm_madd_epi16(wv[r], a));
+                    l[r][p] = _mm_add_epi32(l[r][p], _mm_madd_epi16(wv[r], b));
+                }
+            }
+        }
+        for (int r = 0; r < RB; r++)
+            for (int p = 0; p < PB; p++) {
+                __m128i x = h[r][p], y = l[r][p];
+                x = _mm_add_epi32(x, _mm_shuffle_epi32(x, 0x4E)), x = _mm_add_epi32(x, _mm_shuffle_epi32(x, 0xB1));
+                y = _mm_add_epi32(y, _mm_shuffle_epi32(y, 0x4E)), y = _mm_add_epi32(y, _mm_shuffle_epi32(y, 0xB1));
+                t[r * PB + p] += (int64_t)_mm_cvtsi128_si32(x) * 256 + _mm_cvtsi128_si32(y);
+            }
+    }
+    for (int j = 0; j < RB * PB; j++) out[j] = t[j];
+}
+#endif
+#if QSEL_AVX2 || QSEL_NEON || QSEL_SSE2
+static void i16_tile22(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *o) { i16_tile(w, xh, xl, D, 2, 2, o); }
+static void i16_tile21(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *o) { i16_tile(w, xh, xl, D, 2, 1, o); }
+static void i16_tile12(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *o) { i16_tile(w, xh, xl, D, 1, 2, o); }
+static void i16_tile11(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *o) { i16_tile(w, xh, xl, D, 1, 1, o); }
+#endif
+
+#if QSEL_NEON && (defined(__linux__) || defined(__APPLE__))
+/* ---- aarch64 dotprod（ARMv8.2-A 的 SDOT 擴充）版 ----
+ * 需要 CPU 有 dotprod（Android 看 HWCAP_ASIMDDP，Apple 看 FEAT_DotProd）；沒有就走上面的 SMLAL 核。
+ * SDOT 只吃 int8，所以 w（int16）與活化 q＝hi·256＋lo（|q| ≤ 32767，quant_act 保證）各拆成兩個位元組：
+ *   w＝wh·256＋wl（wh＝高位元組 int8，wl＝低位元組 0..255），q 同；wl、ql 減 128 變 int8（wl'、ql'）。
+ *   Σw·q＝65536·Σwh·qh ＋ 256·(Σwh·ql' ＋ Σwl'·qh ＋ 128·Σwh ＋ 128·Σqh) ＋ Σwl'·ql' ＋ 128·Σwl' ＋ 128·Σql' ＋ 16384·D
+ * 四組 SDOT 累加（每 16 個元素 4 條指令，SMLAL 版要 8 條），列和／位置和另算。全部整數、精確；各 int32 通道的界：
+ * D ≤ 4096 時每個內積和 ≤ 4096·128·128 < 2^31，合併在 int64。前提：|hi·256＋lo| ≤ 32767（活化量化的輸出一定成立）。 */
+#ifdef __linux__
+#include <sys/auxv.h>
+#endif
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+static int i16_dp_mode = -1; /* -1 自動偵測、0 關、1 開（測試用） */
+static int have_dotprod(void) {
+    if (i16_dp_mode >= 0) return i16_dp_mode;
+    int v = 0;
+#if defined(__ARM_FEATURE_DOTPROD)
+    v = 1;
+#elif defined(__linux__)
+    v = (getauxval(AT_HWCAP) & (1UL << 20)) != 0; /* HWCAP_ASIMDDP */
+#elif defined(__APPLE__)
+    int x = 0;
+    size_t sz = sizeof x;
+    v = sysctlbyname("hw.optional.arm.FEAT_DotProd", &x, &sz, NULL, 0) == 0 && x;
+#endif
+    return v;
+}
+#if defined(__clang__)
+#define QSEL_DP_TARGET __attribute__((target("dotprod")))
+#else
+#define QSEL_DP_TARGET __attribute__((target("arch=armv8.2-a+dotprod")))
+#endif
+#define DP_TILE(NAME, RB, PB)                                                                                                    \
+    QSEL_DP_TARGET static void NAME(const int8_t *const *wH, const int8_t *const *wL, const int8_t *const *xH, const int8_t *const *xL, \
+                                    int D, int32_t t[2][2][4]) {                                                                         \
+        int32x4_t hh[2][2], hl[2][2], lh[2][2], ll[2][2];                                                                                \
+        for (int r = 0; r < 2; r++)                                                                                                      \
+            for (int q = 0; q < 2; q++) hh[r][q] = hl[r][q] = lh[r][q] = ll[r][q] = vdupq_n_s32(0);                                      \
+        for (int k = 0; k < D; k += 16) {                                                                                                \
+            int8x16_t wh[RB], wl[RB];                                                                                                    \
+            for (int r = 0; r < RB; r++) wh[r] = vld1q_s8(wH[r] + k), wl[r] = vld1q_s8(wL[r] + k);                                       \
+            for (int q = 0; q < PB; q++) {                                                                                               \
+                int8x16_t xh = vld1q_s8(xH[q] + k), xl = vld1q_s8(xL[q] + k);                                                            \
+                for (int r = 0; r < RB; r++) {                                                                                           \
+                    hh[r][q] = vdotq_s32(hh[r][q], wh[r], xh);                                                                           \
+                    hl[r][q] = vdotq_s32(hl[r][q], wh[r], xl);                                                                           \
+                    lh[r][q] = vdotq_s32(lh[r][q], wl[r], xh);                                                                           \
+                    ll[r][q] = vdotq_s32(ll[r][q], wl[r], xl);                                                                           \
+                }                                                                                                                        \
+            }                                                                                                                            \
+        }                                                                                                                                \
+        for (int r = 0; r < RB; r++)                                                                                                     \
+            for (int q = 0; q < PB; q++)                                                                                                 \
+                t[r][q][0] = vaddvq_s32(hh[r][q]), t[r][q][1] = vaddvq_s32(hl[r][q]), t[r][q][2] = vaddvq_s32(lh[r][q]),                \
+                t[r][q][3] = vaddvq_s32(ll[r][q]);                                                                                       \
+    }
+DP_TILE(dp_tile22_, 2, 2)
+DP_TILE(dp_tile21_, 2, 1)
+DP_TILE(dp_tile12_, 1, 2)
+DP_TILE(dp_tile11_, 1, 1)
+#define dp_tile22(wH, wL, xH, xL, D, t) dp_tile22_((const int8_t *const[]){(wH)[0], (wH)[1]}, (const int8_t *const[]){(wL)[0], (wL)[1]}, (const int8_t *const[]){(xH)[0], (xH)[1]}, (const int8_t *const[]){(xL)[0], (xL)[1]}, D, t)
+#define dp_tile21(wH, wL, xH, xL, D, t) dp_tile21_((const int8_t *const[]){(wH)[0], (wH)[1]}, (const int8_t *const[]){(wL)[0], (wL)[1]}, (const int8_t *const[]){(xH)[0]}, (const int8_t *const[]){(xL)[0]}, D, t)
+#define dp_tile12(wH, wL, xH, xL, D, t) dp_tile12_((const int8_t *const[]){(wH)[0]}, (const int8_t *const[]){(wL)[0]}, (const int8_t *const[]){(xH)[0], (xH)[1]}, (const int8_t *const[]){(xL)[0], (xL)[1]}, D, t)
+#define dp_tile11(wH, wL, xH, xL, D, t) dp_tile11_((const int8_t *const[]){(wH)[0]}, (const int8_t *const[]){(wL)[0]}, (const int8_t *const[]){(xH)[0]}, (const int8_t *const[]){(xL)[0]}, D, t)
+QSEL_DP_TARGET static void out_i16_dp(const int16_t *tab, const float *tsc, int D, int nb, int P, const int16_t *ah, const int16_t *al,
+                                      const float *asx, float *lg, int ld) {
+    int8_t xH[8][D], xL[8][D], wH[2][D], wL[2][D];
+    int32_t sxH[8], sxL[8];
+    const int8x16_t ones = vdupq_n_s8(1), flip = vdupq_n_s8((int8_t)0x80);
+    for (int p0 = 0; p0 < P; p0 += 8) {
+        int np = P - p0 < 8 ? P - p0 : 8;
+        for (int p = 0; p < np; p++) {
+            int32x4_t sh = vdupq_n_s32(0), sl = sh;
+            for (int k = 0; k < D; k += 16) {
+                int16x8_t a0 = vld1q_s16(ah + (size_t)(p0 + p) * D + k), a1 = vld1q_s16(ah + (size_t)(p0 + p) * D + k + 8);
+                int16x8_t b0 = vld1q_s16(al + (size_t)(p0 + p) * D + k), b1 = vld1q_s16(al + (size_t)(p0 + p) * D + k + 8);
+                int16x8_t q0 = vmlaq_n_s16(b0, a0, 256), q1 = vmlaq_n_s16(b1, a1, 256); /* q＝hi·256＋lo，|q| ≤ 32767 不溢位 */
+                int8x16_t v0 = vreinterpretq_s8_s16(q0), v1 = vreinterpretq_s8_s16(q1);
+                int8x16_t hb = vuzp2q_s8(v0, v1), lb = veorq_s8(vuzp1q_s8(v0, v1), flip);
+                vst1q_s8(xH[p] + k, hb), vst1q_s8(xL[p] + k, lb);
+                sh = vdotq_s32(sh, ones, hb), sl = vdotq_s32(sl, ones, lb);
+            }
+            sxH[p] = vaddvq_s32(sh), sxL[p] = vaddvq_s32(sl);
+        }
+        for (int b = 0; b < nb; b += 2) {
+            int rb = nb - b < 2 ? nb - b : 2;
+            int32_t swH[2], swL[2];
+            for (int r = 0; r < rb; r++) {
+                const int16_t *w = tab + (size_t)(b + r) * D;
+                int32x4_t sh = vdupq_n_s32(0), sl = sh;
+                for (int k = 0; k < D; k += 16) {
+                    int8x16_t v0 = vreinterpretq_s8_s16(vld1q_s16(w + k)), v1 = vreinterpretq_s8_s16(vld1q_s16(w + k + 8));
+                    int8x16_t hb = vuzp2q_s8(v0, v1), lb = veorq_s8(vuzp1q_s8(v0, v1), flip);
+                    vst1q_s8(wH[r] + k, hb), vst1q_s8(wL[r] + k, lb);
+                    sh = vdotq_s32(sh, ones, hb), sl = vdotq_s32(sl, ones, lb);
+                }
+                swH[r] = vaddvq_s32(sh), swL[r] = vaddvq_s32(sl);
+            }
+            for (int p = 0; p < np; p += 2) {
+                int pb = np - p < 2 ? np - p : 2;
+                int32_t t[2][2][4]; /* [r][q]{ΣwhΣqh, Σwh·ql', Σwl'·qh, Σwl'·ql'} */
+                if (rb == 2) pb == 2 ? dp_tile22(wH, wL, xH + p, xL + p, D, t) : dp_tile21(wH, wL, xH + p, xL + p, D, t);
+                else pb == 2 ? dp_tile12(wH, wL, xH + p, xL + p, D, t) : dp_tile11(wH, wL, xH + p, xL + p, D, t);
+                for (int r = 0; r < rb; r++)
+                    for (int q = 0; q < pb; q++) {
+                        int64_t d = 65536 * (int64_t)t[r][q][0] +
+                                    256 * ((int64_t)t[r][q][1] + t[r][q][2] + 128 * (int64_t)swH[r] + 128 * (int64_t)sxH[p + q]) + t[r][q][3] +
+                                    128 * (int64_t)swL[r] + 128 * (int64_t)sxL[p + q] + (int64_t)16384 * D;
+                        lg[(size_t)(p0 + p + q) * ld + b + r] = (float)d * tsc[b + r] * asx[p0 + p + q];
+                    }
+            }
+        }
+    }
+}
+#endif
+
+/* x86 VNNI（vpdpwssd：int16×int16 兩兩相加累進 int32，不飽和）：把 AVX2 版 2 條 madd＋2 條 add 併成 1 條。
+ * 逐列內積仍是精確整數：每條 int32 通道每步累加 2 個乘積，|w·hi|、|w·lo| ≤ 32767·128，D ≤ 4096 時通道總和 ≤ (D/16)·2^22 < 2^31，
+ * 之後轉 int64 再合併（h·256＋l），所以結果與 AVX2／參考逐位元相同。D 是 32 的倍數（檔案載入時檢查）。
+ * 偵測：AVX512-VNNI（512 位元；需 F、BW、VL、VNNI 與 OS 保存 ZMM）→ AVX-VNNI（256 位元 VEX）→ 無則 AVX2。
+ * QSEL_I16_VNNI=off（關）／512／256（強制；256 在無 AVX-VNNI 但有 AVX512-VNNI+VL 的 CPU 走 EVEX 編碼，演算法相同，測試用）。 */
+#if QSEL_AVX2 && ((defined(__GNUC__) && !defined(__clang__)) || defined(__clang__) || defined(_MSC_VER))
+#define QSEL_VNNI 1
+#else
+#define QSEL_VNNI 0
+#endif
+#if QSEL_VNNI
+#if defined(__GNUC__) || defined(__clang__)
+#define QSEL_T512 __attribute__((target("avx512f,avx512bw,avx512vl,avx512vnni")))
+#define QSEL_TEVEX __attribute__((target("avx512f,avx512vl,avx512vnni")))
+/* AVX-VNNI（VEX，256 位元）：GCC 11+／clang 12+ 預設編入（Intel SDE 10.17 -adl 驗過：3,024 形狀＋960 點積與 int64 參考逐位元相同，11,993 分數 md5 與 AVX2 相同）；
+ * -DQSEL_DISABLE_AVXVNNI 關掉。MSVC 的 VEX 版（/DQSEL_ENABLE_AVXVNNI 建的 worker）同樣在 SDE 下驗過，所以也預設編入。 */
+#if !defined(QSEL_DISABLE_AVXVNNI) && ((defined(__clang__) && __clang_major__ >= 12) || (!defined(__clang__) && __GNUC__ >= 11))
+#define QSEL_HAVE_AVXVNNI 1
+#define QSEL_TVEX __attribute__((target("avxvnni")))
+#else
+#define QSEL_HAVE_AVXVNNI 0
+#define QSEL_TVEX
+#endif
+#else
+#define QSEL_T512
+#define QSEL_TEVEX
+#define QSEL_TVEX
+#ifndef QSEL_DISABLE_AVXVNNI
+#define QSEL_HAVE_AVXVNNI (_MSC_VER >= 1930)
+#else
+#define QSEL_HAVE_AVXVNNI 0
+#endif
+#endif
+
+typedef void (*i16_tile_fn)(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *out);
+
+#define VNNI512_TILE(NAME, RB, PB)                                                                                              \
+    QSEL_T512 static void NAME(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *out) { \
+        __m512i h[RB][PB], l[RB][PB];                                                                                           \
+        for (int r = 0; r < RB; r++)                                                                                            \
+            for (int p = 0; p < PB; p++) h[r][p] = l[r][p] = _mm512_setzero_si512();                                            \
+        for (int k = 0; k < D; k += 32) {                                                                                       \
+            __m512i wv[RB];                                                                                                     \
+            for (int r = 0; r < RB; r++) wv[r] = _mm512_loadu_si512((const void *)(w[r] + k));                                  \
+            for (int p = 0; p < PB; p++) {                                                                                      \
+                __m512i a = _mm512_loadu_si512((const void *)(xh[p] + k)), b = _mm512_loadu_si512((const void *)(xl[p] + k)); \
+                for (int r = 0; r < RB; r++) {                                                                                  \
+                    h[r][p] = _mm512_dpwssd_epi32(h[r][p], wv[r], a);                                                           \
+                    l[r][p] = _mm512_dpwssd_epi32(l[r][p], wv[r], b);                                                           \
+                }                                                                                                               \
+            }                                                                                                                   \
+        }                                                                                                                       \
+        for (int r = 0; r < RB; r++)                                                                                            \
+            for (int p = 0; p < PB; p++) {                                                                                      \
+                __m512i hs = _mm512_add_epi64(_mm512_cvtepi32_epi64(_mm512_castsi512_si256(h[r][p])),                           \
+                                              _mm512_cvtepi32_epi64(_mm512_extracti64x4_epi64(h[r][p], 1)));                    \
+                __m512i ls = _mm512_add_epi64(_mm512_cvtepi32_epi64(_mm512_castsi512_si256(l[r][p])),                           \
+                                              _mm512_cvtepi32_epi64(_mm512_extracti64x4_epi64(l[r][p], 1)));                    \
+                out[r * PB + p] = _mm512_reduce_add_epi64(_mm512_add_epi64(_mm512_slli_epi64(hs, 8), ls));                      \
+            }                                                                                                                   \
+    }
+
+#define VNNI256_TILE(NAME, TGT, DPW, RB, PB)                                                                                    \
+    TGT static void NAME(const int16_t *const *w, const int16_t *const *xh, const int16_t *const *xl, int D, int64_t *out) {    \
+        __m256i h[RB][PB], l[RB][PB];                                                                                           \
+        for (int r = 0; r < RB; r++)                                                                                            \
+            for (int p = 0; p < PB; p++) h[r][p] = l[r][p] = _mm256_setzero_si256();                                            \
+        for (int k = 0; k < D; k += 16) {                                                                                       \
+            __m256i wv[RB];                                                                                                     \
+            for (int r = 0; r < RB; r++) wv[r] = _mm256_loadu_si256((const __m256i *)(w[r] + k));                               \
+            for (int p = 0; p < PB; p++) {                                                                                      \
+                __m256i a = _mm256_loadu_si256((const __m256i *)(xh[p] + k)), b = _mm256_loadu_si256((const __m256i *)(xl[p] + k)); \
+                for (int r = 0; r < RB; r++) {                                                                                  \
+                    h[r][p] = DPW(h[r][p], wv[r], a);                                                                           \
+                    l[r][p] = DPW(l[r][p], wv[r], b);                                                                           \
+                }                                                                                                               \
+            }                                                                                                                   \
+        }                                                                                                                       \
+        for (int r = 0; r < RB; r++)                                                                                            \
+            for (int p = 0; p < PB; p++) {                                                                                      \
+                __m256i hs = _mm256_add_epi64(_mm256_cvtepi32_epi64(_mm256_castsi256_si128(h[r][p])),                           \
+                                              _mm256_cvtepi32_epi64(_mm256_extracti128_si256(h[r][p], 1)));                     \
+                __m256i ls = _mm256_add_epi64(_mm256_cvtepi32_epi64(_mm256_castsi256_si128(l[r][p])),                           \
+                                              _mm256_cvtepi32_epi64(_mm256_extracti128_si256(l[r][p], 1)));                     \
+                __m256i v = _mm256_add_epi64(_mm256_slli_epi64(hs, 8), ls);                                                     \
+                __m128i t = _mm_add_epi64(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));                           \
+                out[r * PB + p] = (int64_t)_mm_cvtsi128_si64(t) + (int64_t)_mm_extract_epi64(t, 1);                             \
+            }                                                                                                                   \
+    }
+
+VNNI512_TILE(vnni512_t22, 2, 2)
+VNNI512_TILE(vnni512_t21, 2, 1)
+VNNI512_TILE(vnni512_t12, 1, 2)
+VNNI512_TILE(vnni512_t11, 1, 1)
+#define DPW_EVEX(a, b, c) _mm256_dpwssd_epi32(a, b, c)
+VNNI256_TILE(vnnie_t22, QSEL_TEVEX, DPW_EVEX, 2, 2)
+VNNI256_TILE(vnnie_t21, QSEL_TEVEX, DPW_EVEX, 2, 1)
+VNNI256_TILE(vnnie_t12, QSEL_TEVEX, DPW_EVEX, 1, 2)
+VNNI256_TILE(vnnie_t11, QSEL_TEVEX, DPW_EVEX, 1, 1)
+#if QSEL_HAVE_AVXVNNI
+#define DPW_VEX(a, b, c) _mm256_dpwssd_avx_epi32(a, b, c)
+VNNI256_TILE(vnnix_t22, QSEL_TVEX, DPW_VEX, 2, 2)
+VNNI256_TILE(vnnix_t21, QSEL_TVEX, DPW_VEX, 2, 1)
+VNNI256_TILE(vnnix_t12, QSEL_TVEX, DPW_VEX, 1, 2)
+VNNI256_TILE(vnnix_t11, QSEL_TVEX, DPW_VEX, 1, 1)
+#endif
+
+enum { VNNI_NONE = 0, VNNI_512 = 1, VNNI_VEX = 2, VNNI_EVEX = 3 };
+static int cpu_vnni_cap(int *has512, int *hasvex, int *hasevex) {
+    *has512 = *hasvex = *hasevex = 0;
+#if defined(_MSC_VER)
+    int r[4];
+    __cpuid(r, 0);
+    int maxleaf = r[0];
+    if (maxleaf < 7) return 0;
+    __cpuid(r, 1);
+    if (!((r[2] >> 27) & 1) || !((r[2] >> 28) & 1)) return 0; /* OSXSAVE、AVX */
+    unsigned long long xcr = _xgetbv(0);
+    int ymm = (xcr & 6) == 6, zmm = (xcr & 0xE6) == 0xE6;
+    __cpuidex(r, 7, 0);
+    int max_sub = r[0]; /* 葉 7 的最大子葉；< 1 時沒有子葉 1，不能讀（舊 CPU 會回傳垃圾） */
+    int f = (r[1] >> 16) & 1, bw = (r[1] >> 30) & 1, vl = (r[1] >> 31) & 1, vnni = (r[2] >> 11) & 1;
+    *has512 = zmm && f && bw && vl && vnni;
+    *hasevex = *has512;
+    if (max_sub >= 1) {
+        __cpuidex(r, 7, 1);
+        *hasvex = ymm && ((r[0] >> 4) & 1);
+    }
+#else
+    __builtin_cpu_init();
+    *has512 = __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vl") &&
+              __builtin_cpu_supports("avx512vnni");
+    *hasevex = *has512;
+#if QSEL_HAVE_AVXVNNI
+    /* 手寫 CPUID.(7,1).EAX[4] 與 XCR0 的 YMM 位元：__builtin_cpu_supports("avxvnni") 在較舊的 GCC／clang 沒有這個名字（編譯失敗，不是優雅關閉） */
+    {
+        unsigned a, b, c, d;
+        if (__get_cpuid_max(0, 0) >= 7) {
+            __cpuid_count(7, 0, a, b, c, d);
+            if (a >= 1) {
+                __cpuid(1, a, b, c, d);
+                if (((c >> 27) & 1) && ((c >> 28) & 1)) { /* OSXSAVE、AVX */
+                    unsigned lo, hi;
+                    __asm__ volatile(".byte 0x0f, 0x01, 0xd0" : "=a"(lo), "=d"(hi) : "c"(0)); /* xgetbv(0) */
+                    (void)hi;
+                    if ((lo & 6) == 6) {
+                        __cpuid_count(7, 1, a, b, c, d);
+                        *hasvex = (a >> 4) & 1;
+                    }
+                }
+            }
+        }
+    }
+#endif
+#endif
+    return 1;
+}
+static int vnni_mode_pick(void) {
+    static int mode = -1;
+    if (mode >= 0) return mode;
+    int c512, cvex, cevex;
+    mode = VNNI_NONE;
+    cpu_vnni_cap(&c512, &cvex, &cevex);
+    const char *e = getenv("QSEL_I16_VNNI");
+    if (e && !strcmp(e, "off")) return mode;
+    if (e && !strcmp(e, "256")) mode = cvex ? VNNI_VEX : cevex ? VNNI_EVEX : VNNI_NONE;
+    else if (e && !strcmp(e, "512")) mode = c512 ? VNNI_512 : VNNI_NONE;
+    else mode = c512 ? VNNI_512 : cvex ? VNNI_VEX : VNNI_NONE;
+#if !QSEL_HAVE_AVXVNNI
+    if (mode == VNNI_VEX) mode = VNNI_NONE;
+#endif
+    return mode;
+}
+static void out_i16_vnni(int mode, const int16_t *tab, const float *tsc, int D, int nb, int P, const int16_t *ah, const int16_t *al,
+                         const float *asx, float *lg, int ld) {
+    i16_tile_fn t22, t21, t12, t11;
+    if (mode == VNNI_512) t22 = vnni512_t22, t21 = vnni512_t21, t12 = vnni512_t12, t11 = vnni512_t11;
+#if QSEL_HAVE_AVXVNNI
+    else if (mode == VNNI_VEX) t22 = vnnix_t22, t21 = vnnix_t21, t12 = vnnix_t12, t11 = vnnix_t11;
+#endif
+    else t22 = vnnie_t22, t21 = vnnie_t21, t12 = vnnie_t12, t11 = vnnie_t11;
+    for (int p0 = 0; p0 < P; p0 += 8) /* 8 個位置的活化（≤ 16 KB）留在 L1，表一次掃過（同 AVX2 版） */
+        for (int b = 0; b < nb; b += 2) {
+            int rb = nb - b < 2 ? nb - b : 2;
+            const int16_t *w[2] = {tab + (size_t)b * D, tab + (size_t)(b + 1) * D};
+            for (int p = p0; p < P && p < p0 + 8; p += 2) {
+                int pb = P - p < 2 ? P - p : 2;
+                const int16_t *xh[2] = {ah + (size_t)p * D, ah + (size_t)(p + 1) * D}, *xl[2] = {al + (size_t)p * D, al + (size_t)(p + 1) * D};
+                int64_t d[4];
+                if (rb == 2) (pb == 2 ? t22 : t21)(w, xh, xl, D, d);
+                else (pb == 2 ? t12 : t11)(w, xh, xl, D, d);
+                for (int r = 0; r < rb; r++)
+                    for (int q = 0; q < pb; q++) lg[(size_t)(p + q) * ld + b + r] = (float)d[r * pb + q] * tsc[b + r] * asx[p + q];
+            }
+        }
+}
+#endif /* QSEL_VNNI */
+
+static void out_i16(const int16_t *tab, const float *tsc, int D, int nb, int P, const int16_t *ah, const int16_t *al, const float *asx, float *lg,
+                    int ld) {
+#if QSEL_NEON && (defined(__linux__) || defined(__APPLE__))
+    if (have_dotprod()) {
+        out_i16_dp(tab, tsc, D, nb, P, ah, al, asx, lg, ld);
+        return;
+    }
+#endif
+#if QSEL_VNNI
+    {
+        int vm = vnni_mode_pick();
+        if (vm) {
+            out_i16_vnni(vm, tab, tsc, D, nb, P, ah, al, asx, lg, ld);
+            return;
+        }
+    }
+#endif
+#if QSEL_AVX2 || QSEL_NEON || QSEL_SSE2
+    for (int p0 = 0; p0 < P; p0 += 8) /* 8 個位置的活化（≤ 16 KB）留在 L1，表一次掃過 */
+    for (int b = 0; b < nb; b += 2) {
+        int rb = nb - b < 2 ? nb - b : 2;
+        const int16_t *w[2] = {tab + (size_t)b * D, tab + (size_t)(b + 1) * D};
+        for (int p = p0; p < P && p < p0 + 8; p += 2) {
+            int pb = P - p < 2 ? P - p : 2;
+            const int16_t *xh[2] = {ah + (size_t)p * D, ah + (size_t)(p + 1) * D}, *xl[2] = {al + (size_t)p * D, al + (size_t)(p + 1) * D};
+            int64_t d[4];
+            if (rb == 2) (pb == 2 ? i16_tile22 : i16_tile21)(w, xh, xl, D, d);
+            else (pb == 2 ? i16_tile12 : i16_tile11)(w, xh, xl, D, d);
+            for (int r = 0; r < rb; r++)
+                for (int q = 0; q < pb; q++)
+                    lg[(size_t)(p + q) * ld + b + r] = (float)d[r * pb + q] * tsc[b + r] * asx[p + q];
+        }
+    }
+#else
+    for (int b = 0; b < nb; b++) {
+        const int16_t *wq = tab + (size_t)b * D;
+        for (int p = 0; p < P; p++)
+            lg[(size_t)p * ld + b] = (float)dot_i16(wq, ah + (size_t)p * D, al + (size_t)p * D, D) * tsc[b] * asx[p];
+    }
+#endif
+}
+
+/* 輸出層用 int16 整數核，還是「每 8 列現場還原成 fp32 小面板再走 fp32 核」（out_dequant＋panel_rows，不需要額外常駐記憶體）。
+ * 整數核每 16 元素 2 madd＋2 add（對 fp32 的 2 FMA），位置數 P 大時比 fp32 面板慢；位置少時面板路徑還要付還原成本，整數核較快。
+ * 交叉點（Ryzen 7 7700 輸出表段微基準，D=512、12,288 列、單緒，整數核 ÷ 面板路徑）：
+ *   AVX2 整數核：P≤6 快，P=8 起慢（P=8 為 1.2–1.3 倍、P=16 為 1.5 倍）→ P≤6 用整數核；
+ *   VNNI 整數核：P≤12 快或持平，P=16 起慢（1.25 倍）→ P≤12 用整數核（AVX512-VNNI 與 EVEX-256 實機量；AVX-VNNI VEX 本機無硬體，
+ *   沒實機量，比照 EVEX-256 用同一門檻）。
+ * 其他架構（NEON、SSE2 基線）維持整數核。位置數 P 是一次呼叫的輸出位置數；門檻寫死於此，不讀環境變數。 */
+#define OUT_I16_MAX_P_AVX2 6
+#define OUT_I16_MAX_P_VNNI 12
+static int out_use_i16(int P) {
+#if QSEL_AVX2
+#if QSEL_VNNI
+    return P <= (vnni_mode_pick() != 0 ? OUT_I16_MAX_P_VNNI : OUT_I16_MAX_P_AVX2);
+#else
+    return P <= OUT_I16_MAX_P_AVX2;
+#endif
+#else
+    (void)P;
+    return 1;
+#endif
+}
+
 /* Rows [n0, n0+nr) of w as fp32, row-major [nr][k]; with nr < NT, zero rows up to NT. */
 static void dequant(const q4mat *w, int n0, int nr, float *panel) {
     int kb = w->k / 16;
     if (w->f) {
         memcpy(panel, w->f + (size_t)n0 * w->k, (size_t)nr * w->k * 4);
+        if (nr < NT) memset(panel + (size_t)nr * w->k, 0, (size_t)(NT - nr) * w->k * 4);
+        return;
+    }
+    if (w->h) {
+        h2f_n(w->h + (size_t)n0 * w->k, panel, nr * w->k);
         if (nr < NT) memset(panel + (size_t)nr * w->k, 0, (size_t)(NT - nr) * w->k * 4);
         return;
     }
@@ -1237,7 +1921,33 @@ typedef struct {
     float *panels;
     float *logits; /* per thread P*VCHUNK */
     int kmax;
+    const int16_t *ah, *al; /* v3：活化的 int16 split [P][D]；NULL＝輸出層走 fp32 面板 */
+    const float *asx;       /* [P] */
 } out_t;
+
+/* 輸出層第 n0 .. n0+nr-1 列還原成 fp32 面板（nr ≤ NT 時其餘補零到 NT 列）。 */
+static void out_dequant(const qsel_model *m, int n0, int nr, float *panel) {
+    if (m->tab_q) {
+        /* D 與縮放提到區域變數：迴圈裡讀 m->D 會被當成可能被 o[d] 的寫入改到，編譯器不向量化，整張表還原慢約 15 倍。 */
+        const int D = m->D;
+        for (int r = 0; r < nr; r++) {
+            const int16_t *q = m->tab_q + (size_t)(n0 + r) * D;
+            const float sc = m->tab_sc[n0 + r];
+            float *o = panel + (size_t)r * D;
+#if QSEL_AVX2
+            /* D 是 32 的倍數（檔案載入時檢查）；(float)q × sc 逐元素運算與下面的純量版相同，結果位元相同 */
+            const __m256 vs = _mm256_set1_ps(sc);
+            for (int d = 0; d < D; d += 8)
+                _mm256_storeu_ps(o + d, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(_mm_loadu_si128((const __m128i *)(q + d)))), vs));
+#else
+            for (int d = 0; d < D; d++) o[d] = (float)q[d] * sc;
+#endif
+        }
+        if (nr < NT) memset(panel + (size_t)nr * D, 0, (size_t)(NT - nr) * D * 4);
+        return;
+    }
+    dequant(&m->out, n0, nr, panel);
+}
 
 static void out_task(void *ctx, int c, int thread) {
     out_t *o = ctx;
@@ -1249,13 +1959,16 @@ static void out_task(void *ctx, int c, int thread) {
     float *mx = o->mx + (size_t)c * P, *sm = o->sm + (size_t)c * P;
     int nv = v1 - v0;
     /* logits of the whole chunk for every row, then one max and one pass of exp per row */
+    if (o->ah) { /* v3：int16 表與 int16 split 活化的精確整數點積 */
+        out_i16(m->tab_q + (size_t)v0 * m->D, m->tab_sc + v0, m->D, nv, P, o->ah, o->al, o->asx, lg, VCHUNK);
+    } else
 #ifdef QSEL_ACCELERATE
     for (int n0 = v0; n0 < v1; n0 += ACC_NT) {
         int nr = v1 - n0 < ACC_NT ? v1 - n0 : ACC_NT;
         const float *pn = panel;
         if (m->out.f) pn = m->out.f + (size_t)n0 * m->D;
         else
-            for (int r = 0; r < nr; r += NT) dequant(&m->out, n0 + r, nr - r < NT ? nr - r : NT, panel + (size_t)r * m->D);
+            for (int r = 0; r < nr; r += NT) out_dequant(m, n0 + r, nr - r < NT ? nr - r : NT, panel + (size_t)r * m->D);
         cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, P, nr, m->D, 1.0f, o->x, m->D, pn, m->D, 0.0f,
                     lg + (n0 - v0), VCHUNK);
     }
@@ -1264,7 +1977,7 @@ static void out_task(void *ctx, int c, int thread) {
         int nr = v1 - n0 < NT ? v1 - n0 : NT;
         const float *pn = panel;
         if (m->out.f && nr == NT) pn = m->out.f + (size_t)n0 * m->D;
-        else dequant(&m->out, n0, nr, panel);
+        else out_dequant(m, n0, nr, panel);
         panel_rows(o->xt, P, pn, nr, m->D, lg + (n0 - v0), VCHUNK, 0);
     }
 #endif
@@ -1285,7 +1998,7 @@ static void out_task(void *ctx, int c, int thread) {
 /* ---- workspace ---- */
 
 typedef struct {
-    size_t x, h, q, k, v, xt, mlp_up, mlp_gate, panels, rowbuf, cosv, sinv, rowptr, cols, tsort, tstart, tlogit, mx,
+    size_t x, h, q, k, v, xt, act_h, act_l, act_s, mlp_up, mlp_gate, panels, rowbuf, cosv, sinv, rowptr, cols, tsort, tstart, tlogit, mx,
         sm, logits, total;
 } layout_t;
 
@@ -1308,6 +2021,11 @@ static void plan(const qsel_model *m, int64_t L, int64_t P, int64_t RN, int64_t 
     {
         uint64_t a = xt_floats((uint64_t)L, D), b = xt_floats(mrows, (uint64_t)m->inter);
         AT(xt, (a > b ? a : b) * 4);
+    }
+    if (m->tab_q) { /* v3：輸出層的 int16 split 活化；與 v／xt／panels 同在 shared 之前的常駐區 */
+        AT(act_h, (uint64_t)P * D * 2);
+        AT(act_l, (uint64_t)P * D * 2);
+        AT(act_s, (uint64_t)P * 4);
     }
     AT(panels, T * ACC_NT * kmax * 4);
     uint64_t shared = off;
@@ -1564,7 +2282,13 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
             const float *b = m->base_emb + (size_t)in->bases[i] * D, *t = m->tone_emb + (size_t)in->tones[i] * D;
             for (int d = 0; d < D; d++) e[d] = b[d] + t[d];
         } else {
-            memcpy(e, m->dec_emb + (size_t)in->ids[i] * D, (size_t)D * 4);
+            if (m->tab_q) {
+                const int16_t *tq = m->tab_q + (size_t)in->ids[i] * D;
+                float sc = m->tab_sc[in->ids[i]];
+                for (int d = 0; d < D; d++) e[d] = (float)tq[d] * sc;
+            } else {
+                memcpy(e, m->dec_emb + (size_t)in->ids[i] * D, (size_t)D * 4);
+            }
         }
         const float *te = m->type_emb + (size_t)ty * D;
         for (int d = 0; d < D; d++) e[d] += te[d];
@@ -1688,7 +2412,14 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
 #ifndef QSEL_ACCELERATE
     pack_x(v, D, P, D, s.xt);
 #endif
-    out_t ot = {m, v, s.xt, P, mx, sm, ts, tstart, tlogit, s.panels, (float *)(ws + w.logits), kmax};
+    out_t ot = {m, v, s.xt, P, mx, sm, ts, tstart, tlogit, s.panels, (float *)(ws + w.logits), kmax, NULL, NULL, NULL};
+    if (m->tab_q && out_use_i16(P)) { /* 每個位置的活化量成 int16 split；有非有限值就整個呼叫改走 fp32 面板 */
+        int16_t *ah = (int16_t *)(ws + w.act_h), *al_ = (int16_t *)(ws + w.act_l);
+        float *asx = (float *)(ws + w.act_s);
+        int ok = 1;
+        for (int p = 0; p < P && ok; p++) ok = quant_act(v + (size_t)p * D, D, ah + (size_t)p * D, al_ + (size_t)p * D, asx + p) == 0;
+        if (ok) ot.ah = ah, ot.al = al_, ot.asx = asx;
+    }
     run(m, out_task, &ot, chunks);
 
     /* merge the chunks in a fixed order: log p = (x - max) - log(sum exp(x - max)) */

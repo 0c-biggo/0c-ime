@@ -11,7 +11,9 @@ typedef struct {
 } particle;
 
 struct zc_lexicon {
-    column syllables, rd, rd_off, sf_off, sf_len, rd_len, flags, prw, strings, by_text;
+    column syllables, rd, rd_off, sf_off, sf_len, rd_len, flags, prw, strings, by_text, lm_id, lm_crc;
+    bool paired; // v2 且配對的語言模型 CRC 相符：lm_id 可用
+    size_t lm_words;
     size_t longest, nsyl;
     zc_syllable *syl;
     particle *particles;
@@ -24,7 +26,17 @@ static bool columns(zc_lexicon *l, const uint8_t *p, size_t n) {
         {&l->sf_len, 2}, {&l->rd_len, 1}, {&l->flags, 1}, {&l->prw, 4},
         {&l->strings, 1}, {&l->by_text, 4}
     };
-    if (!zc_columns(p, n, "ZUINLEX", 1, schema, sizeof(schema)/sizeof(*schema))) return false;
+    // v1：到 by_text 為止；v2：後面多 lm_id（每列一個 uint32）與配對的語言模型 CRC32（一個 uint32）。
+    uint32_t ver = n >= 12 ? u32(p + 8) : 0;
+    if (ver == 2) {
+        const zc_field v2[] = {
+            {&l->syllables, 1}, {&l->rd, 2}, {&l->rd_off, 4}, {&l->sf_off, 4},
+            {&l->sf_len, 2}, {&l->rd_len, 1}, {&l->flags, 1}, {&l->prw, 4},
+            {&l->strings, 1}, {&l->by_text, 4}, {&l->lm_id, 4}, {&l->lm_crc, 4}
+        };
+        if (!zc_columns(p, n, "ZUINLEX", 2, v2, sizeof(v2)/sizeof(*v2)) ||
+            l->lm_crc.count != 1 || l->lm_id.count != l->rd_len.count) return false;
+    } else if (!zc_columns(p, n, "ZUINLEX", 1, schema, sizeof(schema)/sizeof(*schema))) return false;
     size_t rows = l->rd_len.count;
     return l->rd_off.count == rows && l->sf_off.count == rows &&
            l->sf_len.count == rows && l->flags.count == rows &&
@@ -96,6 +108,11 @@ void zc_lex_close(zc_lexicon *l) {
 
 size_t zc_lex_count(const zc_lexicon *l) { return l->rd_len.count; }
 size_t zc_lex_longest(const zc_lexicon *l) { return l->longest; }
+uint32_t zc_lex_lm_crc(const zc_lexicon *l) { return l->lm_crc.count ? u32(l->lm_crc.data) : 0; }
+void zc_lex_pair(zc_lexicon *l, uint32_t lm_crc, size_t lm_words) {
+    l->paired = l->lm_crc.count && u32(l->lm_crc.data) == lm_crc;
+    l->lm_words = lm_words;
+}
 
 bool zc_lex_entry(const zc_lexicon *l, size_t i, zc_entry *out) {
     if (i >= zc_lex_count(l) || !out) return false;
@@ -106,6 +123,15 @@ bool zc_lex_entry(const zc_lexicon *l, size_t i, zc_entry *out) {
     out->length = l->rd_len.data[i];
     out->correction = (l->flags.data[i] & 1) != 0;
     out->rare = (l->flags.data[i] & 2) != 0;
+    out->lm_hint = 0;
+    if (l->paired) {
+        uint32_t id = u32(l->lm_id.data + 4*i);
+        if (id < l->lm_words) { // UINT32_MAX＝語言模型沒有這個詞
+            out->lm_hint = id + 1;
+            out->hint_surface = out->surface;
+            out->hint_bytes = (uint16_t)out->bytes;
+        }
+    }
     return true;
 }
 

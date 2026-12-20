@@ -9,6 +9,7 @@
 struct zc_lm {
     column words, off, uni, left, right, q;
     bool packed;
+    uint32_t crc;   // 檔尾 CRC32，詞庫檔 v2 用它確認配對
     double floor[ZC_CUSTOM_LENGTH+1];
 };
 
@@ -128,12 +129,14 @@ zc_lm *zc_lm_open(const void *data, size_t size) {
         free(l);
         return NULL;
     }
+    l->crc = u32((const uint8_t *)data + size - 4);
     return l;
 }
 
 void zc_lm_close(zc_lm *l) { free(l); }
 size_t zc_lm_words(const zc_lm *l) { return l->uni.count; }
 size_t zc_lm_bigrams(const zc_lm *l) { return l->q.count; }
+uint32_t zc_lm_crc(const zc_lm *l) { return l->crc; }
 
 uint32_t zc_lm_find(const zc_lm *l, const char *word, size_t bytes) {
     if (!word) return ZC_UNSEEN_ID;
@@ -146,6 +149,12 @@ uint32_t zc_lm_find(const zc_lm *l, const char *word, size_t bytes) {
         else hi = mid;
     }
     return ZC_UNSEEN_ID;
+}
+
+uint32_t zc_lm_entry_id(const zc_lm *l, zc_entry e) {
+    if (e.lm_hint && e.surface == e.hint_surface && e.bytes == e.hint_bytes && e.lm_hint - 1 < l->uni.count)
+        return e.lm_hint - 1;
+    return zc_lm_find(l, e.surface, e.bytes);
 }
 
 double zc_lm_uni(const zc_lm *l, uint32_t id) {

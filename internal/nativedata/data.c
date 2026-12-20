@@ -3,6 +3,7 @@
 #include "files.h"
 #include "prototype.h"
 #include "scalar.h"
+#include "switches.h"
 #include "unseal.h"
 
 #include <math.h>
@@ -98,7 +99,9 @@ static bool chinese(zc_data *p, const char *dir, const char **failed) {
         if (lex && (p->lex=zc_lex_open(lex,size))) {
             *failed="lm.bin";
             const uint8_t *lm=read_binary(dir,*failed,files,false,&p->lm_bytes,&size);
-            if (lm) p->lm=zc_lm_open(lm,size);
+            // ZC_DATA_LMID=0：不配對，詞庫裡的預建詞 ID 不會被用到，照舊用字串查語言模型的詞。
+            if (lm && (p->lm=zc_lm_open(lm,size)) && zc_switch("ZC_DATA_LMID",ZC_LMID_DEFAULT_ON))
+                zc_lex_pair(p->lex,zc_lm_crc(p->lm),zc_lm_words(p->lm));
         }
     }
     yyjson_doc_free(doc);

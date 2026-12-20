@@ -40,7 +40,7 @@ static size_t top_words(const zc_decoder *d, matches it, tail_word *top) {
     for (size_t i = range.begin; i < range.end; ++i) {
         zc_entry e;
         zc_system_entry(d->lex,i,&e);
-        uint32_t id = zc_lm_find(d->lm, e.surface, e.bytes);
+        uint32_t id = zc_lm_entry_id(d->lm,e);
         double uni = zc_prior(d,e,id), prior = uni * e.prw;
         if (n == TOP_WORDS && prior <= top[n-1].prior) continue;
         size_t j = n < TOP_WORDS ? n++ : n-1;
@@ -60,7 +60,7 @@ static size_t top_words(const zc_decoder *d, matches it, tail_word *top) {
     }
     zc_entry e;
     while (zc_next_phrase(d,&it,true,&e)) {
-        uint32_t id = zc_lm_find(d->lm,e.surface,e.bytes);
+        uint32_t id = zc_lm_entry_id(d->lm,e);
         double uni = zc_prior(d,e,id);
         top[count++] = (tail_word){e,id,uni,uni,e.index,0,0};
     }
@@ -244,10 +244,10 @@ bool zc_explain_segment(const zc_decoder *d, const zc_syllable *input, zc_entry 
         count=group_words(words,count,k,!d->tuning.separate_continuation,groups,&ng);
     } else {
         zc_entry e=segment.entry;
-        uint32_t id=zc_lm_find(d->lm,e.surface,e.bytes);
+        uint32_t id=zc_lm_entry_id(d->lm,e);
         words[0]=(tail_word){.full=e,.id=id,.uni=zc_prior(d,e,id)};
     }
-    uint32_t prev=zc_lm_find(d->lm,left.surface,left.bytes);
+    uint32_t prev=zc_lm_entry_id(d->lm,left);
     double sum=0;
     for (size_t i=0; i<count; ++i) {
         tail_word w=words[i];

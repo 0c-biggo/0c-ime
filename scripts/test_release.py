@@ -1518,18 +1518,22 @@ class HFModelsTests(unittest.TestCase):
         self.data.mkdir()
         (self.data / "manifest.json").write_bytes(b'{"format": 2, "dictionary": "release"}\n')
         # 假權重不是真的 ONNX：轉檔換成寫一個檔頭雜湊正確的 model.qsel（資料段就是原本的位元組）
-        converter = patch.object(hf_models, "convert", lambda onnx, out, go="go": Path(out).write_bytes(self.qsel(Path(onnx).read_bytes())))
+        def convert(onnx, out, go="go", *, compact=False):
+            role = Path(onnx).parent.name
+            Path(out).write_bytes(self.qsel(Path(onnx).read_bytes(), kind=int(role == "punct"), version=3 if compact else 2))
+
+        converter = patch.object(hf_models, "convert", convert)
         converter.start()
         self.addCleanup(converter.stop)
 
     @staticmethod
-    def qsel(data, source=None):
+    def qsel(data, source=None, *, kind=0, version=2):
         import hashlib
         import struct
         source = source or hashlib.sha256(data).digest()
         header = bytearray(128)
         header[:8] = b"0CQSEL1\0"
-        struct.pack_into("<IIIIQQ", header, 8, 2, 128, 0, 0, 128, len(data))
+        struct.pack_into("<IIIIQQ", header, 8, version, 128, 0, kind, 128, len(data))
         header[40:72] = hashlib.sha256(data).digest()
         header[72:104] = source
         return bytes(header) + data
@@ -1603,7 +1607,8 @@ class HFModelsTests(unittest.TestCase):
         dictionary = installer.digest(self.data / "manifest.json")
         expected = json.loads(self.pairing.pairing_lock(dictionary, self.lock))
         for role in self.hf.ROLES:
-            self.assertEqual((out / role / "model.qsel").read_bytes(), self.qsel((self.weights / role / "model.onnx").read_bytes()))
+            self.assertEqual((out / role / "model.qsel").read_bytes(), self.qsel(
+                (self.weights / role / "model.onnx").read_bytes(), kind=int(role == "punct")))
             self.assertEqual(json.loads((out / role / "vocab.json").read_bytes())["dictionary_sha256"], dictionary)
             for name in ("manifest.json", "vocab.json"):
                 self.assertEqual(installer.digest(out / role / name), expected["packages"][role][name]["sha256"], f"{role}/{name}")
@@ -1638,6 +1643,35 @@ class HFModelsTests(unittest.TestCase):
         shutil.copyfile(self.weights / "select/model.onnx", out / "select/model.onnx")
         with self.assertRaisesRegex(ValueError, "不該出貨"):
             self.hf.check_shipped(out, self.data, self.lock)
+
+    def test_default_conversion_rejects_unrequested_compact(self):
+        weights = self.hf.fetch(self.weights, lock_path=self.lock)
+        convert = self.hf.convert
+
+        def unexpected_compact(onnx, out, go, *, compact):
+            convert(onnx, out, go, compact=Path(out).parent.name == "select")
+
+        with patch.object(self.hf, "convert", unexpected_compact), self.assertRaisesRegex(ValueError, "預期 qsel v2"):
+            self.hf.write_packages(weights, installer.digest(self.data / "manifest.json"), self.root / "neural", self.lock)
+
+    def test_compact_only_for_selection(self):
+        out = self.root / "neural"
+        weights = self.hf.fetch(self.weights, lock_path=self.lock)
+        lock = self.hf.write_packages(weights, installer.digest(self.data / "manifest.json"), out,
+                                      self.lock, compact_select=True)
+        (out / "0c-neural").write_bytes(self.hf.SOURCE_TAG + self.hf.worker_source_sha().encode())
+        self.assertEqual(self.hf.check_shipped(out, self.data, self.lock), lock)
+        for role, version in (("select", 3), ("punct", 2)):
+            self.assertEqual(self.hf.qsel_header(out / role / "model.qsel")["version"], version)
+        for role, kind, version, message in (("select", 0, 4, "不支援"), ("punct", 1, 3, "不支援"),
+                                              ("select", 1, 2, "模型種類"), ("punct", 0, 2, "模型種類")):
+            with self.subTest(role=role, kind=kind, version=version):
+                path = out / role / "model.qsel"
+                good = path.read_bytes()
+                path.write_bytes(self.qsel(weights[role]["model.onnx"].read_bytes(), kind=kind, version=version))
+                with self.assertRaisesRegex(ValueError, message):
+                    self.hf.check_shipped(out, self.data, self.lock)
+                path.write_bytes(good)
 
     def test_shipped_repairing_keeps_the_pairing_lock_consistent(self):
         # 打包時 prepare_data_manifest 拿掉不公開來源、把模型改配對到出貨 manifest：結果仍等於出貨字典的 pairing.lock。

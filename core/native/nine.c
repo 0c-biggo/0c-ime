@@ -19,7 +19,7 @@ static double prior(const zc_lexicon *lex, const zc_lm *lm, uint32_t bos, zc_syl
     for (size_t i=r.begin; i<r.end; ++i) {
         zc_entry e;
         if (!zc_lex_entry(lex,i,&e)) continue;
-        uint32_t id=zc_lm_find(lm,e.surface,e.bytes);
+        uint32_t id=zc_lm_entry_id(lm,e);
         double p=zc_system_prob(zc_lm_uni(lm,id),zc_lm_bi(lm,bos,id));
         best=fmax(best,p*e.prw);
     }

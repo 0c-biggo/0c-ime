@@ -82,7 +82,7 @@ def build(args):
             target = stage / hf_models.worker_name(args.platform)
             shutil.copyfile(worker, target)
             target.chmod(0o755)
-        hf_models.write_packages(weights, dictionary, stage, go=args.go)
+        hf_models.write_packages(weights, dictionary, stage, go=args.go, compact_select=args.compact_select)
         (stage / "README.txt").write_text(
             "靈犀注音內附的神經選字與提交時補標點：原生推論程式 0c-neural 與模型（model.qsel 由 Hugging Face 公開版的 "
             "model.onnx 轉出）。只在本機執行，不連網。\n"
@@ -105,6 +105,7 @@ def main():
     parser.add_argument("--dictionary", required=True, type=Path, help="將一起出貨的系統字典目錄（模型配對到它）")
     parser.add_argument("--out", required=True, type=Path, help="輸出目錄（不可已存在）")
     parser.add_argument("--go", default="go", help="Go 工具鏈（轉檔用 cmd/0c-qsel）")
+    parser.add_argument("--compact-select", action="store_true", help="實驗用，僅選字轉為 qsel v3，補標點固定使用 fp32 v2")
     args = parser.parse_args()
     try:
         print(build(args))

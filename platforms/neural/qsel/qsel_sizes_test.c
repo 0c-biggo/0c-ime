@@ -17,6 +17,8 @@ static uint64_t expect_total(const qsel_model *m, uint64_t L, uint64_t P, uint64
     uint64_t a = (L + 7) / 8 * 8 * D, b = (mrows + 7) / 8 * 8 * NI;
     uint64_t row = rounded(L * D * 4);
     uint64_t common = row + rounded((a > b ? a : b) * 4) + rounded(T * ACC_NT * kmax * 4);
+    /* v3：輸出層的 int16 split 活化（act_h、act_l、act_s），與 v／xt／panels 同在 shared 之前的常駐區 */
+    if (m->tab_q) common += 2 * rounded(P * D * 2) + rounded(P * 4);
     uint64_t layer = 2 * row + rounded(T * L * 4) + 2 * rounded(L * half * 4) + rounded((L + 1) * 4) + rounded(nnz * 4);
     uint64_t mlp = rounded(mrows * 2 * NI * 4) + rounded(mrows * NI * 4);
     layer += mlp > 2 * row ? mlp : 2 * row;
@@ -39,6 +41,10 @@ static void check_plan(const qsel_model *m, int64_t L, int64_t P, int64_t RN, in
     if (w.total != want) {
         fprintf(stderr, "plan：回報 %zu 位元組，應為 %llu\n", w.total, (unsigned long long)want);
         assert(0);
+    }
+    if (m->tab_q) {
+        size_t act[] = {w.xt, w.act_h, w.act_l, w.act_s, w.panels};
+        for (size_t i = 1; i < sizeof act / sizeof *act; i++) assert(act[i - 1] < act[i]);
     }
     size_t offs[] = {w.v, w.xt, w.panels, w.x, w.h, w.rowbuf, w.cosv, w.sinv, w.rowptr, w.cols, w.q, w.k, w.total};
     for (size_t i = 1; i < sizeof offs / sizeof *offs; i++) assert(offs[i - 1] <= offs[i]);
@@ -87,6 +93,12 @@ int main(void) {
     m.D = 4096, m.layers = MAX_LAYERS, m.heads = 32, m.hd = 128, m.inter = 16384, m.vocab = 1 << 24, m.threads = 64;
     check_plan(&m, MAX_L, MAX_L, MAX_TARGETS, (int64_t)MAX_L * MAX_L);
     check_plan(&m, 1, 1, 1, 1);
+    /* 精簡檔（v3）：多了輸出層的 int16 活化區，最大維度時 32 位元平台同樣要回報放不下 */
+    static const int16_t tab[1] = {0};
+    qsel_model mq = m;
+    mq.tab_q = tab;
+    check_plan(&mq, MAX_L, MAX_L, MAX_TARGETS, (int64_t)MAX_L * MAX_L);
+    check_plan(&mq, 1, 1, 1, 1);
     /* 桌面實際的規模：D、層數小，前綴快取 160 列 */
     qsel_model d = {0};
     d.kind = QSEL_SELECT, d.D = 512, d.layers = 8, d.heads = 8, d.hd = 64, d.inter = 2048, d.vocab = 60000, d.threads = 8;
@@ -94,6 +106,10 @@ int main(void) {
     d.inter = 768, d.vocab = 27865;
     check_plan(&d, 600, 500, 512, 600 * 100);
     check_plan(&d, 97, 2, 16, 4753);
+    qsel_model dq = d;
+    dq.tab_q = tab;
+    check_plan(&dq, 200, 60, 600, 200 * 200);
+    check_plan(&dq, 97, 2, 16, 4753);
     qsel_model pm = d;
     pm.kind = QSEL_PUNCT;
     check_plan(&pm, QSEL_PUNCT_MAX_L, QSEL_PUNCT_MAX_L, 1, (int64_t)QSEL_PUNCT_MAX_L * QSEL_PUNCT_MAX_L);

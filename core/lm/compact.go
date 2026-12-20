@@ -149,6 +149,20 @@ func (c *Compact) find(w string) (int, bool) {
 	return i, i < hi && c.word(i) == w
 }
 
+// ID 回傳詞在排序陣列中的位置（C 讀端的詞 ID），沒有這個詞回傳 false。
+func (c *Compact) ID(w string) (uint32, bool) {
+	i, ok := c.find(w)
+	return uint32(i), ok
+}
+
+// FileCRC 回傳資料檔結尾的 CRC32（詞庫檔用它記錄配對的語言模型）；檔案太短回傳 0。
+func FileCRC(b []byte) uint32 {
+	if len(b) < 4 {
+		return 0
+	}
+	return binary.LittleEndian.Uint32(b[len(b)-4:])
+}
+
 func (c *Compact) Uni(w string) float64 {
 	if i, ok := c.find(w); ok {
 		return float64(c.uni[i])

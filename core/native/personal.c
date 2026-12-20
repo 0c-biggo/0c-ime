@@ -415,10 +415,10 @@ double zc_reading_lift(const zc_personal *p, const zc_lm *lm, const zc_syllable 
         zc_system_entry(p->lex,i,&other);
         if (other.correction || i == e.index) continue;
         rival += decayed(usage(wordval(p,WORD_EV,other)),p->now).lasting;
-        strongest = fmax(strongest,zc_lm_uni(lm,zc_lm_find(lm,other.surface,other.bytes)));
+        strongest = fmax(strongest,zc_lm_uni(lm,zc_lm_entry_id(lm,other)));
     }
     // 習慣只看原始詞頻，與自訂詞的機率下限無關。
-    if (zc_lm_uni(lm,zc_lm_find(lm,e.surface,e.bytes)) > 3*strongest) return 0;
+    if (zc_lm_uni(lm,zc_lm_entry_id(lm,e)) > 3*strongest) return 0;
     double share = (used/(used+rival)-0.5)/(0.8-0.5);
     return p->habit_lift*fmin(1,strength/2.6)*fmin(1,fmax(0,share));
 }

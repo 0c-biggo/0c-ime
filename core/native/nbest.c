@@ -111,7 +111,7 @@ static bool collect(void *ctx, zc_entry e, double cost, size_t end) {
     search *s=ctx;
     if (!matches_target(s,s->at,end,e)) return true;
     row *r=s->d->rows+end;
-    uint32_t id=zc_lm_find(s->d->lm,e.surface,e.bytes);
+    uint32_t id=zc_lm_entry_id(s->d->lm,e);
     size_t j=0;
     for (; j<r->count; ++j)
         if (r->items[j].id==id && zc_same(r->items[j].seg.entry,e)) break;

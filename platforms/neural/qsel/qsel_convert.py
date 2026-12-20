@@ -42,6 +42,7 @@ MIN_TENSOR_ALIGN = 64
 
 # dtypes in the tensor table
 DT_F32, DT_Q4B16, DT_I64 = 1, 2, 3
+DT_F16, DT_I16ROW = 4, 5  # v3（精簡檔，由 cmd/0c-qsel -compact 產生；讀端與測試用）
 
 # slots (keep in sync with qsel.c)
 S_EMB_NORM, S_FINAL_NORM, S_HEAD_DENSE, S_HEAD_NORM, S_DEC_EMB, S_BASE_EMB, S_TONE_EMB, \

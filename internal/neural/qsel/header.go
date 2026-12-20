@@ -18,7 +18,7 @@ type Header struct {
 	DataOffset, DataSize     int64
 }
 
-// ReadHeader 讀 qsel v2 檔頭的前 104 bytes。
+// ReadHeader 讀 qsel v2／v3 檔頭（v3 精簡檔的檔頭配置同 v2）的前 104 bytes。
 func ReadHeader(r io.Reader) (Header, error) {
 	var h Header
 	b := make([]byte, 104)
@@ -26,8 +26,8 @@ func ReadHeader(r io.Reader) (Header, error) {
 		return h, err
 	}
 	le := binary.LittleEndian
-	if string(b[:8]) != magic || le.Uint32(b[8:]) != version {
-		return h, errors.New("not a qsel v2 file")
+	if v := le.Uint32(b[8:]); string(b[:8]) != magic || (v != version && v != versionCompact) {
+		return h, errors.New("not a qsel v2 or v3 file")
 	}
 	h.Kind = int(le.Uint32(b[20:]))
 	h.DataOffset, h.DataSize = int64(le.Uint64(b[24:])), int64(le.Uint64(b[32:]))

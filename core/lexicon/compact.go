@@ -35,6 +35,10 @@ type Compact struct {
 	prw          []byte // float32
 	strs         string // 所有詞面串接
 	byText       []byte // uint32：詞條索引，依詞面排序，供 Has
+	// v2 才有：lmID 是每個詞條的詞面在配對語言模型的詞 ID（uint32，沒有則 math.MaxUint32），lmCRC 是該語言模型檔的
+	// CRC32。Go 讀端只保留不用；C 讀端用它省掉每個候選詞對語言模型的二分搜尋，CRC 不符就當沒有。
+	lmID  []byte
+	lmCRC uint32
 	// longest 是最長的詞條讀音音節數。由詞條算出、不寫進資料檔，所以舊資料包也有值、格式不變（#142）。
 	longest int
 	// next 記住 Continuations 查過的前綴；同一份詞庫會被多個 session 同時讀，所以加鎖。
@@ -482,6 +486,8 @@ func (c *Compact) EachSurface(fn func(surface string, entries []Entry)) {
 const (
 	magic   = "ZUINLEX\x00"
 	version = 1
+	// versionLM（v2）＝v1 加上最後兩欄：每個詞條的語言模型詞 ID（uint32）與配對的語言模型 CRC32（1 個 uint32）。
+	versionLM = 2
 )
 
 // Encode 把詞庫寫成資料包格式：音節表（以空白分隔的字串）、讀音（uint16）、各詞條的
@@ -502,6 +508,32 @@ func (c *Compact) Encode() []byte {
 	return w.Finish()
 }
 
+// EncodeLM 寫 v2：v1 的所有欄位加上每個詞條的語言模型詞 ID。find 以詞面查語言模型的詞 ID（沒有就回 false），
+// lmCRC 是配對的 lm.bin 的 CRC32（lm.FileCRC）。
+func (c *Compact) EncodeLM(find func(surface string) (uint32, bool), lmCRC uint32) []byte {
+	w := binfmt.NewWriter(magic, versionLM)
+	w.String(sylString(c.syls))
+	w.Raw(len(c.rd)/2, c.rd)
+	w.Raw(c.n, c.rdOff)
+	w.Raw(c.n, c.sfOff)
+	w.Raw(c.n, c.sfLen)
+	w.Raw(c.n, c.rdLen)
+	w.Raw(c.n, c.flags)
+	w.Raw(c.n, c.prw)
+	w.String(c.strs)
+	w.Raw(c.n, c.byText)
+	ids := make([]uint32, c.n)
+	for i := range ids {
+		ids[i] = math.MaxUint32
+		if id, ok := find(c.surface(i)); ok {
+			ids[i] = id
+		}
+	}
+	w.U32s(ids)
+	w.U32s([]uint32{lmCRC})
+	return w.Finish()
+}
+
 // Decode 讀回資料包，並檢查所有位移都在範圍內——資料檔可能來自網路下載。
 // 詞庫直接指向 b（見 Map），b 之後不能再改；詞面串接複製成字串。
 func Decode(b []byte) (*Compact, error) { return Map(b, nil) }
@@ -513,7 +545,7 @@ func Map(b []byte, str func([]byte) string) (*Compact, error) {
 	if str == nil {
 		str = func(b []byte) string { return string(b) }
 	}
-	r := binfmt.NewReader(b, magic, version)
+	r := binfmt.NewReaderVersions(b, magic, version, versionLM)
 	c := &Compact{}
 	for _, f := range strings.Fields(r.String()) {
 		c.syls = append(c.syls, zhuyin.Syllable(f))
@@ -523,10 +555,21 @@ func Map(b []byte, str func([]byte) string) (*Compact, error) {
 	c.rdLen, c.flags, c.prw = r.View(1), r.View(1), r.View(4)
 	c.strs = str(r.View(1))
 	c.byText = r.View(4)
+	if r.Version == versionLM {
+		c.lmID = r.View(4)
+		crc := r.View(4)
+		if len(crc) != 4 {
+			return nil, errors.New("v2 詞庫缺語言模型 CRC")
+		}
+		c.lmCRC = binary.LittleEndian.Uint32(crc)
+	}
 	if err := r.Done(); err != nil {
 		return nil, err
 	}
 	n := len(c.rdLen)
+	if c.lmID != nil && len(c.lmID) != 4*n {
+		return nil, errors.New("語言模型詞 ID 欄長度不一致")
+	}
 	c.n = n
 	if len(c.rdOff) != 4*n || len(c.sfOff) != 4*n || len(c.sfLen) != 2*n || len(c.flags) != n || len(c.prw) != 4*n || len(c.byText) != 4*n {
 		return nil, errors.New("資料檔各欄長度不一致")

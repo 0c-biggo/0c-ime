@@ -140,7 +140,7 @@ static void successor(void *host, const char *word, size_t bytes, double p) {
 
 static void rank_word(zc_session *s, best_words *top, zc_entry w, uint32_t left) {
     const zc_lm *lm=s->d->lm;
-    uint32_t id=zc_lm_find(lm,w.surface,w.bytes);
+    uint32_t id=zc_lm_entry_id(lm,w);
     double p=zc_probability(s->model,text(s->predicted_left),w,
                             zc_lm_uni(lm,id),zc_lm_bi(lm,left,id),false,NULL);
     offer(top,w,p);
@@ -156,7 +156,7 @@ bool zc_predict(zc_session *s) {
     bool start=!s->document_enabled || !*s->confirmed.word;
     strcpy(s->predicted_left,start ? "<s>" : s->confirmed.word);
     zc_entry left=text(s->predicted_left);
-    uint32_t id=zc_lm_find(s->d->lm,left.surface,left.bytes);
+    uint32_t id=zc_lm_entry_id(s->d->lm,left);
     best_words top={.model=s->model,.limit=ZC_PREDICTIONS};
     if (!start) {
         best_words pool={.model=s->model,.limit=POOL};
