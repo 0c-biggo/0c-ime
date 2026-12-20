@@ -401,7 +401,7 @@ def build(args):
         prepare_shipped_data(stage / "data", stage / "neural" if args.neural else None, public=public, go=args.go)
         if args.neural:  # #180：出貨字典的模型配對清單（官網套件內建模型，用不到下載；每個出貨字典都有一份）
             if public:  # 公開包內建 Hugging Face 公開版，配對結果就是這份 pairing.lock
-                hf_models.check_shipped(stage / "neural", stage / "data")
+                hf_models.check_shipped(stage / "neural", stage / "data", compact_select=args.compact_select)
         copy(ROOT / "scripts/install_package.py", "install.py")
         copy_release_docs(release_docs, stage)
         copy_licenses(stage)
@@ -451,6 +451,7 @@ def main():
     parser.add_argument("--e2e-fault", choices=["version-mismatch"], help="E2E 故障套件 F：引擎回報不符的版本（須搭配 --e2etest）")
     parser.add_argument("--e2etest", action="store_true", help="E2E 測試版：0c-update 以 -tags e2etest 建置（信任測試金鑰與測試 CA）；須搭配 --preview")
     parser.add_argument("--go", default="go", help="Go 工具鏈執行檔")
+    hf_models.selection_options(parser)
     parser.add_argument("--neural", type=Path, help="scripts/prepare_neural.py 產生的 neural/ 目錄；省略則不內附神經模型")
     parser.add_argument("--settings", type=Path, help="scripts/build_settings_linux.py 產生的目錄（0c-settings 與 NOTICES.txt）；省略則不內附設定程式")
     args = parser.parse_args()

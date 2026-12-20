@@ -187,3 +187,13 @@ func TestCompactTensors(t *testing.T) {
 		f16Matrix(big, 18)
 	}()
 }
+
+func TestDefaultDesktopFormat(t *testing.T) {
+	if !useCompact(KindSelect, nil) || useCompact(KindPunct, nil) {
+		t.Fatal("desktop defaults must select v3 for selection and v2 for punctuation")
+	}
+	fp32 := false
+	if useCompact(KindSelect, &fp32) {
+		t.Fatal("explicit FP32 selection must override the default")
+	}
+}

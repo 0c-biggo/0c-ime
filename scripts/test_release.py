@@ -1608,7 +1608,7 @@ class HFModelsTests(unittest.TestCase):
         expected = json.loads(self.pairing.pairing_lock(dictionary, self.lock))
         for role in self.hf.ROLES:
             self.assertEqual((out / role / "model.qsel").read_bytes(), self.qsel(
-                (self.weights / role / "model.onnx").read_bytes(), kind=int(role == "punct")))
+                (self.weights / role / "model.onnx").read_bytes(), kind=int(role == "punct"), version=3 if role == "select" else 2))
             self.assertEqual(json.loads((out / role / "vocab.json").read_bytes())["dictionary_sha256"], dictionary)
             for name in ("manifest.json", "vocab.json"):
                 self.assertEqual(installer.digest(out / role / name), expected["packages"][role][name]["sha256"], f"{role}/{name}")
@@ -1634,7 +1634,7 @@ class HFModelsTests(unittest.TestCase):
         (out / "0c-neural").write_bytes(worker)
         # 權重不是 models.lock 的 model.onnx 轉出、轉出後壞了、或出貨 model.onnx，都擋下
         good = (out / "select/model.qsel").read_bytes()
-        for bad, message in ((self.qsel(b"other weights"), "不是由 models.lock 的 model.onnx 轉出"),
+        for bad, message in ((self.qsel(b"other weights", version=3), "不是由 models.lock 的 model.onnx 轉出"),
                              (good[:-1] + bytes([good[-1] ^ 1]), "已損毀"), (good + b"x", "大小不符")):
             (out / "select/model.qsel").write_bytes(bad)
             with self.assertRaisesRegex(ValueError, message):
@@ -1644,21 +1644,44 @@ class HFModelsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不該出貨"):
             self.hf.check_shipped(out, self.data, self.lock)
 
-    def test_default_conversion_rejects_unrequested_compact(self):
+    def test_selection_format_options(self):
+        import argparse
+        parser = argparse.ArgumentParser()
+        self.hf.selection_options(parser)
+        self.assertTrue(parser.parse_args([]).compact_select)
+        self.assertTrue(parser.parse_args(["--compact-select"]).compact_select)
+        self.assertFalse(parser.parse_args(["--fp32-select"]).compact_select)
+
+    def test_conversion_rejects_wrong_selection_format(self):
         weights = self.hf.fetch(self.weights, lock_path=self.lock)
         convert = self.hf.convert
 
-        def unexpected_compact(onnx, out, go, *, compact):
-            convert(onnx, out, go, compact=Path(out).parent.name == "select")
+        def wrong_format(onnx, out, go, *, compact):
+            convert(onnx, out, go, compact=not compact if Path(out).parent.name == "select" else False)
 
-        with patch.object(self.hf, "convert", unexpected_compact), self.assertRaisesRegex(ValueError, "預期 qsel v2"):
-            self.hf.write_packages(weights, installer.digest(self.data / "manifest.json"), self.root / "neural", self.lock)
+        for compact, version in ((True, 3), (False, 2)):
+            with self.subTest(compact=compact), patch.object(self.hf, "convert", wrong_format), self.assertRaisesRegex(
+                    ValueError, f"預期 qsel v{version}"):
+                self.hf.write_packages(weights, installer.digest(self.data / "manifest.json"), self.root / str(version),
+                                       self.lock, compact_select=compact)
+
+    def test_fp32_selection_requires_explicit_packaging_option(self):
+        out = self.root / "fp32"
+        weights = self.hf.fetch(self.weights, lock_path=self.lock)
+        lock = self.hf.write_packages(weights, installer.digest(self.data / "manifest.json"), out,
+                                      self.lock, compact_select=False)
+        (out / "0c-neural").write_bytes(self.hf.SOURCE_TAG + self.hf.worker_source_sha().encode())
+        with self.assertRaisesRegex(ValueError, "預期 qsel v3"):
+            self.hf.check_shipped(out, self.data, self.lock)
+        self.assertEqual(self.hf.check_shipped(out, self.data, self.lock, compact_select=False), lock)
+        for role in self.hf.ROLES:
+            self.assertEqual(self.hf.qsel_header(out / role / "model.qsel")["version"], 2)
 
     def test_compact_only_for_selection(self):
         out = self.root / "neural"
         weights = self.hf.fetch(self.weights, lock_path=self.lock)
         lock = self.hf.write_packages(weights, installer.digest(self.data / "manifest.json"), out,
-                                      self.lock, compact_select=True)
+                                      self.lock)
         (out / "0c-neural").write_bytes(self.hf.SOURCE_TAG + self.hf.worker_source_sha().encode())
         self.assertEqual(self.hf.check_shipped(out, self.data, self.lock), lock)
         for role, version in (("select", 3), ("punct", 2)):

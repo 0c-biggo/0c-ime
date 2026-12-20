@@ -2,6 +2,8 @@
 
 0.2.19 起，`0c-server` 透過 [0c-neural](qsel/README.md) 執行兩個模型。神經選字預設開啟，補標點為 Beta、預設關閉。未安裝模型或推論逾時時，統計引擎仍能選字。
 
+0.9.4 起，桌面版預設將選字權重轉成 qsel v3，補標點維持 FP32 v2。若需建立舊格式的選字套件，產生、檢查和打包時都加上 `--fp32-select`。直接使用 `0c-qsel` 時可指定 `-compact=false`。
+
 ## 使用 Release 的模型
 
 解開同版原始碼和模型 tarball，或在 Git 工作目錄執行 `make assets`。模型 tarball 保留上游的 `model.onnx`，建置時由 Go 轉成推論使用的 `model.qsel`。原始權重與字典的配對方式見[模型說明](../../models/README.md)。

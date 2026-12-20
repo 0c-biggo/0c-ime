@@ -113,7 +113,7 @@ def build(args):
             shutil.copytree(args.neural, neural)
         shipped_manifest = prepare_shipped_data(staged, neural, public=not args.preview, go=args.go)
         if neural and not args.preview:  # #180：公開包內建 Hugging Face 公開版，配對出貨字典
-            hf_models.check_shipped(neural, staged)
+            hf_models.check_shipped(neural, staged, compact_select=args.compact_select)
         copy_english(staged, staged, args.go)
         # App 內附一份 0c-update 與排程 plist，以 SMAppService 註冊（系統設定顯示「靈犀注音」，#25）；
         # 套件根目錄的 0c-update 照舊供安裝與一行安裝使用。
@@ -246,6 +246,7 @@ def main():
     parser.add_argument("--release-docs", required=True, type=Path, help="外部文件目錄，須含 INSTALL.md、PRIVACY.md、UPDATING.md")
     parser.add_argument("--data", required=True, type=Path, help="配對的系統字典目錄（" + "、".join(DATA_FILES) + "）")
     parser.add_argument("--arch", choices=sorted(MACHO), default="arm64", help="arm64（Apple Silicon）或 amd64（Intel）")
+    hf_models.selection_options(parser)
     parser.add_argument("--neural", type=Path, help="prepare_neural.py --platform macos-<arch> 產生的 neural/ 目錄")
     parser.add_argument("--settings", type=Path, help="scripts/build_settings_macos.py --arch 同架構產生的目錄（0c-settings.app 與 NOTICES.txt）；省略則不內附設定程式")
     parser.add_argument("--version", required=True)

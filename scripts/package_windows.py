@@ -399,7 +399,7 @@ def build(args):
         copy_english(data, stage / "data", args.go)
         prepare_shipped_data(stage / "data", stage / "neural" if args.neural else None, public=not args.preview, go=args.go)
         if args.neural and not args.preview:  # #180：公開包內建 Hugging Face 公開版，配對出貨字典
-            hf_models.check_shipped(stage / "neural", stage / "data")
+            hf_models.check_shipped(stage / "neural", stage / "data", compact_select=args.compact_select)
         copy(PLATFORM / "install.ps1", "install.ps1")
         copy_release_docs(release_docs, stage)
         copy_licenses(stage)
@@ -443,6 +443,7 @@ def main():
     parser.add_argument("--e2e-fault", choices=["version-mismatch"], help="E2E 故障套件 F：引擎回報不符的版本（須搭配 --e2etest）")
     parser.add_argument("--e2etest", action="store_true", help="E2E 測試版：更新器信任測試金鑰／CA，更新器與引擎包含可控同步點；須搭配 --preview")
     parser.add_argument("--go", default="go")
+    hf_models.selection_options(parser)
     parser.add_argument("--neural", type=Path, help="scripts/prepare_neural.py --platform windows-amd64 產生的 neural/ 目錄")
     parser.add_argument("--cargo", default="cargo")
     parser.add_argument("--settings", type=Path, help="scripts/build_settings_windows.py 產生的目錄（0c-settings.exe 與 NOTICES.txt）；省略則不內附設定程式")
