@@ -76,7 +76,7 @@ func TestChineseCompletionOffKeepsRewrite(t *testing.T) {
 
 func TestChineseCompletionOffKeepsEnglishAutocomplete(t *testing.T) {
 	root := hostDir(t)
-	hostSettings(t, root, []byte(`{"selection":"statistical","chinese_completion":false,"english_autocomplete":true,"start_mode":"english"}`))
+	hostSettings(t, root, []byte(`{"selection":"statistical","chinese_completion":false,"english_autocomplete":true,"start_mode":"english","toggle_key":"right"}`))
 	lex, sys := sessiontest.Basic()
 	h := runHost(t, nativeHost(t), root, mixedData(t, lex, sys, autocompleteWords()))
 	id := h.op("open").Session
