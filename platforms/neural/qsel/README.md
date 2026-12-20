@@ -91,11 +91,11 @@ const char *qsel_strerror(int code);
 - 快取放在 handle 裡，由同一個 mutex 保護；兩個執行緒在同一個 handle 上交錯算不同句子只是互相換掉前綴，結果仍正確。
 - 量測（#336，2026-11-25）：APP 核心照手機節奏打字錄下的 740 次請求（10 句連打、前文累積到 64 字的 146 次，與 Common Voice 60 句每 3 句清前文的 594 次），相鄰請求共同前綴占全部列的 57%。M127F 2 threads：p50 131→83 ms、p95 347→238 ms、平均 161→102 ms；`max_rows` 100 時快取最多 3.1 MB，取樣的 Private Dirty 尖峰 6.3→9.0 MB。不開快取的分數跟改動前逐位元相同，開了也相同（x86、M127F、M1 NEON）；Accelerate 版相差最多 1.1e-5（相對 9.4e-7），對 float64 的最大差不變。
 
-## 桌面（qsel v2、0c-neural）
+## 桌面（qsel v2、v3 與 0c-neural）
 
 Windows 的低記憶體通知與 macOS 的記憶體壓力警告一到，worker 就停用並釋放前綴快取，閒置等下一鍵時也一樣；正在算的那一次會先算完（快取跟推論共用 handle 的鎖）。macOS 回到正常、Windows 到高記憶體通知（低門檻的三倍）才開回，下一鍵重新建立。這不會縮短 64 字前文，也不會強制清除唯讀權重頁。沒有通知可用時沿用啟動設定。`make test` 另建 `0c-neural-test`（`QSEL_WORKER_TEST`），從 socket 注入通知並以動作 3 讀回快取狀態，驗證閒置釋放、壓力下評分與解除後重建；只定義 `QSEL_WORKER_INFO` 時保留平台通知、只多動作 3，用來在真機觸發系統通知驗證。
 
-桌面的兩個模型是 fp32 的 `model.onnx`（Hugging Face 公開版）：選字 sequence-v2 decoder 與補標點的雙向 encoder，都是 8 層、D512。`cmd/0c-qsel`（`internal/neural/qsel`）把它轉成 qsel v2，權重照原樣 fp32、不量化，只把線性層從 ONNX MatMul 的 [K,N] 轉成 [N][K]。轉檔器只接受認得的圖（運算子數量、每層接法、常數），不認得就拒絕；同一個 `model.onnx` 永遠轉出相同的位元組，打包與本機下載後轉出的檔案可以直接比對雜湊。
+桌面的兩個模型是 fp32 的 `model.onnx`（Hugging Face 公開版）：選字 sequence-v2 decoder 與補標點的雙向 encoder，都是 8 層、D512。`cmd/0c-qsel` 根據計算圖辨識模型種類，預設將選字轉成 qsel v3、補標點轉成 qsel v2。兩種格式都把線性層從 ONNX MatMul 的 [K,N] 轉成 [N][K]。轉檔器只接受認得的圖（運算子數量、每層接法、常數），不認得就拒絕；同一個 `model.onnx` 以相同格式轉檔會得到相同的位元組，打包與本機下載後轉出的檔案可以直接比對雜湊。
 
 **檔案格式（qsel v2）：** 檔頭與 v1 相同（版本欄位為 2），差別：
 
@@ -104,9 +104,13 @@ Windows 的低記憶體通知與 macOS 的記憶體壓力警告一到，worker �
 - dtype 只有 1（f32）與 3（i64）。選字的輸出層與輸入嵌入共用（tied），張量表裡兩個 slot 指向同一段。
 - 補標點另有 slot 12–15：分類頭第一層 dense 的權重與 bias、第二層的權重與 bias（類別數＝第二層的列數）。
 
-**精簡檔（選配的 qsel v3，預設不產生）：** `0c-qsel -compact -model … -out …` 轉出版本欄位為 3 的檔，或在 `scripts/prepare_neural.py` 加上 `--compact-select` 產生實驗套件。兩者都只適用於選字，套件的補標點固定用 v2。選字模型層內的 6 個線性層（q、k、v、o、up、down）存 binary16（dtype 4，就近捨入），詞表輸出層與輸入嵌入共用的那張表存 int16（dtype 5：int16 `[vocab][D]` 接每列一個 fp32 縮放 `max|w|/32767`；兩個 slot 仍指向同一段）。其餘張量照舊 fp32。v2 檔與讀它的程式不受影響；舊版 worker 讀到 v3 會因版本拒絕。D 須為 32 的倍數。讀端：binary16 解碼成 fp32 後走原本的乘加（x86 有 F16C 時用 F16C，沒有時用軟體解碼，結果位元相同、只是慢）；輸出層的活化值量成 int16、再拆成高低各 8 位元，與 int16 表做整數點積（int64 合併，AVX2 版與 C 版位元相同），分數再乘兩個縮放。**分數不會與 fp32 檔位元相同，選字首選也不保證相同**；使用前請用自己的評估集對 fp32 檔比對。
+**桌面選字模型（qsel v3）**
 
-**計算：** x86 的 AVX2＋FMA 版本與一般 C 版各編一份，由 `qsel_dispatch.c` 依 CPU（含作業系統是否保存 YMM）選用；arm64 用 NEON。fp32 乘加，矩陣乘法每 128 個 k 分段累加。可用 `qsel_parity.py`、`punct_parity.py` 比對與 onnxruntime 的分數、選字排序和補標點結果。
+選字的六個線性層（q、k、v、o、up、down）改用 binary16，輸入嵌入與輸出層共用的表改用 int16 加每列一個 fp32 縮放值。其餘張量維持原格式。補標點固定使用 v2。
+
+精簡權重會改變分數，分數接近時可能影響排序。套件需搭配支援 v3 的服務和 worker。若需比對舊格式，可用 `0c-qsel -compact=false -model select/model.onnx -out select/model.qsel` 產生 v2 選字檔。完整套件見[打包方式](../README.md)。
+
+**v2 計算：** x86 的 AVX2＋FMA 版本與一般 C 版各編一份，由 `qsel_dispatch.c` 依 CPU（含作業系統是否保存 YMM）選用；arm64 用 NEON。fp32 乘加，矩陣乘法每 128 個 k 分段累加。跟 onnxruntime 對拍（`qsel_parity.py`、`punct_parity.py`）：選字分數最大差約 1e-4、排序相同；補標點機率最大差約 3e-6、決定相同。Windows（MSVC）、macOS（arm64 NEON、x86_64）與 Linux（GCC）的輸出對同一批錄下的真實請求相差 2.1e-5 以內、首選相同。
 
 **worker 協定**（`worker.c` 開頭有完整說明）：`0c-neural --model <model.qsel> --threads <1–8> [--prefix-rows <0–4096>]`；stdin／stdout 上 u32 長度＋內容的框架。啟動並暖機後送 88 bytes 的就緒框架（`0CNEURAL`、協定版本、種類、類別數、是否 AVX2、檔頭記的兩個 SHA-256）；請求 `u32 序號 u8 動作`，動作 1 是選字（`qsel_score_packed` 的打包輸入）、2 是補標點（token ids）；回覆帶同一個序號與狀態。輸入不合法只回 `QSEL_EINPUT`、繼續服務；stdin 關閉就結束。輸入組裝與補標點分窗在 Go 端（`internal/neural`）。
 

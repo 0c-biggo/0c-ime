@@ -2,7 +2,7 @@
 //
 //	0c-qsel -model select/model.onnx -out select/model.qsel
 //
-// 打包（scripts/prepare_neural.py）與本機下載模型（0c-update models）用同一份轉檔程式，結果逐位元相同。
+// 打包與本機下載預設使用相同格式。選字用 v3，補標點用 v2。
 package main
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/0c-biggo/0c-ime/internal/neural/qsel"
 )
@@ -17,13 +18,18 @@ import (
 func main() {
 	model := flag.String("model", "", "model.onnx")
 	out := flag.String("out", "", "輸出的 qsel 檔")
-	compact := flag.Bool("compact", false, "轉成精簡檔（選配）：層內線性層 binary16、輸出層 int16；體積與常駐記憶體約減半，分數與 fp32 有小差異")
+	var compact *bool
+	flag.BoolFunc("compact", "指定 v3 精簡格式（僅選字），-compact=false 強制使用 FP32 v2。省略時依模型種類決定", func(value string) error {
+		v, err := strconv.ParseBool(value)
+		compact = &v
+		return err
+	})
 	flag.Parse()
 	if *model == "" || *out == "" || flag.NArg() > 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
-	info, err := qsel.ConvertFileCompact(*model, *out, *compact)
+	info, err := qsel.ConvertFileCompact(*model, *out, compact)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "0c-qsel:", err)
 		os.Exit(1)

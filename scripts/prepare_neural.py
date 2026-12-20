@@ -105,7 +105,7 @@ def main():
     parser.add_argument("--dictionary", required=True, type=Path, help="將一起出貨的系統字典目錄（模型配對到它）")
     parser.add_argument("--out", required=True, type=Path, help="輸出目錄（不可已存在）")
     parser.add_argument("--go", default="go", help="Go 工具鏈（轉檔用 cmd/0c-qsel）")
-    parser.add_argument("--compact-select", action="store_true", help="實驗用，僅選字轉為 qsel v3，補標點固定使用 fp32 v2")
+    hf_models.selection_options(parser)
     args = parser.parse_args()
     try:
         print(build(args))

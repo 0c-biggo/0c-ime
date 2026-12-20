@@ -60,8 +60,7 @@ def worker_name(platform):
 def convert(onnx, out, go="go", *, compact=False):
     """以 cmd/0c-qsel 把 model.onnx 轉成 model.qsel（嚴格核對計算圖；不認得的模型拒絕）。"""
     cmd = [go, "run", "./cmd/0c-qsel", "-model", str(onnx), "-out", str(out)]
-    if compact:
-        cmd.append("-compact")
+    cmd.append("-compact" if compact else "-compact=false")
     subprocess.run(cmd, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
 
@@ -201,7 +200,15 @@ def upstream_metadata(lock, upstream=UPSTREAM):
     return out
 
 
-def write_packages(weights, dictionary, out, lock_path=LOCK, go="go", *, compact_select=False):
+def selection_options(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--fp32-select", dest="compact_select", action="store_false",
+                       help="改用 FP32 v2 選字模型。預設選字用 v3，補標點固定用 FP32 v2")
+    group.add_argument("--compact-select", dest="compact_select", action="store_true", help=argparse.SUPPRESS)
+    parser.set_defaults(compact_select=True)
+
+
+def write_packages(weights, dictionary, out, lock_path=LOCK, go="go", *, compact_select=True):
     """在 out/<role>/ 寫出配對到 dictionary（字典 manifest 的 SHA-256）的模型：model.onnx 轉成 model.qsel，其餘權重檔原樣；
     回傳這份字典的 pairing.lock 位元組。"""
     lock = load_lock(lock_path)
@@ -283,7 +290,7 @@ def shipped_worker(neural):
     return check_worker_source(found[0])
 
 
-def replace_models(neural, data, out, weights, lock_path=LOCK, go="go"):
+def replace_models(neural, data, out, weights, lock_path=LOCK, go="go", *, compact_select=True):
     """複製現有的 neural/（沿用它的 worker，要是這份原始碼建的），把 select/、punct/ 換成配對到 data 的公開版模型。"""
     neural, out = Path(neural), Path(out)
     if out.exists():
@@ -302,7 +309,7 @@ def replace_models(neural, data, out, weights, lock_path=LOCK, go="go"):
                 shutil.copytree(entry, stage / entry.name)
             else:
                 shutil.copy2(entry, stage / entry.name)
-        write_packages(weights, dictionary_of(data), stage, lock_path, go)
+        write_packages(weights, dictionary_of(data), stage, lock_path, go, compact_select=compact_select)
         os.replace(stage, out)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
@@ -310,7 +317,7 @@ def replace_models(neural, data, out, weights, lock_path=LOCK, go="go"):
     return out
 
 
-def check_shipped(neural, data, lock_path=LOCK):
+def check_shipped(neural, data, lock_path=LOCK, *, compact_select=True):
     """出貨的 neural/ 是公開版模型、配對 data 的 manifest：manifest.json、vocab.json 等於 pairing.lock，
     model.qsel 由 models.lock 的 model.onnx 轉出且沒有損毀，LICENSE、README.md 等於 models.lock，worker 是這份原始碼建的。
     回傳這份字典的 pairing.lock 位元組。"""
@@ -322,14 +329,15 @@ def check_shipped(neural, data, lock_path=LOCK):
         for name, want in packages[role].items():
             path = neural / role / name
             if not path.is_file() or path.stat().st_size != want["size"] or digest(path) != want["sha256"]:
-                raise ValueError(f"neural/{role}/{name} 不是公開版模型配對出貨字典的結果（見 platforms/neural/README.md）")
+                raise ValueError(f"neural/{role}/{name} 不是公開版模型配對出貨字典的結果（見 platforms/neural/README.md 的神經模型）")
         for name in weight_names(lock, role):
             path = neural / role / name
             try:
                 if name == UPSTREAM_MODEL:
                     if path.exists():
                         raise ValueError(f"neural/{role}/{name} 不該出貨（引擎用 {NATIVE_MODEL}）")
-                    check_qsel(neural / role / NATIVE_MODEL, lock["models"][role]["files"][name]["sha256"], f"neural/{role}/{NATIVE_MODEL}", role)
+                    check_qsel(neural / role / NATIVE_MODEL, lock["models"][role]["files"][name]["sha256"], f"neural/{role}/{NATIVE_MODEL}", role,
+                               expected_version=3 if compact_select and role == "select" else 2)
                 elif path.exists():
                     check_file(path, lock["models"][role]["files"][name], f"neural/{role}/{name}")
             except ValueError as error:
@@ -349,6 +357,7 @@ def main():
         commands[name].add_argument("--from", dest="source", type=Path, help="Hugging Face 原檔目錄（<dir>/<select|punct>/model.onnx…）；省略則用快取或下載")
         commands[name].add_argument("--cache", type=Path, default=CACHE, help="下載快取")
     for name in ("pair", "neural", "check"):
+        selection_options(commands[name])
         commands[name].add_argument("--data", type=Path, required=True, help="字典目錄（含 manifest.json）")
     for name in ("pair", "neural"):
         commands[name].add_argument("--go", default="go", help="Go 工具鏈（轉檔用 cmd/0c-qsel）")
@@ -362,7 +371,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "check":
-            check_shipped(args.neural, args.data)
+            check_shipped(args.neural, args.data, compact_select=args.compact_select)
             print(f"neural/ 是公開版模型，配對字典 {dictionary_of(args.data)}")
             return
         if args.command in ("pair", "neural"):
@@ -377,11 +386,11 @@ def main():
             if args.out.exists():
                 raise ValueError(f"輸出已存在：{args.out}")
             args.out.mkdir(parents=True)
-            lock_bytes = write_packages(weights, dictionary_of(args.data), args.out, go=args.go)
+            lock_bytes = write_packages(weights, dictionary_of(args.data), args.out, go=args.go, compact_select=args.compact_select)
             (args.out / "pairing.lock.json").write_bytes(lock_bytes)
             print(f"{args.out}：配對字典 {dictionary_of(args.data)}")
         else:
-            replace_models(args.neural, args.data, args.out, weights, go=args.go)
+            replace_models(args.neural, args.data, args.out, weights, go=args.go, compact_select=args.compact_select)
             print(json.dumps({"dictionary_sha256": dictionary_of(args.data),
                               "select_manifest_sha256": digest(args.out / "select/manifest.json"),
                               "punct_manifest_sha256": digest(args.out / "punct/manifest.json")}, indent=2))
