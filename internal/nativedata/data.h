@@ -9,6 +9,11 @@
 typedef struct zc_data zc_data;
 zc_data *zc_data_open(const char *dir, const char **failed);
 void zc_data_close(zc_data *data);
+#ifdef _WIN32
+// 閒置時把字典映射頁移出工作集；下次查詢時再以輕量頁錯誤取回。ZC_DATA_TRIM=0 時不動作。
+void zc_data_trim(zc_data *data);
+bool zc_data_trim_enabled(void); // 環境變數 ZC_DATA_TRIM=0 時為 false
+#endif
 
 const zc_lexicon *zc_data_lexicon(const zc_data *data);
 const zc_lm *zc_data_lm(const zc_data *data);

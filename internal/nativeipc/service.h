@@ -25,6 +25,10 @@ const zc_settings *zc_service_settings(const zc_service *s); // 未指定 read_s
 // 每次喚醒更新學習時間並檢查存檔。交接時斷開連線後以 force=true 再呼叫一次，
 // 寫入失敗要保留服務並 zc_ipc_resume，讓後續存檔可以重試。
 zc_store_status zc_service_flush(zc_service *s, int64_t unix_seconds, bool force);
+// Windows：閒置一段時間後把字典映射頁移出工作集；主迴圈每次喚醒呼叫，沒有新輸入時只動作一次。
+#ifdef _WIN32
+void zc_service_trim_idle(zc_service *s);
+#endif
 // 先關閉所有端點與連線，再釋放服務和個人資料鎖。
 void zc_service_free(zc_service *s);
 #endif
