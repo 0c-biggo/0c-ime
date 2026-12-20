@@ -57,28 +57,37 @@ def worker_name(platform):
     return "0c-neural.exe" if platform.startswith("windows-") else "0c-neural"
 
 
-def convert(onnx, out, go="go"):
+def convert(onnx, out, go="go", *, compact=False):
     """以 cmd/0c-qsel 把 model.onnx 轉成 model.qsel（嚴格核對計算圖；不認得的模型拒絕）。"""
-    subprocess.run([go, "run", "./cmd/0c-qsel", "-model", str(onnx), "-out", str(out)], cwd=ROOT, check=True,
-                   stdout=subprocess.DEVNULL)
+    cmd = [go, "run", "./cmd/0c-qsel", "-model", str(onnx), "-out", str(out)]
+    if compact:
+        cmd.append("-compact")
+    subprocess.run(cmd, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
 
 def qsel_header(path):
     """model.qsel 檔頭裡要核對的欄位（internal/neural/qsel.ReadHeader）。"""
     with open(path, "rb") as f:
         b = f.read(104)
-    if len(b) < 104 or b[:8] != QSEL_MAGIC or struct.unpack_from("<I", b, 8)[0] != 2:
-        raise ValueError(f"不是 qsel v2 檔：{path}")
+    if len(b) < 104 or b[:8] != QSEL_MAGIC:
+        raise ValueError(f"不是 qsel 檔：{path}")
+    version, = struct.unpack_from("<I", b, 8)
     kind, offset, size = struct.unpack_from("<IQQ", b, 20)
-    return {"kind": kind, "offset": offset, "size": size, "data_sha256": b[40:72].hex(), "source_sha256": b[72:104].hex()}
+    return {"version": version, "kind": kind, "offset": offset, "size": size, "data_sha256": b[40:72].hex(), "source_sha256": b[72:104].hex()}
 
 
-def check_qsel(path, source_sha256, label):
+def check_qsel(path, source_sha256, label, role, *, expected_version=None):
     """path 是由 source_sha256 那個 model.onnx 轉出的 model.qsel，大小與資料段雜湊都對。"""
     path = Path(path)
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{label} 不存在或不是一般檔案：{path}")
     h = qsel_header(path)
+    if h["kind"] != {"select": 0, "punct": 1}[role]:
+        raise ValueError(f"{label} 模型種類不符")
+    if h["version"] != 2 and not (role == "select" and h["version"] == 3):
+        raise ValueError(f"{label} 不支援 qsel v{h['version']}")
+    if expected_version is not None and h["version"] != expected_version:
+        raise ValueError(f"{label} 預期 qsel v{expected_version}，實際是 v{h['version']}")
     if h["source_sha256"] != source_sha256:
         raise ValueError(f"{label} 不是由 models.lock 的 model.onnx 轉出：{path}")
     if h["offset"] < 104 or path.stat().st_size != h["offset"] + h["size"]:
@@ -192,7 +201,7 @@ def upstream_metadata(lock, upstream=UPSTREAM):
     return out
 
 
-def write_packages(weights, dictionary, out, lock_path=LOCK, go="go"):
+def write_packages(weights, dictionary, out, lock_path=LOCK, go="go", *, compact_select=False):
     """在 out/<role>/ 寫出配對到 dictionary（字典 manifest 的 SHA-256）的模型：model.onnx 轉成 model.qsel，其餘權重檔原樣；
     回傳這份字典的 pairing.lock 位元組。"""
     lock = load_lock(lock_path)
@@ -204,8 +213,10 @@ def write_packages(weights, dictionary, out, lock_path=LOCK, go="go"):
         target.mkdir(parents=True)
         for name, path in weights[role].items():
             if name == UPSTREAM_MODEL:
-                convert(path, target / NATIVE_MODEL, go)
-                check_qsel(target / NATIVE_MODEL, lock["models"][role]["files"][name]["sha256"], f"{role}/{NATIVE_MODEL}")
+                compact = compact_select and role == "select"
+                convert(path, target / NATIVE_MODEL, go, compact=compact)
+                check_qsel(target / NATIVE_MODEL, lock["models"][role]["files"][name]["sha256"], f"{role}/{NATIVE_MODEL}", role,
+                           expected_version=3 if compact else 2)
             else:
                 shutil.copyfile(path, target / name)
         derived = metadata(meta[role]["manifest.json"], meta[role]["vocab.json"], dictionary)
@@ -318,7 +329,7 @@ def check_shipped(neural, data, lock_path=LOCK):
                 if name == UPSTREAM_MODEL:
                     if path.exists():
                         raise ValueError(f"neural/{role}/{name} 不該出貨（引擎用 {NATIVE_MODEL}）")
-                    check_qsel(neural / role / NATIVE_MODEL, lock["models"][role]["files"][name]["sha256"], f"neural/{role}/{NATIVE_MODEL}")
+                    check_qsel(neural / role / NATIVE_MODEL, lock["models"][role]["files"][name]["sha256"], f"neural/{role}/{NATIVE_MODEL}", role)
                 elif path.exists():
                     check_file(path, lock["models"][role]["files"][name], f"neural/{role}/{name}")
             except ValueError as error:

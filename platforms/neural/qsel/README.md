@@ -95,7 +95,7 @@ const char *qsel_strerror(int code);
 
 Windows 的低記憶體通知與 macOS 的記憶體壓力警告一到，worker 就停用並釋放前綴快取，閒置等下一鍵時也一樣；正在算的那一次會先算完（快取跟推論共用 handle 的鎖）。macOS 回到正常、Windows 到高記憶體通知（低門檻的三倍）才開回，下一鍵重新建立。這不會縮短 64 字前文，也不會強制清除唯讀權重頁。沒有通知可用時沿用啟動設定。`make test` 另建 `0c-neural-test`（`QSEL_WORKER_TEST`），從 socket 注入通知並以動作 3 讀回快取狀態，驗證閒置釋放、壓力下評分與解除後重建；只定義 `QSEL_WORKER_INFO` 時保留平台通知、只多動作 3，用來在真機觸發系統通知驗證。
 
-桌面的兩個模型是 fp32 的 `model.onnx`（Hugging Face 公開版）：選字 sequence-v2 decoder 與補標點的雙向 encoder，都是 8 層、D512。`cmd/0c-qsel`（`internal/neural/qsel`）預設把它轉成精簡檔（v3，見下）；加 `-fp32` 則轉成 qsel v2，權重照原樣 fp32、不量化，只把線性層從 ONNX MatMul 的 [K,N] 轉成 [N][K]。轉檔器只接受認得的圖（運算子數量、每層接法、常數），不認得就拒絕；同一個 `model.onnx` 永遠轉出相同的位元組，打包與本機下載後轉出的檔案可以直接比對雜湊。
+桌面的兩個模型是 fp32 的 `model.onnx`（Hugging Face 公開版）：選字 sequence-v2 decoder 與補標點的雙向 encoder，都是 8 層、D512。`cmd/0c-qsel`（`internal/neural/qsel`）把它轉成 qsel v2，權重照原樣 fp32、不量化，只把線性層從 ONNX MatMul 的 [K,N] 轉成 [N][K]。轉檔器只接受認得的圖（運算子數量、每層接法、常數），不認得就拒絕；同一個 `model.onnx` 永遠轉出相同的位元組，打包與本機下載後轉出的檔案可以直接比對雜湊。
 
 **檔案格式（qsel v2）：** 檔頭與 v1 相同（版本欄位為 2），差別：
 
@@ -104,7 +104,7 @@ Windows 的低記憶體通知與 macOS 的記憶體壓力警告一到，worker �
 - dtype 只有 1（f32）與 3（i64）。選字的輸出層與輸入嵌入共用（tied），張量表裡兩個 slot 指向同一段。
 - 補標點另有 slot 12–15：分類頭第一層 dense 的權重與 bias、第二層的權重與 bias（類別數＝第二層的列數）。
 
-**精簡檔（qsel v3，轉檔的預設）：** `0c-qsel -model … -out …` 轉出版本欄位為 3 的檔；要原本的 fp32 檔（v2）加 `-fp32`，執行期兩種檔都讀。只是另一種存法：選字模型層內的 6 個線性層（q、k、v、o、up、down）存 binary16（dtype 4，就近捨入），詞表輸出層與輸入嵌入共用的那張表存 int16（dtype 5：int16 `[vocab][D]` 接每列一個 fp32 縮放 `max|w|/32767`；兩個 slot 仍指向同一段）。其餘張量照舊 fp32。v2 檔與讀它的程式不受影響；舊版 worker 讀到 v3 會因版本拒絕。D 須為 32 的倍數。讀端：binary16 解碼成 fp32 後走原本的乘加（x86 有 F16C 時用 F16C，沒有時用軟體解碼，結果位元相同、只是慢）；輸出層的活化值量成 int16、再拆成高低各 8 位元，與 int16 表做整數點積（int64 合併，AVX2 版與 C 版位元相同），分數再乘兩個縮放。**分數不會與 fp32 檔位元相同，選字首選也不保證相同**；使用前請用自己的評估集對 fp32 檔比對。
+**精簡檔（選配的 qsel v3，預設不產生）：** `0c-qsel -compact -model … -out …` 轉出版本欄位為 3 的檔，或在 `scripts/prepare_neural.py` 加上 `--compact-select` 產生實驗套件。兩者都只適用於選字，套件的補標點固定用 v2。選字模型層內的 6 個線性層（q、k、v、o、up、down）存 binary16（dtype 4，就近捨入），詞表輸出層與輸入嵌入共用的那張表存 int16（dtype 5：int16 `[vocab][D]` 接每列一個 fp32 縮放 `max|w|/32767`；兩個 slot 仍指向同一段）。其餘張量照舊 fp32。v2 檔與讀它的程式不受影響；舊版 worker 讀到 v3 會因版本拒絕。D 須為 32 的倍數。讀端：binary16 解碼成 fp32 後走原本的乘加（x86 有 F16C 時用 F16C，沒有時用軟體解碼，結果位元相同、只是慢）；輸出層的活化值量成 int16、再拆成高低各 8 位元，與 int16 表做整數點積（int64 合併，AVX2 版與 C 版位元相同），分數再乘兩個縮放。**分數不會與 fp32 檔位元相同，選字首選也不保證相同**；使用前請用自己的評估集對 fp32 檔比對。
 
 **計算：** x86 的 AVX2＋FMA 版本與一般 C 版各編一份，由 `qsel_dispatch.c` 依 CPU（含作業系統是否保存 YMM）選用；arm64 用 NEON。fp32 乘加，矩陣乘法每 128 個 k 分段累加。可用 `qsel_parity.py`、`punct_parity.py` 比對與 onnxruntime 的分數、選字排序和補標點結果。
 
