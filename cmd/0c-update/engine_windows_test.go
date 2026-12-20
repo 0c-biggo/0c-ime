@@ -34,17 +34,26 @@ func TestGrantAppContainerReadKeepsInheritedAccess(t *testing.T) {
 			t.Fatalf("%s 的讀取／執行 ACE 不正確：%s", sid, after)
 		}
 	}
-	token := windows.GetCurrentProcessToken()
-	u, err := token.GetTokenUser()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if me := u.User.Sid.String(); strings.Contains(before, me) && !strings.Contains(after, me) {
-		t.Fatalf("本人的權限不見了：\n前 %s\n後 %s", before, after)
+	// 原本繼承的每一筆權限都要還在。只比對 DACL 的存取項目：SDDL 前段的擁有者（O:）與群組（G:）
+	// 帶有本人的 SID，但不是存取權限；暫存目錄所在的磁碟若沒有替本人另列一筆繼承項目時，
+	// 用「SID 是否出現在整串 SDDL」判斷會誤報。
+	for _, ace := range daclACEs(before) {
+		if !strings.Contains(after, ace) {
+			t.Fatalf("原本繼承的權限 %s 不見了：\n前 %s\n後 %s", ace, before, after)
+		}
 	}
 	if b, err := os.ReadFile(dll); err != nil || string(b) != "dll" {
 		t.Fatalf("授權後讀不到檔案：%v", err)
 	}
+}
+
+// daclACEs 取出 SDDL 的 DACL 段（D: 之後）裡的每一筆存取項目。
+func daclACEs(sddl string) []string {
+	i := strings.Index(sddl, "D:")
+	if i < 0 {
+		return nil
+	}
+	return regexp.MustCompile(`\([^)]*\)`).FindAllString(sddl[i:], -1)
 }
 
 func fileSDDL(t *testing.T, file string) string {
