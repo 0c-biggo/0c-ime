@@ -160,25 +160,7 @@ func conditions() autoupdate.Conditions {
 			c.Idle, c.IdleKnown = time.Duration(ms)*time.Millisecond, true
 		}
 	}
-	supplies, _ := filepath.Glob("/sys/class/power_supply/*")
-	for _, s := range supplies {
-		kind, _ := os.ReadFile(filepath.Join(s, "type"))
-		switch strings.TrimSpace(string(kind)) {
-		case "Battery":
-			if b, err := os.ReadFile(filepath.Join(s, "capacity")); err == nil {
-				if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
-					c.Battery, c.BatteryKnown = n, true
-				}
-			}
-			if st, _ := os.ReadFile(filepath.Join(s, "status")); strings.TrimSpace(string(st)) == "Charging" || strings.TrimSpace(string(st)) == "Full" {
-				c.Charging = true
-			}
-		case "Mains":
-			if b, _ := os.ReadFile(filepath.Join(s, "online")); strings.TrimSpace(string(b)) == "1" {
-				c.Charging = true
-			}
-		}
-	}
+	readPower(&c, "/sys/class/power_supply")
 	if !c.IdleKnown {
 		if conn, err := dbus.ConnectSessionBus(); err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -191,6 +173,34 @@ func conditions() autoupdate.Conditions {
 		}
 	}
 	return c
+}
+
+// readPower 讀電腦本身的電池與電源。無線滑鼠、鍵盤等周邊的電池標為 scope=Device，
+// 不供電給電腦，不列入判斷。
+func readPower(c *autoupdate.Conditions, root string) {
+	supplies, _ := filepath.Glob(filepath.Join(root, "*"))
+	for _, s := range supplies {
+		read := func(name string) string {
+			b, _ := os.ReadFile(filepath.Join(s, name))
+			return strings.TrimSpace(string(b))
+		}
+		if read("scope") == "Device" {
+			continue
+		}
+		switch read("type") {
+		case "Battery":
+			if n, err := strconv.Atoi(read("capacity")); err == nil {
+				c.Battery, c.BatteryKnown = n, true
+			}
+			if st := read("status"); st == "Charging" || st == "Full" {
+				c.Charging = true
+			}
+		case "Mains":
+			if read("online") == "1" {
+				c.Charging = true
+			}
+		}
+	}
 }
 
 const (
