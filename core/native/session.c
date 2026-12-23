@@ -1458,16 +1458,19 @@ static bool english_menu(zc_session *s) {
         return true;
     }
     if (s->options) return true;
+    s->style_grid=false; // 中文候選按 Tab 展開的多排不帶到英文補字
     zc_english_view v=english_view(s);
     // 自訂詞依原拼法列出，保留只差大小寫的不同詞。系統補全和拼字修正再依小寫去重。
-    const char *custom[7], *items[9];
-    size_t count=s->local_blocked ? 0 : zc_custom_suggest(s->model->custom,s->latin,custom,7);
+    // 直排最多 6 筆；多排、橫排多幾筆不太占畫面，跟著每頁候選數（9 或 10）。只列一頁。
+    size_t limit=columns(s)>1 ? s->opt.candidate_page_size : 6;
+    const char *custom[11], *items[13];
+    size_t count=s->local_blocked ? 0 : zc_custom_suggest(s->model->custom,s->latin,custom,limit+1);
     size_t pre=0, cor=0;
-    for (size_t i=0; i<count && pre<6; ++i)
+    for (size_t i=0; i<count && pre<limit; ++i)
         if (strcmp(custom[i],s->latin)) items[pre++]=custom[i];
-    zc_english_candidate prefixes[13], corrections[9];
-    size_t np=pre==6 ? 0 : zc_english_prefix(v,s->latin,7+pre,prefixes);
-    for (size_t i=0; i<np && pre<6; ++i) {
+    zc_english_candidate prefixes[21], corrections[9];
+    size_t np=pre==limit ? 0 : zc_english_prefix(v,s->latin,limit+1+pre,prefixes);
+    for (size_t i=0; i<np && pre<limit; ++i) {
         const char *w=prefixes[i].text;
         if (strcmp(w,s->latin) && !english_seen(items,pre,w)) items[pre++]=w;
     }
@@ -1478,7 +1481,7 @@ static bool english_menu(zc_session *s) {
         if (!english_seen(items,pre+cor,w)) items[pre+cor++]=w;
     }
     if (pre+cor) s->menu_kind=ENGLISH_MENU;
-    for (size_t i=0; i<pre && i<6-cor; ++i)
+    for (size_t i=0; i<pre && i<limit-cor; ++i)
         if (!zc_offer(s,text(items[i]),s->cursor,0,true)) return false;
     for (size_t i=0; i<cor; ++i)
         if (!zc_offer(s,text(items[pre+i]),s->cursor,0,true)) return false;
@@ -2781,7 +2784,8 @@ static bool choose(zc_session *s, size_t id) {
 
 static bool move_highlight(zc_session *s, bool down) {
     size_t i=s->highlight, n=s->options;
-    unsigned cols=s->menu_kind==ENGLISH_MENU ? 1 : columns(s);
+    // 英文候選只有一頁一橫列時，↑↓ 照舊逐項移動。
+    unsigned cols=s->menu_kind==ENGLISH_MENU && columns(s)>=n ? 1 : columns(s);
     size_t size=s->opt.candidate_page_size;
     size_t lo=i/size*size, hi=n<lo+size ? n : lo+size, at=i-lo;
     if (down && lo+(at/cols+1)*cols<hi) {
@@ -3526,7 +3530,8 @@ static bool style_key(zc_session *s, const char *k, zc_snapshot *out, bool *used
     }
     if (s->full_width && s->english && s->menu_kind==ENGLISH_MENU && (printable || keypad)) zc_close_menu(s);
     if (s->options) {
-        if (r.horizontal && !palette(s)) {
+        // 排成多欄的英文補字用自己的方向鍵規則（key()）：第一項的 ← 交給程式，↑↓ 換排。
+        if (r.horizontal && !palette(s) && !(s->menu_kind==ENGLISH_MENU && columns(s)>1)) {
             if (!strcmp(k,"Left") || !strcmp(k,"Right")) return move_one(s,*k=='R');
             if (!strcmp(k,"Up") || !strcmp(k,"Down")) { change_page(s,*k=='D'); return true; }
         }
@@ -3633,6 +3638,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         if (!style_key(s,k,out,&used)) return false;
         if (used) return true;
     }
+    bool shifted=false; // Shift＋←／→：英文候選不吃，交給程式選取文字
     if (!strcmp(k,"ShiftDelete") || !strcmp(k,"ShiftBackspace")) {
         if (s->opt.vocab_keys) {
             const char *word=english_forgettable(s);
@@ -3640,7 +3646,10 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         }
         k+=5;
     } else if ((!strcmp(k,"ShiftLeft") || !strcmp(k,"ShiftRight")) &&
-               (!s->opt.vocab_keys || s->options)) k+=5;
+               (!s->opt.vocab_keys || s->options)) {
+        k+=5;
+        shifted=true;
+    }
     if (s->opt.vocab_keys && !s->options) {
         bool used;
         if (!mark_key(s,k,out,&used)) return false;
@@ -3683,6 +3692,9 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         if (open && (n || !adjacent)) {
             if (s->options && !strcmp(k,"Tab")) return choose(s,s->highlight);
             if (s->options && (!strcmp(k,"Down") || !strcmp(k,"Up"))) return menu_key(s,k);
+            // 多排、橫排時 ← → 移動反白；還在第一項時的 ← 照舊交給程式，打字中能回頭改字。
+            if (s->options && !shifted && columns(s)>1 && (!strcmp(k,"Right") || (!strcmp(k,"Left") && s->highlight)))
+                return menu_key(s,k);
             // 中文組字裡的英文候選關閉後，再按 Esc 交給整段組字的清除設定。
             bool dismiss=!strcmp(k,"Escape") && (!s->n || s->options || *s->accepted);
             if (n && (!strcmp(k,"Backspace") || dismiss)) {
