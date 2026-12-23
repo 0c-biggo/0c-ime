@@ -276,3 +276,56 @@ func TestUnicodeKeyDuringComposition(t *testing.T) {
 		t.Fatalf("英文模式組字中 %+v", v)
 	}
 }
+
+// 成對括號裡打英文時游標停在右括號前（Q/(4pi eps｜)）。後面只剩右括號、右引號時 → 同句尾接受補全，
+// 再按一次才往右移出括號；後面還有其他字時 → 照舊是移游標。中文後面的括號是全形，英文後面的是半形。
+func TestMixedRightArrowAcceptsCompletionBeforeClosers(t *testing.T) {
+	for _, tc := range []struct{ keys, want string }{
+		{"ji3()", "我（meeting）"}, {"Q/()", "Q/(meeting)"}, {"Q/(())", "Q/(（meeting）)"}, {"Q/([])", "Q/(「meeting」)"},
+	} {
+		s := mixedSession(t)
+		s.typeKeys(tc.keys)
+		closers := (len(tc.keys) - 2) / 2
+		if tc.keys[0] == 'j' {
+			closers = 1
+		}
+		for range closers {
+			s.key(proto.KeyLeft)
+		}
+		at := len([]rune(tc.want)) - closers
+		if snap := s.typeKeys("meet"); snap.SuggestedText() != tc.want {
+			t.Fatalf("%q 應有補全建議：%+v", tc.keys, snap)
+		}
+		snap := s.key(proto.KeyRight)
+		if !snap.Handled || snap.Text() != tc.want || snap.Cursor.Rune != at {
+			t.Fatalf("%q → 沒有接受補全：%+v", tc.keys, snap)
+		}
+		if snap = s.key(proto.KeyRight); snap.Text() != tc.want || snap.Cursor.Rune != at+1 {
+			t.Fatalf("%q 收下後 → 應移出括號：%+v", tc.keys, snap)
+		}
+		if snap = s.key(proto.KeyEnter); snap.Commit != tc.want {
+			t.Fatalf("送出 %+v", snap)
+		}
+	}
+
+	// 右括號後面還有字：不是句尾。
+	s := mixedSession(t)
+	s.typeKeys("Q/()x")
+	s.key(proto.KeyLeft)
+	s.key(proto.KeyLeft)
+	s.typeKeys("meet")
+	if snap := s.key(proto.KeyRight); snap.Text() != "Q/(meet)ㄌ" || snap.Cursor.Rune != 8 {
+		t.Fatalf("→ 不在句尾卻接受了補全：%+v", snap)
+	}
+
+	// 拼字修正會改已打的字，沒開「→ 也接受改字建議」時仍只有 Tab 能接受。
+	s = mixedSession(t)
+	s.typeKeys("ji3()")
+	s.key(proto.KeyLeft)
+	if snap := s.typeKeys("recieve"); snap.SuggestedText() != "我（receive）" {
+		t.Fatalf("應有拼字修正：%+v", snap)
+	}
+	if snap := s.key(proto.KeyRight); snap.Text() != "我（recieve）" {
+		t.Fatalf("→ 接受了拼字修正：%+v", snap)
+	}
+}

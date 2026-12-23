@@ -109,6 +109,22 @@ func TestMixedRightArrowAcceptsSpellingFixWhenEnabled(t *testing.T) {
 	}
 }
 
+// 游標後面只剩右括號時同句尾。
+func TestMixedRightArrowAcceptsSpellingFixBeforeCloser(t *testing.T) {
+	s := openBox(t, sessiontest.Basic, ipcMixedInput|ipcRightRewrite)
+	s.typeKeys("ji3()")
+	s.key(proto.KeyLeft)
+	if snap := s.typeKeys("recieve"); snap.SuggestedText() != "我（receive）" {
+		t.Fatalf("缺少拼字修正：%+v", snap)
+	}
+	if snap := s.key(proto.KeyRight); !snap.Handled || snap.Text() != "我（receive）" || snap.Commit != "" {
+		t.Fatalf("未接受拼字修正：%+v", snap)
+	}
+	if got := s.key(proto.KeyEnter).Commit; got != "我（receive）" {
+		t.Fatal(got)
+	}
+}
+
 // 九宮格尚有按鍵待定，新的音節完成前不可沿用前一段的改字建議。
 func TestRightArrowDoesNotRewriteWhileNineKeysPend(t *testing.T) {
 	s := modelBox(t, sessiontest.Basic, ipcRightRewrite, rankModel{HintGap: 100})

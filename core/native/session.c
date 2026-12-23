@@ -481,6 +481,16 @@ static const char *latin_text(zc_session *s) {
     return s->latin;
 }
 
+// 成對括號、引號裡打字時游標停在右括號前（Q/(4pi eps｜)）。後面只剩右括號或右引號時，
+// → 接受建議的規則同游標在組字最後；建議收下後再按 → 才往右移出括號。
+static bool at_tail(const zc_session *s) {
+    for (size_t i=s->cursor; i<s->n; ++i) {
+        const char *c=s->cells[i].literal;
+        if (!(*c && !c[1] && strchr(")]}>\"'",*c)) && zc_bracket(c,NULL)>=0) return false;
+    }
+    return true;
+}
+
 static bool latin_cell(const cell *c) {
     char a=*c->literal;
     return (a>='0' && a<='9') || (a>='A' && a<='Z') || (a>='a' && a<='z');
@@ -1646,20 +1656,11 @@ static bool tail_suggestion(zc_session *s, size_t a) {
     return remember_completion(s,best,s->path[from].start);
 }
 
-static bool suggest(zc_session *s) {
-    free(s->suggestion);
-    s->suggestion=NULL;
-    s->suffix_offset=s->rewrite_offset=s->completion_count=0;
-    s->neural_suggestion=false;
-    s->repair_length=0;
-    s->suffix[0]=0;
-    if (s->english) return english_menu(s);
-    if (*s->latin) { mixed_suggestion(s); return true; }
-    if (zc_seg_active(s) || !s->count || s->cursor!=s->n || s->options || *zc_pending(&s->comp).text) return true;
+static bool suggest_tail(zc_session *s, bool enclosed) {
     size_t a=s->path[s->count-1].start;
     if (*s->cells[a].literal) return true;
     while (a && !*s->cells[a-1].literal) --a;
-    if (s->n-a>=4 && !s->privacy && !s->paused && !s->py_n && !zc_nine_pending(s->nine)) {
+    if (!enclosed && s->n-a>=4 && !s->privacy && !s->paused && !s->py_n && !zc_nine_pending(s->nine)) {
         if (!zc_repair_hint(s,a)) return false;
         if (s->repair_length) return true;
     }
@@ -1669,7 +1670,7 @@ static bool suggest(zc_session *s) {
     if (!begin_scoring(s,a,s->n)) { s->d->lattice=NULL; return false; }
     bool ok=tail_suggestion(s,a);
     zc_ranking *r=&s->ranking;
-    if (ok && !s->suggestion && r->hint.count) {
+    if (ok && !enclosed && !s->suggestion && r->hint.count) {
         s->suggestion=join(r->replacement," → ",r->hint.text);
         s->neural_suggestion=true;
         s->rewrite_offset=strlen(r->replacement)+strlen(" → ");
@@ -1677,6 +1678,31 @@ static bool suggest(zc_session *s) {
     }
     end_scoring(s);
     s->d->lattice=NULL;
+    return ok;
+}
+
+static bool suggest(zc_session *s) {
+    free(s->suggestion);
+    s->suggestion=NULL;
+    s->suffix_offset=s->rewrite_offset=s->completion_count=0;
+    s->neural_suggestion=false;
+    s->repair_length=0;
+    s->suffix[0]=0;
+    if (s->english) return english_menu(s);
+    if (*s->latin) { mixed_suggestion(s); return true; }
+    if (zc_seg_active(s) || !s->count || !at_tail(s) || s->options || *zc_pending(&s->comp).text) return true;
+    if (s->cursor==s->n) return suggest_tail(s,false);
+    // 游標後面只剩右括號、右引號（（我現｜））：補全與同音替換只看游標前的音節，算完再還原。
+    // 拼字修正和次佳提示會改寫整段結尾的分詞，這裡不提供。
+    size_t n=s->n, count=s->count;
+    while (s->count && s->path[s->count-1].start>=s->cursor) --s->count;
+    bool ok=true;
+    if (s->count && s->path[s->count-1].end==s->cursor) {
+        s->n=s->cursor;
+        ok=suggest_tail(s,true);
+    }
+    s->n=n;
+    s->count=count;
     return ok;
 }
 
@@ -1724,7 +1750,8 @@ static bool accept(zc_session *s) {
     if (!reserve(s,s->n+s->completion_count)) return false;
     for (size_t j=0; j<s->completion_count; ++j)
         zc_insert_cell(s,(cell){.reading=s->completion[j]});
-    return zc_lock_word(s,s->completion_start,s->n-s->completion_start,
+    // 補的音節插在游標前；游標後面可能還有右括號。
+    return zc_lock_word(s,s->completion_start,s->cursor-s->completion_start,
                      s->suggestion+s->rewrite_offset,ZC_COMPLETION);
 }
 
@@ -3732,7 +3759,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
             else s->latin[n-1]=0;
             return true;
         }
-        if (n && (!strcmp(k,"Tab") || (!strcmp(k,"Right") && s->cursor==s->n &&
+        if (n && (!strcmp(k,"Tab") || (!strcmp(k,"Right") && at_tail(s) &&
             *s->suffix && !strncmp(s->replacement,s->latin,n)))) {
             if (*s->suffix) strcpy(s->accepted,s->replacement);
             return true;
@@ -3788,7 +3815,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
     } else if (!strcmp(k,"Down")) return open_menu(s,0);
     else if (!strcmp(k,"Tab")) {
         if (s->suggestion) return accept(s);
-        s->preview=active && !s->english && s->cursor==s->n && !*zc_pending(&s->comp).text;
+        s->preview=active && !s->english && at_tail(s) && !*zc_pending(&s->comp).text;
     }
     else if (!strcmp(k,"Right") && s->opt.style.tab==ZC_TAB_DEFAULT && s->suggestion && !s->rewrite_offset) return accept(s);
     else if (!strcmp(k,"Home") || !strcmp(k,"End") || !strcmp(k,"Left") || !strcmp(k,"Right")) {
@@ -4149,7 +4176,7 @@ bool zc_rescore(zc_session *s) {
 // 可能在處理方向鍵時才收成音節，這次不能順便接受剛出現的建議。
 static bool right_accepts_rewrite(const zc_session *s) {
     if (!s->opt.right_accepts_rewrite || s->opt.style.tab!=ZC_TAB_DEFAULT || s->english ||
-        s->options || s->symbol_prefix || s->cursor!=s->n || s->dirty ||
+        s->options || s->symbol_prefix || !at_tail(s) || s->dirty ||
         *zc_pending(&s->comp).text || s->py_n || zc_nine_pending(s->nine)) return false;
     if (*s->latin) return *s->suffix && strncmp(s->replacement,s->latin,strlen(s->latin));
     return s->suggestion && s->rewrite_offset;
