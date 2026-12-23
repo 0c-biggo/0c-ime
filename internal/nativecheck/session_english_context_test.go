@@ -12,7 +12,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
-// englishContextSession 模擬真實資料包：句首的「以下」比「一下」常見（新聞的「以下是」），單看頻率是「一下」。
+// englishContextSession 模擬真實資料包：句首的「以下」比「一下」常見（書面語的「以下是」），單看頻率是「一下」。
 func englishContextSession(t *testing.T, context bool) *touchProbe {
 	t.Helper()
 	lex, sys := lexicon.NewMem(), lm.NewMem()

@@ -3057,7 +3057,7 @@
 㵟	ㄨㄟˊ	attested	y		cns11643,mcbopomofo-rare
 㵠	ㄎㄨ	primary	y		cns11643
 㵡	ㄅㄠˊ	primary	y		cns11643
-㵢	ㄌㄟˊ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 1995 次），不排在罕用字段
+㵢	ㄌㄟˊ	primary	y		cns11643,mcbopomofo-rare,curated
 㵣	ㄎㄜˇ	primary	y		cns11643
 㵤	ㄕㄚˋ	primary	y		cns11643
 㵥	ㄇㄧˋ	primary	y		cns11643,mcbopomofo-rare
@@ -8432,8 +8432,8 @@
 下	ㄒㄧㄚˋ	primary	y		cns11643,mcbopomofo
 下	ㄒㄧㄚ˙	attested	y		mcbopomofo
 丌	ㄐㄧ	primary	y		cns11643,mcbopomofo
-不	ㄅㄨˋ	primary	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
-不	ㄅㄨˊ	common	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+不	ㄅㄨˋ	primary	y		cns11643,curated,mcbopomofo
+不	ㄅㄨˊ	common	y		cns11643,curated,mcbopomofo
 不	ㄈㄡ	attested	y		cns11643
 不	ㄈㄡˇ	attested	y		cns11643
 不	ㄈㄨ	attested	y		cns11643
@@ -8496,8 +8496,8 @@
 为	ㄨㄟˊ	attested	y		cns11643
 为	ㄨㄟˋ	attested	y		cns11643
 主	ㄓㄨˇ	primary	y		cns11643,mcbopomofo
-丼	ㄉㄨㄥˋ	primary	n		curated	docs/12：台灣通行讀 ㄉㄨㄥˋ（日語借詞）；辭典音 ㄐㄧㄥˇ 視為變體，繼承到含丼的詞
-丼	ㄐㄧㄥˇ	attested	y	ㄉㄨㄥˋ	curated	docs/12：台灣通行讀 ㄉㄨㄥˋ（日語借詞）；辭典音 ㄐㄧㄥˇ 視為變體，繼承到含丼的詞
+丼	ㄉㄨㄥˋ	primary	n		curated
+丼	ㄐㄧㄥˇ	attested	y	ㄉㄨㄥˋ	curated
 丼	ㄉㄢˇ	attested	y		cns11643,mcbopomofo
 丼	ㄐㄧㄥˇ	attested	y		cns11643,mcbopomofo
 丽	ㄌㄧˊ	attested	y		cns11643,mcbopomofo-rare
@@ -8595,7 +8595,7 @@
 亃	ㄌㄧㄣˇ	primary	y		cns11643,mcbopomofo
 亄	ㄧˋ	primary	y		cns11643,mcbopomofo
 亅	ㄐㄩㄝˊ	primary	y		cns11643,mcbopomofo-rare
-了	ㄌㄜ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+了	ㄌㄜ˙	primary	y		cns11643,curated,mcbopomofo
 了	ㄌㄧㄠˇ	attested	y		cns11643,mcbopomofo
 亇	ㄍㄜˋ	attested	y		cns11643,mcbopomofo-rare
 亇	ㄍㄜ˙	attested	y		cns11643,mcbopomofo-rare
@@ -8803,10 +8803,10 @@
 仾	ㄉㄧ	primary	y		cns11643,mcbopomofo-rare
 仿	ㄈㄤˇ	primary	y		cns11643,mcbopomofo
 伀	ㄓㄨㄥ	primary	y		cns11643,mcbopomofo
-企	ㄑㄧˇ	common	n	ㄑㄧˋ	curated	docs/12、16：企業、企劃的 ㄑㄧˇ 是舊審訂音與對岸標準音，台灣普遍這樣唸
+企	ㄑㄧˇ	common	n	ㄑㄧˋ	curated
 企	ㄑㄧˋ	primary	y		cns11643,mcbopomofo
 伂	ㄆㄟˋ	primary	y		cns11643,mcbopomofo
-伃	ㄩˊ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 3710 次），不排在罕用字段
+伃	ㄩˊ	primary	y		cns11643,mcbopomofo-rare,curated
 伄	ㄉㄧㄠˋ	primary	y		cns11643,mcbopomofo
 伅	ㄉㄨㄣˋ	primary	y		cns11643,mcbopomofo
 伆	ㄨㄣˇ	primary	y		cns11643,mcbopomofo-rare
@@ -8896,7 +8896,7 @@
 伾	ㄆㄧ	primary	y		cns11643,mcbopomofo
 伿	ㄓˋ	attested	y		cns11643
 伿	ㄧˋ	primary	y		cns11643,mcbopomofo
-佀	ㄙˋ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 7336 次），不排在罕用字段
+佀	ㄙˋ	primary	y		cns11643,mcbopomofo-rare,curated
 佁	ㄞˇ	primary	y		cns11643,mcbopomofo
 佂	ㄌㄥˋ	attested	y		cns11643,mcbopomofo-rare
 佂	ㄓㄥ	attested	y		cns11643,mcbopomofo-rare
@@ -9182,8 +9182,8 @@
 倉	ㄘㄤ	primary	y		cns11643,mcbopomofo
 倊	ㄗㄨㄥˇ	attested	y		cns11643
 倊	ㄗㄨㄥˋ	attested	y		cns11643
-個	ㄍㄜˋ	primary	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
-個	ㄍㄜ˙	common	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+個	ㄍㄜˋ	primary	y		cns11643,curated,mcbopomofo
+個	ㄍㄜ˙	common	y		cns11643,curated,mcbopomofo
 個	ㄍㄜˇ	attested	y		cns11643
 倌	ㄍㄨㄢ	primary	y		cns11643,mcbopomofo
 倍	ㄅㄟˋ	primary	y		cns11643,mcbopomofo
@@ -9191,7 +9191,7 @@
 倎	ㄊㄧㄢˇ	attested	y		cns11643
 倏	ㄕㄨˋ	primary	y		cns11643,mcbopomofo
 倐	ㄕㄨˋ	primary	y		cns11643,mcbopomofo-rare
-們	ㄇㄣ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+們	ㄇㄣ˙	primary	y		cns11643,curated,mcbopomofo
 們	ㄇㄣˊ	attested	y		cns11643,mcbopomofo
 倒	ㄉㄠˇ	attested	y		cns11643,mcbopomofo
 倒	ㄉㄠˋ	attested	y		cns11643,mcbopomofo
@@ -9784,7 +9784,7 @@
 凂	ㄇㄟˇ	attested	y		cns11643,mcbopomofo-rare
 凂	ㄇㄧㄢˇ	attested	y		cns11643,mcbopomofo-rare
 凂	ㄈㄨˇ	attested	y		cns11643,mcbopomofo-rare
-凃	ㄊㄨˊ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 1961 次），不排在罕用字段
+凃	ㄊㄨˊ	primary	y		cns11643,mcbopomofo-rare,curated
 凄	ㄑㄧ	primary	y		cns11643,mcbopomofo
 凅	ㄍㄨˋ	primary	y		cns11643,mcbopomofo
 准	ㄓㄨㄣˇ	primary	y		cns11643,mcbopomofo
@@ -10678,7 +10678,7 @@
 吥	ㄈㄡˇ	attested	y		cns11643
 否	ㄆㄧˇ	attested	y		cns11643,mcbopomofo
 否	ㄈㄡˇ	primary	y		cns11643,mcbopomofo
-吧	ㄅㄚ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+吧	ㄅㄚ˙	primary	y		cns11643,curated,mcbopomofo
 吧	ㄅㄚ	attested	y		cns11643,mcbopomofo
 吨	ㄉㄨㄣ	attested	y		cns11643
 吨	ㄉㄨㄣˋ	attested	y		cns11643
@@ -10724,7 +10724,7 @@
 吾	ㄩˊ	attested	y		cns11643
 吿	ㄍㄠˋ	attested	y		cns11643,mcbopomofo-rare
 吿	ㄍㄨˋ	attested	y		cns11643,mcbopomofo-rare
-呀	ㄧㄚ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+呀	ㄧㄚ˙	primary	y		cns11643,curated,mcbopomofo
 呀	ㄒㄧㄚ	attested	y		cns11643
 呀	ㄧㄚ	attested	y		cns11643,mcbopomofo
 呁	ㄐㄩㄣˋ	primary	y		cns11643,mcbopomofo
@@ -10779,7 +10779,7 @@
 呠	ㄆㄣˇ	primary	y		cns11643,mcbopomofo
 呡	ㄇㄧㄣˊ	attested	y		cns11643
 呡	ㄨㄣˇ	primary	y		cns11643,mcbopomofo
-呢	ㄋㄜ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+呢	ㄋㄜ˙	primary	y		cns11643,curated,mcbopomofo
 呢	ㄋㄧˊ	attested	y		cns11643,mcbopomofo
 呢	ㄋㄜ	primary	y		mcbopomofo
 呣	ㄇㄡˊ	primary	y		cns11643,mcbopomofo
@@ -11037,7 +11037,7 @@
 唁	ㄧㄢˋ	primary	y		cns11643,mcbopomofo
 唂	ㄍㄨ	primary	y		cns11643,mcbopomofo-rare
 唃	ㄍㄨˇ	primary	y		cns11643,mcbopomofo
-唄	ㄅㄟ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+唄	ㄅㄟ˙	primary	y		cns11643,curated,mcbopomofo
 唄	ㄅㄞˋ	attested	y		cns11643,mcbopomofo
 唅	ㄏㄢ	primary	y		cns11643,mcbopomofo
 唆	ㄙㄨㄛ	primary	y		cns11643,mcbopomofo
@@ -11137,7 +11137,7 @@
 啈	ㄏㄥˋ	primary	y		cns11643,mcbopomofo
 啉	ㄌㄢˊ	attested	y		cns11643,mcbopomofo-rare
 啉	ㄌㄢˋ	attested	y		cns11643,mcbopomofo-rare
-啊	ㄚ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+啊	ㄚ˙	primary	y		cns11643,curated,mcbopomofo
 啊	ㄚ	attested	y		cns11643,mcbopomofo
 啊	ㄛ	attested	y		cns11643
 啋	ㄒㄧㄠ	primary	y		cns11643,mcbopomofo
@@ -11152,7 +11152,7 @@
 啑	ㄐㄧㄝ	primary	y		mcbopomofo
 啒	ㄍㄨˇ	attested	y		cns11643
 啒	ㄏㄨ	primary	y		cns11643,mcbopomofo
-啓	ㄑㄧˇ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 11015 次），不排在罕用字段
+啓	ㄑㄧˇ	primary	y		cns11643,mcbopomofo-rare,curated
 啔	ㄑㄧˇ	primary	y		cns11643,mcbopomofo-rare
 啕	ㄊㄠˊ	primary	y		cns11643,mcbopomofo
 啖	ㄉㄢˋ	primary	y		cns11643,mcbopomofo
@@ -11177,7 +11177,7 @@
 啣	ㄒㄧㄢˊ	primary	y		cns11643,mcbopomofo
 啤	ㄆㄧˊ	primary	y		cns11643,mcbopomofo
 啥	ㄕㄚˊ	primary	y		cns11643,mcbopomofo
-啦	ㄌㄚ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+啦	ㄌㄚ˙	primary	y		cns11643,curated,mcbopomofo
 啦	ㄌㄚ	primary	y		cns11643,mcbopomofo
 啧	ㄗㄜˊ	primary	y		cns11643
 啨	ㄑㄧㄥˊ	attested	y		cns11643,mcbopomofo-rare
@@ -11333,7 +11333,7 @@
 嗌	ㄞˋ	attested	y		cns11643
 嗌	ㄧˋ	primary	y		cns11643,mcbopomofo
 嗍	ㄕㄨㄛˋ	primary	y		cns11643,mcbopomofo
-嗎	ㄇㄚ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+嗎	ㄇㄚ˙	primary	y		cns11643,curated,mcbopomofo
 嗎	ㄇㄚˇ	common	y		cns11643,mcbopomofo
 嗎	ㄇㄚ	primary	y		mcbopomofo
 嗏	ㄔㄚ	primary	y		cns11643,mcbopomofo
@@ -11431,7 +11431,7 @@
 嘍	ㄌㄡ˙	attested	y		cns11643
 嘎	ㄍㄚ	primary	y		cns11643,mcbopomofo
 嘎	ㄍㄚˊ	attested	y		cns11643
-嘎	ㄍㄚˇ	attested	n		curated	#381：嘎了收了 ㄍㄚˇ（CC-CEDICT），單字比照「期 ㄑㄧ」補上；不繼承到詞
+嘎	ㄍㄚˇ	attested	n		curated
 嘏	ㄍㄨˇ	primary	y		cns11643,mcbopomofo
 嘏	ㄐㄧㄚˇ	attested	y		cns11643
 嘐	ㄒㄧㄠ	primary	y		cns11643,mcbopomofo
@@ -11450,7 +11450,7 @@
 嘙	ㄆㄛˊ	primary	y		cns11643
 嘚	ㄉㄜ	attested	y		cns11643
 嘚	ㄉㄜˊ	attested	y		cns11643
-嘛	ㄇㄚ˙	primary	y		cns11643,curated,mcbopomofo	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+嘛	ㄇㄚ˙	primary	y		cns11643,curated,mcbopomofo
 嘛	ㄇㄚˊ	primary	y		cns11643,mcbopomofo
 嘜	ㄇㄚˇ	attested	y		cns11643,mcbopomofo
 嘜	ㄇㄚˋ	attested	y		cns11643
@@ -11703,7 +11703,7 @@
 囆	ㄔㄞˋ	primary	y		cns11643,mcbopomofo
 囇	ㄌㄧˋ	primary	y		cns11643,mcbopomofo-rare
 囈	ㄧˋ	primary	y		cns11643,mcbopomofo
-囉	ㄌㄨㄛ˙	primary	n		curated	語助詞輕聲：台灣人照輕聲打；小麥注音的破音字優先表沒收或排在後面（docs/21）
+囉	ㄌㄨㄛ˙	primary	n		curated
 囉	ㄌㄨㄛ	attested	y		cns11643,mcbopomofo
 囉	ㄌㄨㄛˊ	attested	y		cns11643,mcbopomofo
 囊	ㄋㄤˊ	primary	y		cns11643,mcbopomofo
@@ -11915,7 +11915,7 @@
 坠	ㄓㄨㄟˋ	primary	y		cns11643
 坡	ㄆㄛ	primary	y		cns11643,mcbopomofo
 坢	ㄆㄢˇ	primary	y		cns11643,mcbopomofo
-坣	ㄊㄤˊ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 2721 次），不排在罕用字段
+坣	ㄊㄤˊ	primary	y		cns11643,mcbopomofo-rare,curated
 坤	ㄎㄨㄣ	primary	y		cns11643,mcbopomofo
 坥	ㄐㄩˋ	attested	y		cns11643,mcbopomofo-rare
 坥	ㄑㄩ	attested	y		cns11643,mcbopomofo-rare
@@ -12822,7 +12822,7 @@
 姶	ㄧㄚˋ	attested	y		cns11643
 姶	ㄧㄢˇ	primary	y		cns11643,mcbopomofo
 姷	ㄧㄡˋ	primary	y		cns11643,mcbopomofo
-姸	ㄧㄢˊ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 2379 次），不排在罕用字段
+姸	ㄧㄢˊ	primary	y		cns11643,mcbopomofo-rare,curated
 姹	ㄔㄚˋ	primary	y		cns11643,mcbopomofo-rare
 姺	ㄒㄧㄢˇ	primary	y		cns11643,mcbopomofo
 姻	ㄧㄣ	primary	y		cns11643,mcbopomofo
@@ -13860,7 +13860,7 @@
 峬	ㄅㄨ	primary	y		cns11643,mcbopomofo
 峭	ㄑㄧㄠˋ	primary	y		cns11643,mcbopomofo
 峮	ㄑㄩㄣ	primary	y		cns11643,mcbopomofo
-峯	ㄈㄥ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 7411 次），不排在罕用字段
+峯	ㄈㄥ	primary	y		cns11643,mcbopomofo-rare,curated
 峰	ㄈㄥ	primary	y		cns11643,mcbopomofo
 峱	ㄋㄠˊ	primary	y		cns11643
 峱	ㄋㄠ	primary	y		mcbopomofo
@@ -14558,7 +14558,7 @@
 异	ㄧˊ	attested	y		cns11643
 异	ㄧˋ	primary	y		cns11643,mcbopomofo
 弃	ㄑㄧˋ	primary	y		cns11643,mcbopomofo-rare
-弄	ㄋㄨㄥˋ	primary	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+弄	ㄋㄨㄥˋ	primary	y		cns11643,curated,mcbopomofo
 弄	ㄌㄨㄥˋ	attested	y		cns11643,mcbopomofo
 弅	ㄈㄣˊ	primary	y		cns11643,mcbopomofo
 弅	ㄈㄣˋ	attested	y		cns11643
@@ -14689,8 +14689,8 @@
 彡	ㄒㄧㄢ	attested	y		cns11643,mcbopomofo-rare
 彡	ㄕㄢ	attested	y		cns11643,mcbopomofo-rare
 形	ㄒㄧㄥˊ	primary	y		cns11643,mcbopomofo
-彣	ㄨㄣˊ	attested	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 1404 次），不排在罕用字段
-彣	ㄨㄣˋ	attested	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 1404 次），不排在罕用字段
+彣	ㄨㄣˊ	attested	y		cns11643,mcbopomofo-rare,curated
+彣	ㄨㄣˋ	attested	y		cns11643,mcbopomofo-rare,curated
 彤	ㄊㄨㄥˊ	primary	y		cns11643,mcbopomofo
 彥	ㄧㄢˋ	primary	y		cns11643,mcbopomofo
 彦	ㄧㄢˋ	primary	y		cns11643,mcbopomofo-rare
@@ -15371,7 +15371,7 @@
 慚	ㄘㄢˊ	primary	y		cns11643,mcbopomofo
 慛	ㄘㄨㄟ	primary	y		cns11643
 慛	ㄘㄨㄟˊ	primary	y		mcbopomofo
-慜	ㄇㄧㄣˇ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 644 次），不排在罕用字段
+慜	ㄇㄧㄣˇ	primary	y		cns11643,mcbopomofo-rare,curated
 慝	ㄊㄜˋ	primary	y		cns11643,mcbopomofo
 慞	ㄓㄤ	primary	y		cns11643,mcbopomofo
 慟	ㄊㄨㄥˋ	primary	y		cns11643,mcbopomofo
@@ -15807,7 +15807,7 @@
 抐	ㄋㄣˋ	attested	y		cns11643,mcbopomofo-rare
 抑	ㄧˋ	primary	y		cns11643,mcbopomofo
 抒	ㄕㄨ	primary	y		cns11643,mcbopomofo
-抓	ㄓㄨㄚ	primary	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+抓	ㄓㄨㄚ	primary	y		cns11643,curated,mcbopomofo
 抓	ㄓㄠ	attested	y		cns11643
 抓	ㄔㄨㄚˇ	attested	y		cns11643,mcbopomofo
 抔	ㄆㄡˊ	primary	y		cns11643,mcbopomofo
@@ -15904,7 +15904,7 @@
 拈	ㄉㄧㄢ	attested	y		cns11643
 拈	ㄋㄧㄢˊ	attested	y		cns11643,mcbopomofo
 拈	ㄋㄧㄢˇ	attested	y		cns11643,mcbopomofo
-拈	ㄋㄧㄢ	attested	n		curated	#381：拈香、拈花惹草、惹草拈花收了 ㄋㄧㄢ（CC-CEDICT 的對岸讀音，通行），單字比照「期 ㄑㄧ」補上；不繼承到詞
+拈	ㄋㄧㄢ	attested	n		curated
 拉	ㄌㄚ	primary	y		cns11643,mcbopomofo
 拊	ㄈㄨˇ	primary	y		cns11643,mcbopomofo
 拋	ㄆㄠ	primary	y		cns11643,mcbopomofo
@@ -16874,7 +16874,7 @@
 攼	ㄍㄢ	primary	y		cns11643
 攽	ㄅㄢ	primary	y		cns11643,mcbopomofo
 攽	ㄅㄧㄣ	attested	y		cns11643
-放	ㄈㄤˋ	primary	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+放	ㄈㄤˋ	primary	y		cns11643,curated,mcbopomofo
 放	ㄈㄤˇ	attested	y		cns11643,mcbopomofo
 政	ㄓㄥˋ	primary	y		cns11643,mcbopomofo
 敀	ㄅㄛˊ	primary	y		cns11643,mcbopomofo-rare
@@ -17254,7 +17254,7 @@
 晔	ㄧㄝˋ	primary	y		cns11643
 晕	ㄩㄣˋ	primary	y		cns11643
 晖	ㄏㄨㄟ	primary	y		cns11643
-晗	ㄏㄢˊ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 2204 次），不排在罕用字段
+晗	ㄏㄢˊ	primary	y		cns11643,mcbopomofo-rare,curated
 晘	ㄏㄢˋ	primary	y		cns11643,mcbopomofo-rare
 晙	ㄐㄩㄣˋ	primary	y		cns11643,mcbopomofo
 晚	ㄨㄢˇ	primary	y		cns11643,mcbopomofo
@@ -19511,7 +19511,7 @@
 洔	ㄓˋ	primary	y		cns11643,mcbopomofo-rare
 洕	ㄧㄣˋ	primary	y		cns11643,mcbopomofo-rare
 洖	ㄨˊ	primary	y		cns11643,mcbopomofo
-洗	ㄒㄧˇ	primary	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+洗	ㄒㄧˇ	primary	y		cns11643,curated,mcbopomofo
 洗	ㄒㄧㄢˇ	attested	y		cns11643,mcbopomofo
 洘	ㄎㄠˇ	primary	y		cns11643,mcbopomofo
 洙	ㄓㄨ	primary	y		cns11643,mcbopomofo
@@ -20527,7 +20527,7 @@
 瀛	ㄧㄥˊ	primary	y		cns11643,mcbopomofo
 瀜	ㄖㄨㄥˊ	primary	y		cns11643,mcbopomofo
 瀝	ㄌㄧˋ	primary	y		cns11643,mcbopomofo
-瀞	ㄐㄧㄥˋ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 2419 次），不排在罕用字段
+瀞	ㄐㄧㄥˋ	primary	y		cns11643,mcbopomofo-rare,curated
 瀟	ㄒㄧㄠ	primary	y		cns11643,mcbopomofo
 瀠	ㄧㄥˊ	primary	y		cns11643,mcbopomofo
 瀡	ㄙㄨㄟˇ	primary	y		cns11643,mcbopomofo
@@ -20808,8 +20808,8 @@
 烮	ㄌㄧㄝˋ	primary	y		cns11643,mcbopomofo-rare
 烯	ㄒㄧ	primary	y		cns11643,mcbopomofo
 烰	ㄈㄨˊ	primary	y		cns11643,mcbopomofo
-烱	ㄐㄧㄥˇ	attested	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 794 次），不排在罕用字段
-烱	ㄐㄩㄥˇ	attested	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 794 次），不排在罕用字段
+烱	ㄐㄧㄥˇ	attested	y		cns11643,mcbopomofo-rare,curated
+烱	ㄐㄩㄥˇ	attested	y		cns11643,mcbopomofo-rare,curated
 烲	ㄒㄧㄝˋ	attested	y		cns11643,mcbopomofo-rare
 烲	ㄓㄜˊ	attested	y		cns11643,mcbopomofo-rare
 烲	ㄔㄜˋ	attested	y		cns11643,mcbopomofo-rare
@@ -21800,8 +21800,8 @@
 珟	ㄙㄨˋ	primary	y		cns11643,mcbopomofo-rare
 珠	ㄓㄨ	primary	y		cns11643,mcbopomofo
 珡	ㄑㄧㄣˊ	primary	y		cns11643,mcbopomofo-rare
-珢	ㄍㄣˋ	attested	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 2506 次），不排在罕用字段
-珢	ㄧㄣˊ	attested	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 2506 次），不排在罕用字段
+珢	ㄍㄣˋ	attested	y		cns11643,mcbopomofo-rare,curated
+珢	ㄧㄣˊ	attested	y		cns11643,mcbopomofo-rare,curated
 珣	ㄒㄩㄣˊ	primary	y		cns11643,mcbopomofo
 珤	ㄅㄠˇ	primary	y		cns11643,mcbopomofo-rare
 珥	ㄦˇ	primary	y		cns11643,mcbopomofo
@@ -21904,7 +21904,7 @@
 琶	ㄆㄚ˙	attested	y		cns11643
 琷	ㄑㄧㄤ	primary	y		cns11643
 琸	ㄓㄨㄛˊ	primary	y		cns11643,mcbopomofo-rare
-琹	ㄑㄧㄣˊ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 515 次），不排在罕用字段
+琹	ㄑㄧㄣˊ	primary	y		cns11643,mcbopomofo-rare,curated
 琺	ㄈㄚˋ	primary	y		cns11643,mcbopomofo
 琻	ㄍㄢˋ	primary	y		cns11643,mcbopomofo-rare
 琼	ㄑㄩㄥˊ	primary	y		cns11643,mcbopomofo-rare
@@ -22063,7 +22063,7 @@
 瓅	ㄌㄧˋ	primary	y		cns11643,mcbopomofo
 瓆	ㄓˊ	primary	y		cns11643,mcbopomofo-rare
 瓇	ㄖㄡˊ	primary	y		cns11643,mcbopomofo-rare
-瓈	ㄌㄧˊ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 651 次），不排在罕用字段
+瓈	ㄌㄧˊ	primary	y		cns11643,mcbopomofo-rare,curated
 瓉	ㄗㄢˋ	primary	y		cns11643,mcbopomofo-rare
 瓊	ㄑㄩㄥˊ	primary	y		cns11643,mcbopomofo
 瓋	ㄓㄜˊ	primary	y		cns11643,mcbopomofo
@@ -23951,7 +23951,7 @@
 穿	ㄔㄨㄢ	primary	y		cns11643,mcbopomofo
 窀	ㄓㄨㄣ	primary	y		cns11643,mcbopomofo
 突	ㄊㄨˊ	primary	y		cns11643,mcbopomofo
-突	ㄊㄨ	attested	n		curated	#381：突然、突破、衝突等 60 筆詞收了 ㄊㄨ（CC-CEDICT 的對岸讀音，通行），單字比照「期 ㄑㄧ」補上；不繼承到詞
+突	ㄊㄨ	attested	n		curated
 窂	ㄌㄠˊ	primary	y		cns11643,mcbopomofo-rare
 窃	ㄑㄧㄝˋ	primary	y		cns11643,mcbopomofo-rare
 窄	ㄓㄞˇ	primary	y		cns11643,mcbopomofo
@@ -27941,7 +27941,7 @@
 虋	ㄇㄣˊ	primary	y		cns11643,mcbopomofo
 虌	ㄅㄧㄝ	primary	y		cns11643,mcbopomofo
 虍	ㄏㄨ	primary	y		cns11643,mcbopomofo
-虎	ㄏㄨˇ	primary	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+虎	ㄏㄨˇ	primary	y		cns11643,curated,mcbopomofo
 虎	ㄏㄨ	attested	y		cns11643,mcbopomofo
 虏	ㄌㄨˇ	primary	y		cns11643
 虐	ㄋㄩㄝˋ	primary	y		cns11643,mcbopomofo
@@ -29007,7 +29007,7 @@
 覈	ㄏㄜˊ	primary	y		cns11643,mcbopomofo
 覉	ㄐㄧ	primary	y		cns11643,mcbopomofo-rare
 覊	ㄐㄧ	primary	y		cns11643,mcbopomofo-rare
-見	ㄐㄧㄢˋ	primary	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+見	ㄐㄧㄢˋ	primary	y		cns11643,curated,mcbopomofo
 見	ㄒㄧㄢˋ	attested	y		cns11643,mcbopomofo
 覌	ㄍㄨㄢ	attested	y		cns11643,mcbopomofo-rare
 覌	ㄍㄨㄢˋ	attested	y		cns11643,mcbopomofo-rare
@@ -29498,7 +29498,7 @@
 諧	ㄒㄧㄝˊ	primary	y		cns11643,mcbopomofo
 諨	ㄈㄨˊ	primary	y		cns11643,mcbopomofo
 諩	ㄆㄨˇ	primary	y		cns11643,mcbopomofo-rare
-諪	ㄊㄧㄥˊ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 590 次），不排在罕用字段
+諪	ㄊㄧㄥˊ	primary	y		cns11643,mcbopomofo-rare,curated
 諫	ㄐㄧㄢˋ	primary	y		cns11643,mcbopomofo
 諬	ㄑㄧˇ	primary	y		cns11643,mcbopomofo-rare
 諭	ㄩˋ	primary	y		cns11643,mcbopomofo
@@ -29513,7 +29513,7 @@
 諶	ㄔㄣˊ	primary	y		cns11643,mcbopomofo
 諷	ㄈㄥ	attested	y		cns11643,mcbopomofo
 諷	ㄈㄥˋ	primary	y		cns11643,mcbopomofo
-諷	ㄈㄥˇ	attested	n		curated	#381：諷刺、嘲諷、反諷等 7 筆詞收了 ㄈㄥˇ（CC-CEDICT 的對岸讀音，通行），單字比照「期 ㄑㄧ」補上；不繼承到詞
+諷	ㄈㄥˇ	attested	n		curated
 諸	ㄓㄨ	primary	y		cns11643,mcbopomofo
 諹	ㄧㄤˋ	primary	y		cns11643,mcbopomofo-rare
 諺	ㄧㄢˋ	primary	y		cns11643,mcbopomofo
@@ -30457,7 +30457,7 @@
 跊	ㄇㄟˋ	primary	y		cns11643,mcbopomofo-rare
 跋	ㄅㄚˊ	primary	y		cns11643,mcbopomofo
 跌	ㄉㄧㄝˊ	primary	y		cns11643,mcbopomofo
-跌	ㄉㄧㄝ	attested	n		curated	#381：下跌、跌停、跌幅等 42 筆詞收了 ㄉㄧㄝ（CC-CEDICT 的對岸讀音，通行），單字比照「期 ㄑㄧ」補上；不繼承到詞
+跌	ㄉㄧㄝ	attested	n		curated
 跍	ㄎㄨ	primary	y		cns11643,mcbopomofo
 跎	ㄊㄨㄛˊ	primary	y		cns11643,mcbopomofo
 跏	ㄐㄧㄚ	primary	y		cns11643,mcbopomofo
@@ -31259,7 +31259,7 @@
 逘	ㄑㄧˊ	attested	y		cns11643
 逘	ㄙˋ	attested	y		cns11643
 逘	ㄧˇ	attested	y		cns11643
-這	ㄓㄜˋ	primary	y		cns11643,curated,mcbopomofo-rare	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+這	ㄓㄜˋ	primary	y		cns11643,curated,mcbopomofo-rare
 這	ㄓㄟˋ	attested	y		cns11643,mcbopomofo-rare
 通	ㄊㄨㄥ	primary	y		cns11643,mcbopomofo
 逛	ㄍㄨㄤˋ	primary	y		cns11643,mcbopomofo
@@ -35583,7 +35583,7 @@
 鳬	ㄐㄧˇ	attested	y		cns11643,mcbopomofo-rare
 鳭	ㄉㄧㄠ	primary	y		cns11643,mcbopomofo
 鳮	ㄐㄧ	primary	y		cns11643,mcbopomofo-rare
-鳯	ㄈㄥˋ	primary	y		cns11643,mcbopomofo-rare,curated	#172 台灣人名用字（新聞＋PTT 去掉日文、簡體、粵語句子後 4911 次），不排在罕用字段
+鳯	ㄈㄥˋ	primary	y		cns11643,mcbopomofo-rare,curated
 鳰	ㄖㄨˋ	primary	y		cns11643
 鳱	ㄍㄢ	primary	y		cns11643,mcbopomofo
 鳲	ㄕ	primary	y		cns11643,mcbopomofo
@@ -36120,7 +36120,7 @@
 麕	ㄐㄩㄣ	attested	y		cns11643
 麕	ㄑㄩㄣˊ	primary	y		cns11643,mcbopomofo-rare
 麖	ㄐㄧㄥ	primary	y		cns11643,mcbopomofo-rare
-麗	ㄌㄧˋ	primary	y		cns11643,curated,mcbopomofo	自有詞庫 v1：常用字的主要打法，依據見 data/curation/v1.md
+麗	ㄌㄧˋ	primary	y		cns11643,curated,mcbopomofo
 麗	ㄌㄧˊ	attested	y		cns11643,mcbopomofo
 麘	ㄒㄧㄤ	primary	y		cns11643,mcbopomofo-rare
 麙	ㄧㄢˊ	primary	y		cns11643,mcbopomofo
@@ -36496,36 +36496,36 @@
 鿌	ㄌㄧㄤˊ	primary	y		cns11643
 鿫	ㄠˋ	primary	y		cns11643
 鿬	ㄊㄧㄢˊ	primary	y		cns11643
-𠄞	ㄕㄤˋ	primary	y		cns11643	基本平面外例外收錄：內政部路名：勝利十𠄞街、文昌東十𠄞街、自由𠄞路（「上」的異體）
-𠊎	ㄞˊ	primary	y		cns11643	基本平面外例外收錄：客語：𠊎（我）
-𠢕	ㄏㄠ	attested	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：台語：𠢕（gâu，能幹）
-𠢕	ㄏㄠˊ	attested	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：台語：𠢕（gâu，能幹）
-𡍼	ㄊㄨˊ	primary	y		cns11643	基本平面外例外收錄：內政部地名：烏𡍼炭
-𡶛	ㄎㄚˇ	primary	y		cns11643	基本平面外例外收錄：內政部地名：高熊𡶛
-𢊬	ㄌㄧㄣˇ	primary	y		cns11643	基本平面外例外收錄：內政部地名：豊𢊬
-𣂺	ㄒㄧㄣ	primary	y		cns11643	基本平面外例外收錄：內政部路名：中𣂺路
-𤆬	ㄔㄨㄚ	primary	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：台語：𤆬（tshuā，帶領）
-𥕢	ㄘㄠˊ	attested	y		cns11643	基本平面外例外收錄：內政部地名：石𥕢
-𥕢	ㄧㄠˇ	attested	y		cns11643	基本平面外例外收錄：內政部地名：石𥕢
-𥘉	ㄔㄨ	primary	y		cns11643	基本平面外例外收錄：內政部路名：𥘉中街（「初」的異體）
-𦋐	ㄓㄠˋ	primary	y		cns11643	基本平面外例外收錄：內政部地名：紅羅𦋐
-𦤶	ㄓˋ	primary	y		cns11643	基本平面外例外收錄：內政部路名：𦤶遠街（「致」的異體）
-𦰡	ㄋㄚˋ	primary	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：內政部地名：𦰡拔林（台南）
-𧃽	ㄧㄥ	attested	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：內政部地名：𧃽菜埔
-𧃽	ㄧㄥˋ	attested	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：內政部地名：𧃽菜埔
-𧯽	ㄌㄧˇ	primary	y		cns11643	基本平面外例外收錄：內政部路名：嘉𧯽路、國𧯽街、𧯽洲路
-𨑨	ㄓˋ	primary	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：台語：𨑨迌（小麥注音收錄）
-𨧀	ㄉㄨˋ	primary	y		cns11643	基本平面外例外收錄：元素名稱：𨧀（Db，第 105 號）
-𨨏	ㄅㄛ	attested	y		cns11643	基本平面外例外收錄：元素名稱：𨨏（Bh，第 107 號）
-𨨏	ㄆㄛ	attested	y		cns11643	基本平面外例外收錄：元素名稱：𨨏（Bh，第 107 號）
-𨭆	ㄏㄟ	primary	y		cns11643	基本平面外例外收錄：元素名稱：𨭆（Hs，第 108 號）
-𨭎	ㄒㄧˇ	primary	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：元素名稱：𨭎（Sg，第 106 號）
-𨻶	ㄑㄧˋ	attested	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：內政部路名：山𨻶路
-𨻶	ㄒㄧˋ	attested	y		cns11643,mcbopomofo-rare	基本平面外例外收錄：內政部路名：山𨻶路
-𩵺	ㄋㄧㄢˊ	primary	y		cns11643	基本平面外例外收錄：內政部地名：𩵺崎頭
-𩻸	ㄉㄞˋ	primary	y		cns11643	基本平面外例外收錄：內政部地名：𩻸魚堀
-𪜶	ㄧㄣ	primary	y		cns11643	基本平面外例外收錄：台語：𪜶（in，他們）
-𫉾	ㄅㄨˋ	primary	y		cns11643	基本平面外例外收錄：內政部地名：蔗𫉾
-𫔘	ㄕㄨㄢ	primary	y		cns11643	基本平面外例外收錄：內政部地名：官真𫔘
-𫙮	ㄐㄧㄝˊ	primary	y		cns11643	基本平面外例外收錄：內政部路名：𫙮魚坑路
-𰻞	ㄅㄧㄤˊ	primary	y		mcbopomofo-rare	基本平面外例外收錄：𰻞𰻞麵（小麥注音收錄）
+𠄞	ㄕㄤˋ	primary	y		cns11643
+𠊎	ㄞˊ	primary	y		cns11643
+𠢕	ㄏㄠ	attested	y		cns11643,mcbopomofo-rare
+𠢕	ㄏㄠˊ	attested	y		cns11643,mcbopomofo-rare
+𡍼	ㄊㄨˊ	primary	y		cns11643
+𡶛	ㄎㄚˇ	primary	y		cns11643
+𢊬	ㄌㄧㄣˇ	primary	y		cns11643
+𣂺	ㄒㄧㄣ	primary	y		cns11643
+𤆬	ㄔㄨㄚ	primary	y		cns11643,mcbopomofo-rare
+𥕢	ㄘㄠˊ	attested	y		cns11643
+𥕢	ㄧㄠˇ	attested	y		cns11643
+𥘉	ㄔㄨ	primary	y		cns11643
+𦋐	ㄓㄠˋ	primary	y		cns11643
+𦤶	ㄓˋ	primary	y		cns11643
+𦰡	ㄋㄚˋ	primary	y		cns11643,mcbopomofo-rare
+𧃽	ㄧㄥ	attested	y		cns11643,mcbopomofo-rare
+𧃽	ㄧㄥˋ	attested	y		cns11643,mcbopomofo-rare
+𧯽	ㄌㄧˇ	primary	y		cns11643
+𨑨	ㄓˋ	primary	y		cns11643,mcbopomofo-rare
+𨧀	ㄉㄨˋ	primary	y		cns11643
+𨨏	ㄅㄛ	attested	y		cns11643
+𨨏	ㄆㄛ	attested	y		cns11643
+𨭆	ㄏㄟ	primary	y		cns11643
+𨭎	ㄒㄧˇ	primary	y		cns11643,mcbopomofo-rare
+𨻶	ㄑㄧˋ	attested	y		cns11643,mcbopomofo-rare
+𨻶	ㄒㄧˋ	attested	y		cns11643,mcbopomofo-rare
+𩵺	ㄋㄧㄢˊ	primary	y		cns11643
+𩻸	ㄉㄞˋ	primary	y		cns11643
+𪜶	ㄧㄣ	primary	y		cns11643
+𫉾	ㄅㄨˋ	primary	y		cns11643
+𫔘	ㄕㄨㄢ	primary	y		cns11643
+𫙮	ㄐㄧㄝˊ	primary	y		cns11643
+𰻞	ㄅㄧㄤˊ	primary	y		mcbopomofo-rare

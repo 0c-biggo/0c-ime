@@ -21,7 +21,7 @@ func rareOf(t *testing.T, res *Result, reading, char string) bool {
 	return false
 }
 
-// #171：只來自罕用來源的字，有詞頻也標為罕用。維基、新聞的次數也數到日文新字體（気 249 次），
+// #171：只來自罕用來源的字，有詞頻也標為罕用。語料的次數也數到日文新字體（気 249 次），
 // 有詞頻就當常用字的話，「空気」這類 bigram 會在單字候選把気排到氣前面。
 func TestRareSourceCharsAreRareEvenWithCounts(t *testing.T) {
 	d := load(t, fixture)

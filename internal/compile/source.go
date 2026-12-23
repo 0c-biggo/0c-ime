@@ -74,6 +74,9 @@ type CorrectionEntry struct {
 	Note    string
 }
 
+// TierRare 是罕見層：照打得出來、照常學習，但單獨打時讓給同音的一般詞。
+const TierRare = "rare"
+
 // Reach 是可達性回歸清單的一筆：打這串讀音，候選必須包含這個詞。
 type Reach struct {
 	Reading []zhuyin.Syllable
@@ -98,6 +101,7 @@ type Data struct {
 	Corrections []CorrectionEntry
 	Reach       []Reach
 	Rejected    []Rejection
+	Tiers       map[string]string             // 詞面 → 層級（lexicon/tiers.tsv）；沒列的詞是一般詞
 	Counts      map[string]map[string]float64 // 來源 ID → 詞 → 次數（lm/unigram.tsv 的一欄）
 	Bigrams     map[string]string             // 來源 ID → bigram 檔路徑（data/lm/bigram/<來源 ID>.tsv）
 }
@@ -306,6 +310,30 @@ func Load(dir string) (*Data, []Problem, error) {
 		}
 	}
 	errs = append(errs, d.checkRejected()...)
+	if p := filepath.Join(lex, "tiers.tsv"); exists(p) {
+		known := map[string]bool{}
+		for _, w := range d.Words {
+			known[w.Word] = true
+		}
+		d.Tiers = map[string]string{}
+		if err := strict(p).each(3, func(loc string, f []string) error {
+			w := col(f, 0)
+			switch {
+			case col(f, 1) != TierRare:
+				return fmt.Errorf("層級 %q 不認得，目前只有 %s", col(f, 1), TierRare)
+			case col(f, 2) == "":
+				return fmt.Errorf("請寫明分層的依據")
+			case !known[w]:
+				return fmt.Errorf("%q 不在 words.tsv", w)
+			case d.Tiers[w] != "":
+				return fmt.Errorf("%q 重複", w)
+			}
+			d.Tiers[w] = TierRare
+			return nil
+		}); err != nil {
+			return nil, nil, err
+		}
+	}
 	if p := filepath.Join(lex, "corrections.tsv"); exists(p) {
 		if err := strict(p).each(3, func(loc string, f []string) error {
 			r, err := parseReading(col(f, 1), col(f, 0))
