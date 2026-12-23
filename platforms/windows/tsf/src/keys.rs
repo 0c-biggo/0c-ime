@@ -164,6 +164,11 @@ pub fn undo_vk(vk: u32) -> bool {
     vk == VK_DELETE.0 as u32 || vk == VK_BACK.0 as u32
 }
 
+/// ← 或 →：英文補字排成多欄時，Shift＋←／→ 要送新鍵名（核心據此交給程式）。
+pub fn arrow_vk(vk: u32) -> bool {
+    vk == VK_LEFT.0 as u32 || vk == VK_RIGHT.0 as u32
+}
+
 /// 新鍵名對應的原本按鍵（送給不支援的引擎前換回來）；不是新鍵名回傳 None。
 pub fn vocab_base(key: &str) -> Option<&'static str> {
     Some(match key {
@@ -255,7 +260,8 @@ pub fn caps_lower_literal(caps_lower: bool, key: Option<&str>) -> Option<String>
 pub fn imm32_word_end(key: &str) -> Option<String> {
     match key {
         " " => Some(" ".into()),
-        "Left" | "Right" | "Up" | "Down" | "Home" | "End" | "PageUp" | "PageDown" | "Tab" | "BackTab" => {
+        "Left" | "Right" | "ShiftLeft" | "ShiftRight" | "Up" | "Down" | "Home" | "End" | "PageUp" | "PageDown"
+        | "Tab" | "BackTab" => {
             Some(String::new())
         }
         k => {
@@ -716,7 +722,7 @@ mod tests {
             assert_eq!(imm32_word_end(key).as_deref(), Some(typed), "{key}");
         }
         // 方向鍵、Home／End、PageUp／PageDown、Tab 只送出單字。
-        for key in ["Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown", "Tab", "BackTab"] {
+        for key in ["Left", "Right", "ShiftLeft", "ShiftRight", "Up", "Down", "Home", "End", "PageUp", "PageDown", "Tab", "BackTab"] {
             assert_eq!(imm32_word_end(key).as_deref(), Some(""), "{key}");
         }
         // Delete、Enter（#235 已只送出）、Backspace、Escape 與 Shift＋空白照舊。

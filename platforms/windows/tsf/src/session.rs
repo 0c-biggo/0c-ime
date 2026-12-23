@@ -96,6 +96,8 @@ impl Snapshot {
             letter && self.text().len() < 48
                 || matches!(key, "Backspace" | "Escape" | "Enter")
                 || (self.english_suggesting() && matches!(key, "Tab" | "Up" | "Down" | "ShiftDelete" | "ShiftBackspace"))
+                || (self.english_suggesting() && self.columns > 1
+                    && (key == "Right" || key == "Left" && (self.page, self.highlight) != (0, 0)))
         } else {
             self.english_can_start && letter
         }
@@ -825,6 +827,19 @@ mod parse_tests {
             assert!(!Snapshot::default().full_width_keypad(key), "半形 {key}");
         }
         for key in ["1", "KP", "Left", "@"] { assert!(!snap.full_width_keypad(key), "{key}"); }
+    }
+
+    #[test]
+    fn english_grid_candidates_consume_left_and_right() {
+        let at = |columns: u32, highlight: u32| {
+            parse(&json!({"snapshot":{"mode":"english","english_autocomplete":true,"english_pending":true,
+                "preedit":[{"text":"hel"}],
+                "candidates":{"items":[{"text":"hello"},{"text":"help"}],"highlight":highlight,"columns":columns}}}))
+        };
+        assert!(at(5, 0).english_wants_key("Right"));
+        assert!(!at(5, 0).english_wants_key("Left"), "第一項的 ← 交給程式");
+        assert!(at(5, 1).english_wants_key("Left"));
+        for key in ["Left", "Right"] { assert!(!at(0, 1).english_wants_key(key), "{key}"); }
     }
 
     #[test]

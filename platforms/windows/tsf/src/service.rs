@@ -301,11 +301,13 @@ impl State {
     }
 
     /// 這一鍵（`vk`）送不送 #123 的新鍵名（keys::named_with 的 `vocab`）：引擎要回報 vocab_keys。英文模式引擎沒有
-    /// 標示加詞，Shift＋←／→ 照舊送原本的鍵；英文單字有補字候選時，Shift＋Delete／Backspace 送新鍵名，是反白的英文建議的
+    /// 標示加詞；候選排成多欄時 Shift＋←／→ 送新鍵名，核心才知道不是移動反白，照舊交給程式。英文單字有補字候選時，Shift＋Delete／Backspace 送新鍵名，是反白的英文建議的
     /// 反悔鍵（#328）。TestKeyDown（english_wants_key 吃下）與 OnKeyDown 用同一個答案。
     fn vocab_keys(&self, vk: u32) -> bool {
         self.session.vocab_keys()
-            && (!self.session.english() || keys::undo_vk(vk) && self.session.english_state.english_suggesting())
+            && (!self.session.english()
+                || self.session.english_state.english_suggesting()
+                    && (keys::undo_vk(vk) || keys::arrow_vk(vk) && self.session.english_state.columns > 1))
     }
 
     /// 這一鍵是不是要交給引擎的 Ctrl＋標點（#168）：中文模式、引擎可用而且回報 ctrl_punctuation（認得鍵名、設定開著）。

@@ -523,7 +523,9 @@ final class LingxiInputController: IMKInputController {
         // Enter 只送出英文單字、不交給 App（#235）：排隊中也照順序交給引擎，不先送出再放行。
         let bufferConsumesNamedKey = snapshot?.englishPending == true &&
             (["Backspace", "ShiftBackspace", "Escape", "Enter"].contains(request.key ?? "") ||
-             snapshot?.candidates != nil && ["Tab", "Up", "Down"].contains(request.key ?? ""))
+             snapshot?.candidates != nil && ["Tab", "Up", "Down"].contains(request.key ?? "") ||
+             (snapshot?.candidates?.columns ?? 0) > 1 &&
+                 (request.key == "Right" || request.key == "Left" && queued.isEmpty && ((snapshot?.candidates?.page ?? 0) > 0 || (snapshot?.candidates?.highlight ?? 0) > 0)))
         if request.type == "key", characters == nil, !bufferConsumesNamedKey,
            flushQueuedEnglish(to: client) { return false }
         if queued.isProcessing || rendering || !queued.isEmpty {
