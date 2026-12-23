@@ -63,7 +63,7 @@ type Options struct {
 	// 會同時影響整句解碼；預設不用，改用 Rare。
 	Demote string
 	// Rare 是罕用來源（逗號分隔）：只來自這些來源的字詞標為罕用，候選視窗排在其他字之後；
-	// 整句解碼不受影響。有沒有詞頻不改變這一點：維基、新聞與 PTT 的次數也數到日文新字體、
+	// 整句解碼不受影響。有沒有詞頻不改變這一點：語料的次數也數到日文新字體、
 	// 簡化字與粵語用字（気、国、嘅），它們的 bigram 會在單字候選把字抬到常用字前面（#171）。
 	Rare string
 	// Boost 讓特定來源的詞在沒有詞頻時得到虛擬次數，如 "moi-places=5"。
@@ -466,6 +466,7 @@ func Build(d *Data, o Options) *Result {
 		}
 		res.Report.Bigrams = len(bi)
 	}
+	lowerRare(d.Tiers, uni, bi)
 	model, err := lm.BuildCompact(uni, bi)
 	if err != nil {
 		fail("lm", "%v", err)

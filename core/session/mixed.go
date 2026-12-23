@@ -968,7 +968,7 @@ func (s *Session) reversedAlnum(raw string) bool {
 // （40 餘年的 4＋0m、30 預期的 3＋0m、70 億的 7＋0u）是數字的一部分，照 #249 是數字接注音，不改成 4元、3院、7燕；
 // 聲母、韻母都是數字鍵的三鍵也一樣（720 億的 7＋20u 不是 7電）。
 // 介音是 ㄧ、前面的聲母與韻母都是數字鍵的（20u 電、10u 變、0u 演、8u 亞）也照位置組字，跟常見注音輸入法的混打一樣；
-// 要「20億」「10以上」時打完數字按 Enter 再打（PTT 2023 一萬個「數字＋中文」片段照順序打，有 19 個因此由對變錯）。
+// 要「20億」「10以上」時打完數字按 Enter 再打（語料裡一萬個「數字＋中文」片段照順序打，有 19 個因此由對變錯）。
 func (s *Session) swappedVowels(raw string) bool {
 	var cls []zhuyin.Class
 	for _, k := range raw {
@@ -1130,7 +1130,7 @@ func (s *Session) englishThenPunct(raw string) bool {
 // englishThenNumber（#200）：英文字後面緊接著「數字＋. : ,＋數字」的數字寫法（hello2.4、hello5.6、gpt2.5），整串照字面，
 // 跟 englishThenPunct 一樣不把英文後面的按鍵切給中文（hello豆、hello軸）；常見的是版本、型號與財報數字（eps2.5、CPI1.2）。
 // 英文字不必在字典裡。/ 不比照：英文後面緊接著打的「等」「整」「正」（Google等、AI整、IP正）都是 數字鍵＋/＋聲調鍵，
-// PTT 語料 226 次，比照的話有 73 次變成數字，英文緊接的分數卻一次也沒有。英文後面先打空白（hello 2.4 → hello 豆，
+// 語料裡 226 次，比照的話有 73 次變成數字，英文緊接的分數卻一次也沒有。英文後面先打空白（hello 2.4 → hello 豆，
 // 跟單獨打的 2.4 一樣）、只有數字加標點再接空白（hello5. → hello周，#188）照舊。
 func (s *Session) englishThenNumber(raw, key string) bool {
 	word := strings.TrimRightFunc(raw, func(r rune) bool { return !unicode.IsLetter(r) })
@@ -1141,7 +1141,7 @@ func (s *Session) englishThenNumber(raw, key string) bool {
 
 // mixedRareFloor（#200）：只用數字鍵與標點鍵拼出的讀音，單音節機率（mixedSyllableScore）低於這個值就照字面。
 // 0.2.4 資料包裡，低於的是 1/3 繃、1/6 甭、5.3 肘、2.6 艔、86 嗄、06 玵、197 唄、287 瘩、.4 嘔、,4 誒、.6 吽、;3 軮
-// （PTT 語料合計 4 次）；最接近的常用一邊是 583 眨（2.2e-6）、03 俺（2.6e-6）、5.4 咒／宙（5.7e-6），2.4 豆、5.6 軸、
+// （語料合計 4 次）；最接近的常用一邊是 583 眨（2.2e-6）、03 俺（2.6e-6）、5.4 咒／宙（5.7e-6），2.4 豆、5.6 軸、
 // 1/4 蹦都在 1e-5 左右或更高（門檻的 6 倍以上）。
 const mixedRareFloor = 1.5e-6
 
@@ -1354,7 +1354,7 @@ func (s *Session) punctKeyWord(raw string) bool {
 //
 // 其餘（53 只、54 至、84 阿、104 辦）照舊，跟常見注音輸入法的混打一樣按下聲調就出字。緊接在中文後面的
 // 反序按鍵也出字（#190：大概這麼 824 → 大、中英混 823 → 打）：一般注音模式與接空白的一聲本來就不看順序，
-// 中文後面緊接著打、又會這樣組成反序音節的數字很少（PTT 語料 24,383 次中 23 次）；要數字按 ↓ 選第二項的原按鍵。
+// 中文後面緊接著打、又會這樣組成反序音節的數字很少（語料 24,383 次中 23 次）；要數字按 ↓ 選第二項的原按鍵。
 func (s *Session) digitToneNumber(raw string, tone rune) bool {
 	if raw == "" || strings.ContainsFunc(raw, unicode.IsLetter) || !strings.ContainsFunc(raw, unicode.IsDigit) {
 		return false
@@ -1484,7 +1484,7 @@ func (s *Session) reviseTokenDigits(k string) {
 // settleTokenAn：tokenDigitWord 後面的 0 可能是型號（GT1030、GG1040），也可能是 ㄢ（Mac版安裝、CPI答案、AI大安站）。先照字面留在待定按鍵，
 // 聲調鍵或空白組成中文就由 finishMixedTone 正常出字；其他情況（再接數字、字母、標點、Enter、移動游標，或聲調組不成字）才走到這裡，
 // 是型號：把前面的字改回原按鍵，跟 0 接成一串。↓ 選過 0 的（choice）照選的。
-// 取捨：接空白分不出 PC版安裝 和 GT1030 顯卡，不吃掉組好的字（PTT 全部與新聞兩個月重播：緊接英數的 X＋字＋ㄢ 211 次，一看到 0 就退回時全錯，
+// 取捨：接空白分不出 PC版安裝 和 GT1030 顯卡，不吃掉組好的字（以語料重播：緊接英數的 X＋字＋ㄢ 211 次，一看到 0 就退回時全錯，
 // 現在 146 次對，其餘是本來就不切的前段；型號接空白 24 次有 9 次變成字，↓ 選回原按鍵或打完按 Enter 再打空白）。
 func (s *Session) settleTokenAn() {
 	if s.mixed.raw != "0" || s.mixed.choice != 0 || s.mixed.accepted != "" || s.englishWord {
