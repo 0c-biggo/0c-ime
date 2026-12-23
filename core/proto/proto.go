@@ -342,7 +342,10 @@ func (s Snapshot) SuggestedText() string {
 		}
 		return string(r[:e.Start]) + e.Text + string(r[e.Start+e.Length:])
 	}
-	return s.Text() + s.Suggestion
+	// 沒有 SuggestionEdit 的補全插在游標處；游標後面可能還有右括號。
+	r := []rune(s.Text())
+	at := min(max(s.Cursor.Rune, 0), len(r))
+	return string(r[:at]) + s.Suggestion + string(r[at:])
 }
 
 // Text 回傳組字區的完整文字。

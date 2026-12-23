@@ -4152,7 +4152,8 @@ static bool accept_completion(zc_session *s, const char *word, zc_snapshot *out)
     zc_close_menu(s);
     if (!refresh(s)) return false;
     size_t cursor=s->cursor;
-    s->cursor=s->n;
+    // 括號內的補全畫面上看得到，就在游標前接受；其他位置照舊看組字最後。
+    if (!at_tail(s)) s->cursor=s->n;
     if (!suggest(s)) { s->cursor=cursor; return false; }
     if (!s->suggestion || s->rewrite_offset || strcmp(s->suggestion,word)) {
         s->cursor=cursor;

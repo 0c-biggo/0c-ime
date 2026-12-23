@@ -83,3 +83,16 @@ func TestHomophoneRewriteBeforeCloser(t *testing.T) {
 		}
 	}
 }
+
+// 觸控候選列點補全詞；預覽字串也要插在右括號前。
+func TestTouchCompleteBeforeCloser(t *testing.T) {
+	s := openBox(t, sessiontest.Completion, 0)
+	s.typeKeys("su3()")
+	s.key(proto.KeyLeft)
+	if snap := s.typeKeys("u6xj4gjp4"); snap.SuggestedText() != "你（一路順風）" {
+		t.Fatalf("預覽：%q", snap.SuggestedText())
+	}
+	if snap := s.send(proto.Request{Type: proto.Complete, Word: "一路順風"}); !snap.Handled || snap.Text() != "你（一路順風）" || snap.Cursor.Rune != 6 {
+		t.Fatalf("沒有接受補全：%+v", snap)
+	}
+}
