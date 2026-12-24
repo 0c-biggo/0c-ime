@@ -28,7 +28,7 @@ func (r Rules) Validate() error {
 	if r == (Rules{}) {
 		return nil
 	}
-	if r.CandidatePageSize != 9 && r.CandidatePageSize != 10 {
+	if r.CandidatePageSize < 8 || r.CandidatePageSize > 10 {
 		return fmt.Errorf("invalid candidate page size %d", r.CandidatePageSize)
 	}
 	if r.Version != Version {

@@ -551,16 +551,16 @@ private:
         if (!aux.down.empty()) { panel.setAuxDown(fcitx::Text(aux.down)); }
         if (!snap.candidates.empty()) {
             auto list = std::make_unique<fcitx::CommonCandidateList>();
-            std::vector<std::string> labels;
+            const bool horizontal = snap.columns > 5;
+            std::vector<std::string> keys;
             for (size_t i = 0; i < snap.candidates.size(); i++) {
-                const std::string key = i < snap.candidateKeys.size() ? snap.candidateKeys[i] : std::string();
-                labels.push_back(key.empty() ? std::string() : key + ". "); // 選字鍵由核心給（#112）
+                keys.push_back(i < snap.candidateKeys.size() ? snap.candidateKeys[i] : std::string()); // 選字鍵由核心給（#112）
                 list->append<ZuinCandidate>(this, snap.candidates[i].second, snap.candidates[i].first,
                                             i < snap.candidateNotes.size() ? snap.candidateNotes[i] : std::string());
             }
-            list->setLabels(labels);
+            list->setLabels(zuin::candidateLabels(keys, horizontal));
             list->setPageSize(static_cast<int>(snap.candidates.size()));
-            list->setLayoutHint(snap.columns > 5 ? fcitx::CandidateLayoutHint::Horizontal : fcitx::CandidateLayoutHint::Vertical);
+            list->setLayoutHint(horizontal ? fcitx::CandidateLayoutHint::Horizontal : fcitx::CandidateLayoutHint::Vertical);
             list->setGlobalCursorIndex(snap.highlight); // 反白由核心決定（上下鍵移動、Enter 選取）
             panel.setCandidateList(std::move(list));
         }

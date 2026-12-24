@@ -78,7 +78,6 @@ $(NATIVE_LIB): $(NATIVE_OBJ)
 native-drivers: native-server native-api $(NATIVE_OUT)/0c-server-sync $(NATIVE_OUT)/ipc $(NATIVE_OUT)/save_schedule $(NATIVE_OUT)/custom $(NATIVE_OUT)/neural $(NATIVE_OUT)/compose $(NATIVE_OUT)/lookup $(NATIVE_OUT)/decode
 
 NATIVE_DATA = internal/nativedata/data.c internal/nativedata/unseal.c
-NATIVE_CRYPTO_LIBS ?= $(if $(filter Darwin,$(shell uname -s)),,-lcrypto)
 NATIVE_HOST = internal/nativedata/files.c internal/nativeneural/worker.c internal/nativeneural/process_posix.c internal/nativeneural/package.c internal/nativeneural/digest.c
 # i386 的 readdir 也可能收到 64 位元目錄偏移量。服務和測試程式統一使用相同的檔案介面。
 NATIVE_HOST_FLAGS = $(NATIVE_FLAGS) -D_FILE_OFFSET_BITS=64 $(NATIVE_JSON_FLAGS) -UNDEBUG -Icore/native -Iinternal/nativeneural -Iinternal/nativedata
@@ -105,10 +104,10 @@ $(NATIVE_OUT)/server.version: native-version-check
 
 $(NATIVE_OUT)/0c-server $(NATIVE_OUT)/0c-server-sync: $(NATIVE_OUT)/server.version $(wildcard cmd/0c-server/native/*.[ch]) \
 		$(NATIVE_SERVICE) $(NATIVE_HOST) internal/nativeneural/supervisor.c $(wildcard internal/nativeneural/*.h)
-	$(CC) $(NATIVE_HOST_FLAGS) -Iinternal/nativeipc -Iinternal/nativeuser $(if $(filter 0c-server-sync,$(@F)),-DZC_E2E_TEST) '-DZC_BUILD_VERSION="$(NATIVE_VERSION)"' '-DZC_SYSTEM_LIBEXECDIR="$(ZC_LIBEXEC)"' '-DZC_SYSTEM_DATADIR="$(ZC_SHARE)"' -pthread $(filter %.c,$^) $(NATIVE_LIB) $(LDFLAGS) $(NATIVE_CRYPTO_LIBS) -lm -o $@
+	$(CC) $(NATIVE_HOST_FLAGS) -Iinternal/nativeipc -Iinternal/nativeuser $(if $(filter 0c-server-sync,$(@F)),-DZC_E2E_TEST) '-DZC_BUILD_VERSION="$(NATIVE_VERSION)"' '-DZC_SYSTEM_LIBEXECDIR="$(ZC_LIBEXEC)"' '-DZC_SYSTEM_DATADIR="$(ZC_SHARE)"' -pthread $(filter %.c,$^) $(NATIVE_LIB) $(LDFLAGS) -lm -o $@
 
 $(NATIVE_OUT)/ipc: internal/nativecheck/testdata/ipc.c $(NATIVE_SERVICE)
-	$(CC) $(NATIVE_HOST_FLAGS) -Iinternal/nativeipc -Iinternal/nativeuser $(filter %.c,$^) $(NATIVE_LIB) $(LDFLAGS) $(NATIVE_CRYPTO_LIBS) -lm -o $@
+	$(CC) $(NATIVE_HOST_FLAGS) -Iinternal/nativeipc -Iinternal/nativeuser $(filter %.c,$^) $(NATIVE_LIB) $(LDFLAGS) -lm -o $@
 
 $(NATIVE_OUT)/neural: internal/nativecheck/testdata/neural.c internal/nativecheck/testdata/entry.h $(NATIVE_HOST) internal/nativeneural/supervisor.c $(wildcard internal/nativeneural/*.h internal/nativedata/*.h) $(NATIVE_LIB)
 	$(CC) $(NATIVE_HOST_FLAGS) $< $(NATIVE_HOST) internal/nativeneural/supervisor.c -pthread $(NATIVE_LIB) $(LDFLAGS) -lm -o $@
@@ -120,7 +119,7 @@ $(NATIVE_OUT)/save_schedule: internal/nativecheck/testdata/save_schedule.c inter
 NATIVE_PROBES = $(wildcard internal/nativecheck/testdata/*_probe.h)
 NATIVE_CODEC = internal/nativeipc/request.c internal/nativeipc/snapshot.c
 $(NATIVE_OUT)/decode: internal/nativecheck/testdata/decode.c internal/nativecheck/testdata/entry.h $(NATIVE_PROBES) $(NATIVE_CODEC) internal/nativeipc/codec.h $(NATIVE_DATA) $(NATIVE_USER) $(wildcard internal/nativeuser/*.h) $(wildcard internal/nativeneural/*.h internal/nativedata/*.h) $(NATIVE_HOST) $(NATIVE_LIB)
-	$(CC) $(NATIVE_HOST_FLAGS) -Iinternal/nativeuser -Iinternal/nativeipc $< $(NATIVE_CODEC) $(NATIVE_DATA) $(NATIVE_USER) $(NATIVE_HOST) -pthread $(NATIVE_LIB) $(LDFLAGS) $(NATIVE_CRYPTO_LIBS) -lm -o $@
+	$(CC) $(NATIVE_HOST_FLAGS) -Iinternal/nativeuser -Iinternal/nativeipc $< $(NATIVE_CODEC) $(NATIVE_DATA) $(NATIVE_USER) $(NATIVE_HOST) -pthread $(NATIVE_LIB) $(LDFLAGS) -lm -o $@
 
 $(NATIVE_OUT)/ipc_request: internal/nativecheck/testdata/ipc_request.c internal/nativeipc/request.c internal/nativeipc/codec.h $(NATIVE_LIB)
 	$(CC) $(NATIVE_FLAGS) $(NATIVE_JSON_FLAGS) -UNDEBUG -Icore/native -Iinternal/nativeipc $(filter %.c,$^) $(NATIVE_LIB) $(LDFLAGS) -lm -o $@

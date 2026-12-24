@@ -185,6 +185,12 @@ func syncRegisteredToolkits() error {
 		return err
 	}
 	reloginNote(relogin)
+	// 0.9.6 以前沒處理系統登錄快取，Fedora 上登錄後一直列不出靈犀注音（#456）。不重啟 IBus，重新登入後生效。
+	if fixed, err := syncCacheDropIns(home, true); err != nil {
+		return err
+	} else if fixed {
+		fmt.Println("已讓 IBus 讀取靈犀注音的元件，重新登入後生效。")
+	}
 	// 0.2.6 以前在 Cinnamon 等 X11 桌面登錄時沒寫 ~/.xsessionrc，也沒加輸入來源，IBus 一直列不出靈犀注音
 	// （#237）：第一次補上時一併刪掉不含使用者目錄的登錄快取並加入輸入來源，重新登入後生效。不重啟 IBus。
 	changed, err := syncSessionRC(home, true)

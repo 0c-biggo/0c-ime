@@ -239,6 +239,7 @@ func TestStyleRulesDisableOnlyConflictingFeatures(t *testing.T) {
 		{"style-candidate-enter", "commit", want{}},
 		{"style-candidate-navigation", "horizontal", want{}},
 		{"style-page-size", "9", want{}},
+		{"style-page-size", "8", want{}},
 	} {
 		s := Default()
 		if err := s.ProfileAction("copy", "0c", "custom"); err != nil {

@@ -112,6 +112,9 @@ var ibusToolkitEnv = []pair{
 }
 var ibusEnv = []string{".config/environment.d/91-0c-ibus.conf", ".config/environment.d/92-0c-ibus-gtk.conf", ".config/environment.d/93-0c-ibus-qt.conf"}
 
+// ibusUnits 是桌面啟動 ibus-daemon 的 systemd 使用者服務。
+var ibusUnits = []string{"org.freedesktop.IBus.session.GNOME.service", "org.freedesktop.IBus.session.generic.service"}
+
 // etcDir 是系統 environment 設定；測試換成暫存目錄。
 var etcDir = "/etc"
 

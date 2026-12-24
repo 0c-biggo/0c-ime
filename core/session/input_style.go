@@ -45,8 +45,8 @@ func (s *Session) fullWidthSymbolComposes(k string) bool {
 }
 
 func (s *Session) pageSize() int {
-	if s.InputStyle.CandidatePageSize == 9 {
-		return 9
+	if n := s.InputStyle.CandidatePageSize; n == 8 || n == 9 {
+		return n
 	}
 	return 10
 }

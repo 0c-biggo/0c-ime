@@ -36,7 +36,7 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 
 | 用途 | Debian 套件 |
 |---|---|
-| 引擎（`0c-server`） | C17 編譯器、`make`、`python3`、`awk`、`libssl-dev` |
+| 引擎（`0c-server`） | C17 編譯器、`make`、`python3`、`awk` |
 | Go 程式（更新工具、IBus 外殼、0c-mcp） | `golang-go`（Go 1.26 以上，見 `go.mod`）與 `go.sum` 列的模組 |
 | Fcitx5 外殼 | `g++`（C++20）、`pkg-config`、`libfcitx5core-dev`、`libfcitx5utils-dev`、`libfcitx5config-dev`；內附的 `nlohmann/json.hpp` 可換成 `nlohmann-json3-dev` |
 | 設定程式（Tauri 2） | `cargo`／`rustc` 1.90 以上、`libwebkit2gtk-4.1-dev`、`libgtk-3-dev`，以及 `Cargo.lock` 列的 crate |
@@ -46,7 +46,7 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 
 | 用途 | Debian 套件 |
 |---|---|
-| 引擎（`0c-server`） | 提供 `libcrypto.so.3` 的 `libssl3` 或 `libssl3t64`（依發行版而定） |
+| 引擎（`0c-server`） | 只需要 C 函式庫，不依賴 OpenSSL |
 | 輸入法框架（擇一或兩者） | `fcitx5`，或 `ibus` |
 | 設定程式 | `libwebkit2gtk-4.1-0` |
 | 神經選字、補標點（選用，見[神經模型](#神經模型180)） | 不需要額外套件（推論程式 `0c-neural` 隨套件安裝）；模型由使用者在設定程式下載。沒有模型時自動退回統計選字 |

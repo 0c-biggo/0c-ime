@@ -171,7 +171,7 @@ func restartIBus(home string, registered bool) []string {
 	if exec.Command("systemctl", args...).Run() != nil {
 		notes = append(notes, "無法更新 systemd 使用者環境；重新登入後生效。")
 	}
-	for _, unit := range []string{"org.freedesktop.IBus.session.GNOME.service", "org.freedesktop.IBus.session.generic.service"} {
+	for _, unit := range ibusUnits {
 		if exec.Command("systemctl", "--user", "is-active", "--quiet", unit).Run() == nil {
 			if err := exec.Command("systemctl", "--user", "restart", unit).Run(); err != nil {
 				notes = append(notes, "無法重新啟動 IBus（"+err.Error()+"）；重新登入後生效。")

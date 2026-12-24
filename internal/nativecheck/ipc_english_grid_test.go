@@ -44,6 +44,48 @@ func TestEnglishAutocompleteGridArrows(t *testing.T) {
 	}
 }
 
+// ← → 逐項走完兩排；頭尾的 ← → 交給程式，不能吃掉沒作用的鍵。
+func TestEnglishAutocompleteGridArrowsCrossRows(t *testing.T) {
+	all := []string{"hello", "help", "helmet", "helium", "helix", "held", "helper"}
+	for _, navigation := range []string{"0c", "horizontal"} {
+		for _, n := range []int{1, len(all)} {
+			var words []english.Word
+			for i, w := range all[:n] {
+				words = append(words, english.Word{Text: w, Weight: float64(100 - i)})
+			}
+			lex, sys := sessiontest.Basic()
+			p := basicStyle()
+			p.Behavior.CandidateLayout = "grid"
+			p.Rules.CandidateNavigation = navigation
+			flags := ipcAutocomplete | ipcNoErrorHint
+			user := filepath.Join(t.TempDir(), "user.json")
+			e := connectEngine(t, startStyledIPC(t, mixedData(t, lex, sys, words), flags, user, p, styleBits(p.Behavior, flags)))
+			s := &sessionBox{engine: e, id: e.open(proto.ModeZhuyin)}
+			s.send(proto.Request{Type: proto.Mode, On: true})
+			snap := s.typeKeys("hel")
+			if snap.Candidates == nil || len(snap.Candidates.Items) != n {
+				t.Fatal(navigation, n, snap)
+			}
+			for want := 1; want < n; want++ {
+				if snap = s.key(proto.KeyRight); !snap.Handled || snap.Candidates.Highlight != want {
+					t.Fatalf("%s Right to %d: %+v", navigation, want, snap)
+				}
+			}
+			for want := n - 2; want >= 0; want-- {
+				if snap = s.key(proto.KeyLeft); !snap.Handled || snap.Candidates.Highlight != want {
+					t.Fatalf("%s Left to %d: %+v", navigation, want, snap)
+				}
+			}
+			for range n - 1 {
+				s.key(proto.KeyRight)
+			}
+			if snap = s.key(proto.KeyRight); snap.Handled || snap.Commit != "hel" {
+				t.Fatalf("%s n=%d: Right on the last item must reach the application: %+v", navigation, n, snap)
+			}
+		}
+	}
+}
+
 // Shift＋←／→ 是程式的選取文字；水平導覽的設定下第一項的 ← 也交給程式。
 func TestEnglishAutocompleteArrowsLeftToTheApplication(t *testing.T) {
 	words := []english.Word{{Text: "hello", Weight: 100}, {Text: "help", Weight: 50}, {Text: "held", Weight: 10}}

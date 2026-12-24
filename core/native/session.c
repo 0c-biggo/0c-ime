@@ -105,7 +105,8 @@ zc_session *zc_session_new(zc_personal *p, const zc_lm *lm, zc_options options) 
     if (options.rerank && !options.rerank->observe &&
         (!options.rerank->model.vocab || !options.rerank->model.score))
         s->opt.rerank=NULL;
-    s->opt.candidate_page_size=options.candidate_page_size==9 ? 9 : 10;
+    s->opt.candidate_page_size=options.candidate_page_size==8 || options.candidate_page_size==9 ?
+                                options.candidate_page_size : 10;
     strcpy(s->keys,valid_keys(options.selection_keys,s->opt.candidate_page_size) ?
                    options.selection_keys : "1234567890");
     s->keys[s->opt.candidate_page_size]=0;
@@ -1253,7 +1254,9 @@ static unsigned columns(const zc_session *s) {
     unsigned n=s->style_grid ? 5 : s->opt.candidate_columns;
     if (s->menu_kind==PALETTE_MENU) n=s->tab==FACES ? 5 : s->tab==KAOMOJI ? 2 : 1;
     if (n>s->opt.candidate_page_size) n=s->opt.candidate_page_size;
-    if (n==5 && !strcmp(s->keys,"1234qweras")) n=4;
+    // 選字鍵分在鍵盤幾排時照排走，每排 4 個（#112、#452）。s->keys 已截成每頁個數，只比前幾個。
+    if (n==5 && (!strncmp(s->keys,"1234q",5) || !strncmp(s->keys,"qwera",5) ||
+                 !strncmp(s->keys,"asdfz",5))) n=4;
     if (s->display_columns && n>s->display_columns) n=s->display_columns;
     return n>1 ? n : 1;
 }
@@ -1461,7 +1464,7 @@ static bool english_menu(zc_session *s) {
     s->style_grid=false; // 中文候選按 Tab 展開的多排不帶到英文補字
     zc_english_view v=english_view(s);
     // 自訂詞依原拼法列出，保留只差大小寫的不同詞。系統補全和拼字修正再依小寫去重。
-    // 直排最多 6 筆；多排、橫排多幾筆不太占畫面，跟著每頁候選數（9 或 10）。只列一頁。
+    // 直排最多 6 筆；多排、橫排多幾筆不太占畫面，跟著每頁候選數（8、9 或 10）。只列一頁。
     size_t limit=columns(s)>1 ? s->opt.candidate_page_size : 6;
     const char *custom[11], *items[13];
     size_t count=s->local_blocked ? 0 : zc_custom_suggest(s->model->custom,s->latin,custom,limit+1);
@@ -3530,7 +3533,7 @@ static bool style_key(zc_session *s, const char *k, zc_snapshot *out, bool *used
     }
     if (s->full_width && s->english && s->menu_kind==ENGLISH_MENU && (printable || keypad)) zc_close_menu(s);
     if (s->options) {
-        // 排成多欄的英文補字用自己的方向鍵規則（key()）：第一項的 ← 交給程式，↑↓ 換排。
+        // 排成多欄的英文補字用自己的方向鍵規則（key()）：頭尾的 ← → 交給程式，↑↓ 換排。
         if (r.horizontal && !palette(s) && !(s->menu_kind==ENGLISH_MENU && columns(s)>1)) {
             if (!strcmp(k,"Left") || !strcmp(k,"Right")) return move_one(s,*k=='R');
             if (!strcmp(k,"Up") || !strcmp(k,"Down")) { change_page(s,*k=='D'); return true; }
@@ -3692,9 +3695,11 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         if (open && (n || !adjacent)) {
             if (s->options && !strcmp(k,"Tab")) return choose(s,s->highlight);
             if (s->options && (!strcmp(k,"Down") || !strcmp(k,"Up"))) return menu_key(s,k);
-            // 多排、橫排時 ← → 移動反白；還在第一項時的 ← 照舊交給程式，打字中能回頭改字。
-            if (s->options && !shifted && columns(s)>1 && (!strcmp(k,"Right") || (!strcmp(k,"Left") && s->highlight)))
-                return menu_key(s,k);
+            // 多排、橫排時 ← → 逐項移動反白（跨排）；第一項的 ← 和最後一項的 → 交給程式，不吃掉沒作用的鍵。
+            if (s->options && !shifted && columns(s)>1) {
+                if (!strcmp(k,"Right") && s->highlight+1<s->options) { ++s->highlight; return true; }
+                if (!strcmp(k,"Left") && s->highlight) { --s->highlight; return true; }
+            }
             // 中文組字裡的英文候選關閉後，再按 Esc 交給整段組字的清除設定。
             bool dismiss=!strcmp(k,"Escape") && (!s->n || s->options || *s->accepted);
             if (n && (!strcmp(k,"Backspace") || dismiss)) {
@@ -4310,6 +4315,8 @@ bool zc_handle(zc_session *s, zc_request r, zc_snapshot *out) {
             s->symbol_pending=false;
         }
         if (!key(s,rewrite ? "Tab" : r.key,out)) return false;
+        // 標示只由 Shift＋←／→ 延續。操作習慣先處理掉的鍵也要結束標示，否則刪字後錨點會超出組字區。
+        if (strcmp(r.key,"ShiftLeft") && strcmp(r.key,"ShiftRight")) s->marking=false;
         if (edit && !*zc_pending(&s->comp).text) s->symbol_pending=false;
         break;
     }

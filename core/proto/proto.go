@@ -208,7 +208,7 @@ type CandidateItem struct {
 	Note string `json:"note,omitempty"`
 	// Label 是候選的顯示原因，不參與排序；未知值可忽略。近音候選優先顯示 Note。
 	Label string `json:"label,omitempty"`
-	// Key 是這一項的選字鍵（#112），外殼照著畫成鍵標（1、q、;）。預設是 1–0；使用者可改成 1234qweras
+	// Key 是這一項的選字鍵（#112），外殼照著畫成鍵標（1、q、;）。預設是 1–0；使用者可改成 1234qweras、qwerasdfzx、asdfzxcvbn
 	// 或 asdfghjkl;，這時數字 1–0 仍照位置選字。英文模式的自動補字候選只能按 Tab 接受，沒有 Key、不畫鍵標。
 	// 舊核心沒有這個欄位：外殼退回依位置畫 1–0（英文模式不畫）。
 	Key string `json:"key,omitempty"`
@@ -235,7 +235,7 @@ type CandidateList struct {
 	Length int             `json:"length"` // 替換格數；0 表示插入符號或選取未完成注音
 	// Highlight 是反白的候選在 Items 裡的索引；上下鍵移動、Enter 選取。外殼只照著畫。
 	Highlight int    `json:"highlight"`
-	Columns   int    `json:"columns,omitempty"` // 0/1: legacy vertical; 2..5: row-major grid; 9/10: one horizontal page.
+	Columns   int    `json:"columns,omitempty"` // 0/1: legacy vertical; 2..5: row-major grid; >5 (the page size, 8/9/10): one horizontal page.
 	Kind      string `json:"kind,omitempty"`    // emoji / kaomoji; absent for ordinary candidates.
 	Title     string `json:"title,omitempty"`
 	// StepKeys：這是改字的候選，小寫 j／k 把要修改的字換到前一個／後一個字（#193）。外殼據此顯示「J K 換字」；

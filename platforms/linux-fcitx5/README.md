@@ -15,7 +15,7 @@ GNOME／Yaru 會替 Kimpanel 的狀態圖示再加左右留白。完整套件與
 兩種安裝方式共用 `~/.local/share/0c/gnome/kimpanel-spacing.js` 片段及 `kimpanel-spacing.json` 雜湊紀錄，讓完整套件安裝器能辨認並撤回 `make upgrade` 加入的修正；`make upgrade` 不改寫完整套件收據。回復降版時，若接線仍相容，會補回原修正區塊並保留其他修改；已更換接線或另行修改修正區塊則保留原檔。
 
 ```sh
-sudo apt install build-essential python3 libssl-dev libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev   # 只有這一步需要 sudo
+sudo apt install build-essential python3 libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev   # 只有這一步需要 sudo
 make test           # Go 編譯測試字典，C17 引擎執行測試，不需要 Fcitx5 開發套件
 make                # 建出 build/lib0c.so
 make install        # 0c-server → ~/.local/bin；addon → ~/.local/lib/fcitx5、~/.local/share/fcitx5

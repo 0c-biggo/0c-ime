@@ -317,7 +317,7 @@ func TestCandidatesAndMouseSelect(t *testing.T) {
 		t.Fatal("沒有顯示候選表")
 	}
 	lt := table.args[0].(dbus.Variant).Value().(ibusLookupTable)
-	if len(lt.Candidates) != len(e.table) || len(lt.Labels) != len(e.table) || lt.Labels[0].Value().(ibusText).Text != "1" {
+	if len(lt.Candidates) != len(e.table) || len(lt.Labels) != len(e.table) || lt.Labels[0].Value().(ibusText).Text != "１" {
 		t.Fatalf("候選表 %#v", lt)
 	}
 	e.selectCandidate(0)
@@ -326,7 +326,7 @@ func TestCandidatesAndMouseSelect(t *testing.T) {
 	}
 }
 
-// #112：候選表的鍵標照核心給的選字鍵；按 a 選第一項，數字照舊依位置選字。
+// #112：候選表的鍵標照核心給的選字鍵（字母用全形對齊，#458）；按 a 選第一項，數字照舊依位置選字。
 func TestSelectionKeysLabelAndSelect(t *testing.T) {
 	e, rec, sock := newTestEngine(t)
 	eng := toyEngine(t)
@@ -341,7 +341,7 @@ func TestSelectionKeysLabelAndSelect(t *testing.T) {
 			lt = s.args[0].(dbus.Variant).Value().(ibusLookupTable)
 		}
 	}
-	if len(lt.Labels) < 2 || lt.Labels[0].Value().(ibusText).Text != "a" || lt.Labels[1].Value().(ibusText).Text != "s" {
+	if len(lt.Labels) < 2 || lt.Labels[0].Value().(ibusText).Text != "ａ" || lt.Labels[1].Value().(ibusText).Text != "ｓ" {
 		t.Fatalf("鍵標 %#v", lt.Labels)
 	}
 	want := e.table[0]
@@ -1210,5 +1210,47 @@ func TestRefreshMenuSkipsUnchangedProperties(t *testing.T) {
 	}
 	if svc.menuSentTo != nil {
 		t.Fatal("Destroy 後 menuSentTo 應清掉")
+	}
+}
+
+// #458：ibus-ui-gtk3 改排列方向時會把鍵標變回「1. 2.」，所以打開候選窗要送兩次；之後移動反白只送一次。
+func TestTableSentTwiceWhenOpening(t *testing.T) {
+	e, rec, _ := newTestEngine(t)
+	items, labels := []string{"是", "事"}, []string{"a", "s"}
+	for _, c := range []struct {
+		name  string
+		items []string
+		at    int
+		want  int
+	}{{"打開", items, 0, 2}, {"移動反白", items, 1, 1}, {"沒有變化", items, 1, 0}, {"關閉", nil, 0, 1}, {"再打開", items, 0, 2}} {
+		rec.take()
+		e.setTable(c.items, labels[:len(c.items)], c.at)
+		n := 0
+		for _, s := range rec.take() {
+			if s.name == "UpdateLookupTable" {
+				n++
+			}
+		}
+		if n != c.want {
+			t.Errorf("%s送了 %d 次候選表，應為 %d", c.name, n, c.want)
+		}
+	}
+}
+
+func TestAlignLabels(t *testing.T) {
+	for _, c := range []struct {
+		in, want   []string
+		horizontal bool
+	}{
+		{[]string{"q", "w", "f"}, []string{"ｑ", "ｗ", "ｆ"}, false},
+		{[]string{"1", "4", "q", ";"}, []string{"１", "４", "ｑ", "；"}, false},
+		{[]string{"q", "w"}, []string{"q", "w"}, true},
+		{[]string{"1", "0"}, []string{"１", "０"}, false},
+		{[]string{"1", "0"}, []string{"1", "0"}, true},
+		{[]string{" ", " "}, []string{" ", " "}, false}, // 英文補字
+	} {
+		if got := alignLabels(c.in, c.horizontal); !slices.Equal(got, c.want) {
+			t.Errorf("alignLabels(%q, %v) = %q, want %q", c.in, c.horizontal, got, c.want)
+		}
 	}
 }

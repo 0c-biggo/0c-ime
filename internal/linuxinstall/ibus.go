@@ -112,6 +112,24 @@ func removeSessionBlock(home string) error {
 	return os.Rename(tmp, real)
 }
 
+// removeCacheDropIns 移除 0c-ibus 讓 IBus 略過系統登錄快取的 systemd 設定（cmd/0c-ibus/cache.go），只動帶標記的檔案。
+func removeCacheDropIns(home string) error {
+	for _, unit := range ibusUnits {
+		d, err := destination(home, ".config/systemd/user/"+unit+".d/0c-ibus.conf")
+		if err != nil {
+			return err
+		}
+		if b, err := os.ReadFile(d); err != nil || !strings.HasPrefix(string(b), "# 0c-ibus：") {
+			continue
+		}
+		if err = os.Remove(d); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		os.Remove(filepath.Dir(d)) // 還有別的 drop-in 時刪不掉，留著
+	}
+	return nil
+}
+
 // ibusUnregister 撤銷 0c-ibus register：刪元件檔、環境檔（含 ~/.xsessionrc 裡我們那一段）與 IBus 登錄快取，
 // 並從 GNOME／Cinnamon 輸入來源移除。
 //
@@ -165,6 +183,9 @@ func ibusUnregister(home string) (bool, error) {
 	if err = removeSessionBlock(home); err != nil {
 		return false, err
 	}
+	if err = removeCacheDropIns(home); err != nil {
+		return false, err
+	}
 	if sameHome(home) {
 		func() {
 			for _, schema := range ibusSourceSchemas {
@@ -186,8 +207,11 @@ func ibusUnregister(home string) (bool, error) {
 					return
 				}
 			}
+			if _, err := run(10*time.Second, "systemctl", "--user", "daemon-reload"); err != nil {
+				return
+			}
 			// 執行中的 ibus-daemon 記著啟動時讀到的元件；重新啟動才不再列出靈犀注音（沒在執行就不啟動）。
-			for _, unit := range []string{"org.freedesktop.IBus.session.GNOME.service", "org.freedesktop.IBus.session.generic.service"} {
+			for _, unit := range ibusUnits {
 				if _, err := run(30*time.Second, "systemctl", "--user", "try-restart", unit); err != nil {
 					return
 				}

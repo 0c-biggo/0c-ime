@@ -325,11 +325,26 @@ fn grid_cell_width(labels: &[i32], notes: &[i32], pad: i32, row: i32) -> i32 {
     label.max(note).max(row * 3)
 }
 
-/// 多排格子的內容：第一行候選本身（一般字級），有附註時下面用小字畫附註（note_text）。
-fn grid_texts(i: usize, c: &UiCandidate) -> (Vec<u16>, Option<&str>) {
+/// 多排格子的內容：鍵標、第一行候選本身（一般字級），有附註時下面用小字畫附註（note_text）。
+/// Emoji 整格置中由彩色字型一次畫完，鍵標接在候選前面，不另外分開。
+fn grid_texts<'a>(m: &UiMessage, i: usize, c: &'a UiCandidate) -> (Vec<u16>, Vec<u16>, Option<&'a str>) {
     let note = (!c.note.is_empty()).then_some(c.note.as_str());
-    let label = candidate_prefix(i, c) + &c.text;
-    (label.encode_utf16().collect(), note)
+    let (prefix, label) = if m.kind == "emoji" {
+        (String::new(), candidate_prefix(i, c) + &c.text)
+    } else {
+        (candidate_prefix(i, c), c.text.clone())
+    };
+    (prefix.encode_utf16().collect(), label.encode_utf16().collect(), note)
+}
+
+/// 多排的鍵標欄寬：字母鍵標寬度不同，跟直排（vertical_lines）一樣取這一頁最寬的，上下排的候選才對齊（#458）。
+fn grid_key_width(m: &UiMessage, t: &Theme, hdc: HDC) -> i32 {
+    m.candidates
+        .iter()
+        .enumerate()
+        .map(|(i, c)| measure(hdc, grid_font(m, t), &grid_texts(m, i, c).0))
+        .max()
+        .unwrap_or(0)
 }
 
 /// 附註依空白分成字詞與音節，逐個排進格子寬，放不下才換行。GDI 自己折行會在注音符號之間斷開，
@@ -492,10 +507,11 @@ fn grid_row(m: &UiMessage, width: i32, t: &Theme, hdc: HDC) -> i32 {
     unsafe {
         let cells = candidate_cells(m, width, t.pad, t.row, t.small_row);
         let mut height = t.row;
+        let keys = grid_key_width(m, t, hdc);
         for (index, cell) in cells.iter().enumerate() {
             let inner = cell.width - t.pad * 2;
-            let (label, note) = grid_texts(index, &m.candidates[index]);
-            let mut text = text_height(hdc, grid_font(m, t), &label, inner);
+            let (_, label, note) = grid_texts(m, index, &m.candidates[index]);
+            let mut text = text_height(hdc, grid_font(m, t), &label, inner - keys);
             if let Some(note) = note {
                 text += text_height(hdc, t.small, &note_text(hdc, t.small, note, inner), inner);
             }
@@ -509,9 +525,10 @@ fn grid_size(m: &UiMessage, max_width: i32, t: &Theme, hdc: HDC) -> (i32, i32) {
     let columns = m.columns.clamp(1, 10) as i32;
     let mut labels = Vec::with_capacity(m.candidates.len());
     let mut notes = Vec::new();
+    let keys = grid_key_width(m, t, hdc);
     for (i, candidate) in m.candidates.iter().enumerate() {
-        let (label, note) = grid_texts(i, candidate);
-        labels.push(measure(hdc, grid_font(m, t), &label));
+        let (_, label, note) = grid_texts(m, i, candidate);
+        labels.push(keys + measure(hdc, grid_font(m, t), &label));
         if let Some(note) = note {
             notes.push(measure(hdc, t.small, &note.encode_utf16().collect::<Vec<_>>()));
         }
@@ -556,6 +573,7 @@ unsafe fn draw_grid(m: &UiMessage, hdc: HDC, width: i32, t: &Theme) {
     SelectObject(hdc, small_old);
     let old = SelectObject(hdc, HGDIOBJ(grid_font(m, t).0));
     let cells = candidate_cells(m, width, t.pad, row, t.small_row);
+    let keys = grid_key_width(m, t, hdc);
     for (i, cell) in cells.iter().enumerate() {
         let selected = i as i64 == m.highlight;
         let mut rect = RECT {
@@ -577,7 +595,7 @@ unsafe fn draw_grid(m: &UiMessage, hdc: HDC, width: i32, t: &Theme) {
         } else {
             t.colors.background
         };
-        let (mut text, note) = grid_texts(i, &m.candidates[i]);
+        let (prefix, mut text, note) = grid_texts(m, i, &m.candidates[i]);
         if m.kind == "emoji"
             && t.color_emoji.as_ref().is_some_and(|renderer| {
                 renderer
@@ -597,8 +615,13 @@ unsafe fn draw_grid(m: &UiMessage, hdc: HDC, width: i32, t: &Theme) {
             } else {
                 Default::default()
             };
-        let label_height = text_height(hdc, grid_font(m, t), &text, rect.right - rect.left);
+        let label_height = text_height(hdc, grid_font(m, t), &text, rect.right - rect.left - keys);
+        if !prefix.is_empty() {
+            let _ = TextOutW(hdc, rect.left, rect.top, &prefix);
+        }
+        rect.left += keys;
         DrawTextW(hdc, &mut text, &mut rect, flags);
+        rect.left -= keys;
         // 附註畫在候選下方、小字提示色（選取時跟候選同色），像 macOS 多排一樣在格子裡折行，不撐寬格子（#230）。
         if let Some(note) = note {
             rect.top += label_height;
@@ -1203,11 +1226,17 @@ mod tests {
     #[test]
     fn grid_note_goes_under_the_candidate() {
         let near = UiCandidate { id: 3, text: "拼".into(), note: "近音 ㄆㄧㄣˊ".into(), ..Default::default() };
-        let (label, note) = grid_texts(2, &near);
-        assert_eq!(String::from_utf16(&label).unwrap(), "3. 拼", "格子第一行只有候選，不含附註");
+        let grid = UiMessage::default();
+        let (prefix, label, note) = grid_texts(&grid, 2, &near);
+        assert_eq!(String::from_utf16(&prefix).unwrap(), "3. ", "鍵標另佔一欄（#458）");
+        assert_eq!(String::from_utf16(&label).unwrap(), "拼", "格子第一行只有候選，不含附註");
         assert_eq!(note, Some("近音 ㄆㄧㄣˊ"));
         let plain = UiCandidate { id: 0, text: "品".into(), ..Default::default() };
-        assert_eq!(grid_texts(0, &plain).1, None);
+        assert_eq!(grid_texts(&grid, 0, &plain).2, None);
+        let emoji = UiMessage { kind: "emoji".into(), ..Default::default() };
+        let (prefix, label, _) = grid_texts(&emoji, 2, &near);
+        assert!(prefix.is_empty());
+        assert_eq!(String::from_utf16(&label).unwrap(), "3. 拼", "Emoji 整格一起畫");
     }
 
     #[test]
@@ -1267,6 +1296,36 @@ mod tests {
                 let offsets: Vec<_> = vertical_lines(&narrow, &t, hdc).map(|(_, _, x)| x).collect();
                 assert_eq!(offsets, [column, column, 0], "英文補字沒有鍵標，不縮排");
                 assert_eq!(window_size(&narrow, &t, hdc, 4000), window_size(&wide, &t, hdc, 4000), "{dpi} DPI, {size}px");
+            }
+            ReleaseDC(None, hdc);
+        }
+        release_theme();
+    }
+
+    #[test]
+    fn grid_candidates_start_after_the_widest_key() {
+        // #458：多排也用一樣寬的鍵標欄；換鍵標順序不改變格寬，數字鍵標照舊，Emoji 不分欄。
+        let message = |keys: &str, kind: &str| UiMessage {
+            columns: 4,
+            kind: kind.into(),
+            candidates: keys
+                .chars()
+                .enumerate()
+                .map(|(i, k)| UiCandidate { id: i as i64, key: Some(k.into()), text: "候選字顯示".into(), ..Default::default() })
+                .collect(),
+            ..Default::default()
+        };
+        unsafe {
+            let hdc = GetDC(None);
+            for (dpi, size) in [(96, 18), (120, 24), (144, 32)] {
+                let t = theme(dpi, size);
+                let wide = |s: &str| s.encode_utf16().collect::<Vec<_>>();
+                let letters = message("qwerasdf", "");
+                assert_eq!(grid_key_width(&letters, &t, hdc), measure(hdc, t.font, &wide("w. ")));
+                assert_eq!(window_size(&letters, &t, hdc, 4000), window_size(&message("fdsarewq", ""), &t, hdc, 4000));
+                let digits = message("12345678", "");
+                assert_eq!(grid_key_width(&digits, &t, hdc), measure(hdc, t.font, &wide("1. ")));
+                assert_eq!(grid_key_width(&message("qw", "emoji"), &t, hdc), 0);
             }
             ReleaseDC(None, hdc);
         }

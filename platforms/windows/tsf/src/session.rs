@@ -97,7 +97,7 @@ impl Snapshot {
                 || matches!(key, "Backspace" | "Escape" | "Enter")
                 || (self.english_suggesting() && matches!(key, "Tab" | "Up" | "Down" | "ShiftDelete" | "ShiftBackspace"))
                 || (self.english_suggesting() && self.columns > 1
-                    && (key == "Right" || key == "Left" && (self.page, self.highlight) != (0, 0)))
+                    && (key == "Right" && (self.highlight as usize) + 1 < self.candidates.len() || key == "Left" && self.highlight > 0))
         } else {
             self.english_can_start && letter
         }
@@ -111,6 +111,12 @@ impl Snapshot {
     /// ShiftDelete／ShiftBackspace（service 的 vocab_keys），english_wants_key 在 TestKeyDown 就吃下。
     pub fn english_suggesting(&self) -> bool {
         self.english_pending && !self.candidates.is_empty()
+    }
+
+    /// 英文模式的這一鍵（`vk`）送不送 #123 的新鍵名。反悔鍵只在英文單字有補字候選時送；候選排成多欄時 Shift＋←／→
+    /// 都送，核心才知道不是移動反白。前面還有沒送出的中文時 english_pending 是 false，所以方向鍵只看欄數。
+    pub fn english_vocab_key(&self, vk: u32) -> bool {
+        crate::keys::undo_vk(vk) && self.english_suggesting() || crate::keys::arrow_vk(vk) && self.columns > 1
     }
 
     /// 組字區還在標示要加入詞庫的範圍（樣式 marked，#123）：這時的提示是標示說明，留到標示結束。
@@ -839,7 +845,23 @@ mod parse_tests {
         assert!(at(5, 0).english_wants_key("Right"));
         assert!(!at(5, 0).english_wants_key("Left"), "第一項的 ← 交給程式");
         assert!(at(5, 1).english_wants_key("Left"));
+        assert!(!at(5, 1).english_wants_key("Right"), "最後一項的 → 交給程式");
         for key in ["Left", "Right"] { assert!(!at(0, 1).english_wants_key(key), "{key}"); }
+    }
+
+    #[test]
+    fn english_grid_after_chinese_names_shift_arrows() {
+        // 前面還有沒送出的中文：english_pending 是 false，Shift＋←／→ 仍要送新鍵名。
+        let after = |columns: u32| {
+            parse(&json!({"snapshot":{"mode":"english","english_autocomplete":true,
+                "preedit":[{"text":"你"},{"text":"hel"}],
+                "candidates":{"items":[{"text":"hello"},{"text":"help"}],"columns":columns}}}))
+        };
+        for vk in [0x25, 0x27] {
+            assert!(after(5).english_vocab_key(vk));
+            assert!(!after(0).english_vocab_key(vk));
+        }
+        assert!(!after(5).english_vocab_key(0x2E), "反悔鍵照舊只看英文單字");
     }
 
     #[test]

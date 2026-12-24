@@ -157,7 +157,7 @@ static bool input_info(zc_service *s, zc_ipc_info *out) {
         zc_ipc_info_set(out,"chinese_completion",boolean(!o->chinese_completion_off)) &&
         zc_ipc_info_set(out,"right_accepts_rewrite",boolean(o->right_accepts_rewrite)) &&
         zc_ipc_info_set(out,"candidate_cursor",o->candidate_before_cursor ? "before" : "after") &&
-        zc_ipc_info_set(out,"candidate_layout",o->candidate_columns>=9 ? "horizontal" :
+        zc_ipc_info_set(out,"candidate_layout",o->candidate_columns>5 ? "horizontal" :
                         o->candidate_columns>1 ? "grid" : "vertical") &&
         zc_ipc_info_set(out,"selection_keys",*o->selection_keys ? o->selection_keys : "1234567890") &&
         zc_ipc_info_set(out,"emoji_shortcut",o->disable_emoji ? "off" : "equals") &&

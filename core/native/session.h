@@ -55,10 +55,10 @@ typedef struct {
     bool nine_segment; // 九宮格連續按鍵，自動切分音節
     bool toneless; // 大千聲調選填、全拼空白送出、小鶴雙拼逐字轉換
     unsigned fuzzy_select, fuzzy_auto; // zc_expand 的配對遮罩，auto 也提供選字
-    const char *selection_keys; // 建立時複製選字鍵（9 或 10 個），無效或 NULL 時用 1234567890
-    unsigned candidate_columns; // 0 或 1 直排，2..5 多排，10 橫排
+    const char *selection_keys; // 建立時複製選字鍵（每頁個數或 10 個），無效或 NULL 時用 1234567890
+    unsigned candidate_columns; // 0 或 1 直排，2..5 多排，大於 5（目前傳 10，快照回報每頁個數 8、9 或 10）橫排
     bool candidate_before_cursor;
-    unsigned candidate_page_size; // 9 或預設 10
+    unsigned candidate_page_size; // 8、9 或預設 10
     const zc_punctuator *punct; // 借用至 session 結束，NULL 表示停用補標點
     const zc_rerank_options *rerank; // 借用唯讀設定與字表，NULL 時只用統計解碼
     const zc_auto_policy *auto_policy; // 借用至 session 結束，NULL 使用預設近音門檻

@@ -120,11 +120,15 @@ func register(want map[string]bool) error {
 	if err != nil {
 		return err
 	}
+	cacheChanged, err := syncCacheDropIns(home, true)
+	if err != nil {
+		return err
+	}
 	relogin, err := syncToolkits(home, want)
 	if err != nil {
 		return err
 	}
-	if registered && !changed && !envChanged && !sessionChanged {
+	if registered && !changed && !envChanged && !sessionChanged && !cacheChanged {
 		// 重跑安裝（修復排程）：已登錄且沒有變更時不重啟 IBus（會丟掉各程式正在組的字），
 		// 也不把使用者自己移掉的輸入來源加回去。
 		fmt.Println("靈犀注音已登錄在 IBus。")
@@ -163,6 +167,9 @@ func unregister() error {
 		return err
 	}
 	if _, err := syncSessionRC(home, false); err != nil {
+		return err
+	}
+	if _, err := syncCacheDropIns(home, false); err != nil {
 		return err
 	}
 	for _, p := range []string{componentFile, componentEnv} {

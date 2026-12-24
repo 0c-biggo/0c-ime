@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/filelock"
+	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
 // 更新方式：自動更新（建議）、下載後詢問、手動更新。值寫在 update/state.json，不跟著顯示名稱改。
@@ -270,7 +271,7 @@ func Save(base string, s *State) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), Path(base))
+	return robustio.Rename(f.Name(), Path(base))
 }
 
 // ErrLocked：另一個程序正握著同一把鎖，短時間內拿不到。

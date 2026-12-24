@@ -77,7 +77,7 @@ def preflight():
                          (BASE / "data/manifest.json", None)):
         if not path.is_file() and not (legacy and legacy.is_file()):
             raise RuntimeError(f"找不到既有安裝：{path}；首次安裝請依 README 操作。")
-    run("pkg-config", "--exists", "Fcitx5Core", "Fcitx5Utils", "Fcitx5Config", "libcrypto")
+    run("pkg-config", "--exists", "Fcitx5Core", "Fcitx5Utils", "Fcitx5Config")
 
 
 def pull():

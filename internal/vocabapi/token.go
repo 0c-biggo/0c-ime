@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
 // 設定與 token 都放在個人資料目錄（user.json 旁邊），只有使用者本人能讀（0600；Windows 的
@@ -117,5 +119,5 @@ func writePrivate(path string, v any) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return robustio.Rename(f.Name(), path)
 }

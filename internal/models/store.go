@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/neural/qsel"
+	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
 // 錯誤代碼（status 的 last_error.code）。
@@ -384,12 +385,12 @@ func (s Store) Install(ctx context.Context, l Lock, p Pairing, dictionary string
 // replaceDir 把 src 搬到 final；final 已存在時先搬到 aside（之後隨暫存目錄刪掉）。
 func replaceDir(src, final, aside string) error {
 	if _, err := os.Lstat(final); err == nil {
-		if err := os.Rename(final, aside); err != nil {
+		if err := robustio.Rename(final, aside); err != nil {
 			return err
 		}
 	}
-	if err := os.Rename(src, final); err != nil {
-		os.Rename(aside, final) // 盡量放回原本的
+	if err := robustio.Rename(src, final); err != nil {
+		robustio.Rename(aside, final) // 盡量放回原本的
 		return err
 	}
 	return nil

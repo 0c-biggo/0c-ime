@@ -516,6 +516,12 @@ final class LingxiInputController: IMKInputController {
         if !queued.isProcessing && !rendering { scheduleReplay(client) }
     }
 
+    /// 多欄英文補字的 ← →：頭尾的交給程式。還有暫存按鍵時快照是舊的，重播時引擎不吃的方向鍵還不回程式，所以不算。
+    private func movesEnglishHighlight(_ key: String?) -> Bool {
+        guard queued.isEmpty, let list = snapshot?.candidates, (list.columns ?? 0) > 1 else { return false }
+        return key == "Right" && list.highlight + 1 < list.items.count || key == "Left" && list.highlight > 0
+    }
+
     @discardableResult
     private func send(_ request: Request, to client: IMKTextInput, characters: String? = nil) -> Bool {
         if request.type != "toggle" { toggleArmed = false }
@@ -524,8 +530,7 @@ final class LingxiInputController: IMKInputController {
         let bufferConsumesNamedKey = snapshot?.englishPending == true &&
             (["Backspace", "ShiftBackspace", "Escape", "Enter"].contains(request.key ?? "") ||
              snapshot?.candidates != nil && ["Tab", "Up", "Down"].contains(request.key ?? "") ||
-             (snapshot?.candidates?.columns ?? 0) > 1 &&
-                 (request.key == "Right" || request.key == "Left" && queued.isEmpty && ((snapshot?.candidates?.page ?? 0) > 0 || (snapshot?.candidates?.highlight ?? 0) > 0)))
+             movesEnglishHighlight(request.key))
         if request.type == "key", characters == nil, !bufferConsumesNamedKey,
            flushQueuedEnglish(to: client) { return false }
         if queued.isProcessing || rendering || !queued.isEmpty {
