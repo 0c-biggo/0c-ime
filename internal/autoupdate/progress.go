@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
 // Operation is a live update operation, separate from the durable transaction.
@@ -45,7 +47,7 @@ func writeRuntime(base, name string, value any) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), filepath.Join(dir, name))
+	return robustio.Rename(f.Name(), filepath.Join(dir, name))
 }
 
 func WriteOperation(base string, op Operation) error {

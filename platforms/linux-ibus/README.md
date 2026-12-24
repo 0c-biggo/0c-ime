@@ -52,7 +52,7 @@ IBus 特有的部分：
    - `toolkits` 也補上第 6 步的 `~/.xsessionrc`：0.2.6 以前在 Cinnamon 登錄的帳號沒有它，也沒加輸入來源，IBus 一直列不出靈犀注音。第一次補上時一併刪掉登錄快取、加入 Cinnamon 輸入來源，不重啟 IBus，重新登入後生效。
 8. `unregister` 移除兩個檔案、`~/.xsessionrc` 裡我們那一段（檔案只剩這一段時刪掉檔案），並從 GNOME 與 Cinnamon 的輸入來源清單移除；只有檔案裡是我們的設定、而且沒有使用者自己的值時才清 `GTK_IM_MODULE`／`QT_IM_MODULES`。從 environment.d 讀進 systemd 使用者管理員的變數無法以 `unset-environment` 移除，刪檔後要重新登入才還原。安裝器解除安裝時（`ibus_unregister`）做一樣的清理，但不自己重啟非 systemd 的 ibus-daemon：Cinnamon 的清單已經沒有靈犀注音，daemon 裡的舊項目在重新登入後消失。
 
-系統若有 `/var/cache/ibus/bus/registry`（`ibus write-cache --system` 產生），ibus-daemon 會先用它；Ubuntu 26.04、Linux Mint 22.3 沒有這個檔，其他發行版要另外確認。
+系統若有 `/var/cache/ibus/bus/registry`（`ibus write-cache --system` 產生，Fedora 的 ibus 套件會做），ibus-daemon 預設先用它，而且只核對快取當初看過的目錄，不看 `IBUS_COMPONENT_PATH`，使用者目錄的元件永遠列不出來。有這個檔時，`register` 與 `toolkits` 會寫 `~/.config/systemd/user/org.freedesktop.IBus.session.{GNOME,generic}.service.d/0c-ibus.conf`，照抄服務原本的啟動指令並加上 `--cache=refresh`（`cmd/0c-ibus/cache.go`）；看不懂原本的指令時不寫。`unregister` 與解除安裝時移除。Ubuntu 26.04、Linux Mint 22.3 沒有系統快取，不寫。不是由這兩個服務啟動 ibus-daemon 的桌面（Fedora 的 Xfce、KDE Wayland 虛擬鍵盤）沒有處理。
 
 ## GNOME：焦點移走時丟組字
 
@@ -92,4 +92,4 @@ go test ./cmd/0c-ibus
 - Fcitx5 的齒輪設定（神經選字、補標點、依前文選字）在 IBus 沒有對應，請用「靈犀注音設定」程式；GNOME 設定裡輸入來源的齒輪會執行 `0c-update open-settings`。
 - 沒有 trace 錄製。
 - `make upgrade`（開發者從原始碼更新自己的桌面）只處理 Fcitx5。
-- 未驗：KDE／MATE／Xfce 的 IBus、GNOME 的 X11 工作階段、非 Debian 系的 X11 桌面、Cinnamon 的 Wayland 工作階段、Ubuntu 24.04（Qt 6.4）、HiDPI／多螢幕、有系統登錄快取（`/var/cache/ibus/bus/registry`）的發行版。Linux Mint 22.3 Cinnamon（X11）已實機驗證（#237）。
+- 未驗：KDE／MATE／Xfce 的 IBus、GNOME 的 X11 工作階段、非 Debian 系的 X11 桌面、Cinnamon 的 Wayland 工作階段、Ubuntu 24.04（Qt 6.4）、HiDPI／多螢幕。有系統登錄快取的 Fedora 45（GNOME 51 Wayland、IBus 1.5.35）已驗登錄、重新登入、打字、選字與移除。Linux Mint 22.3 Cinnamon（X11）已實機驗證（#237）。

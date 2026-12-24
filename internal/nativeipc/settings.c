@@ -36,7 +36,7 @@ enum field {
 };
 typedef struct { const char *value[FIELDS]; } values;
 static const struct {
-    const char *name, *key, *initial, *allowed[5];
+    const char *name, *key, *initial, *allowed[6];
 } spec[FIELDS]={
     [ADVANCE]={"advance_after_select","advance-after-select","off",{NULL}},
     [CURSOR]={"candidate_cursor","candidate-cursor",DEFAULT_CURSOR,{"before","after"}},
@@ -48,7 +48,7 @@ static const struct {
     [ENGLISH]={"english_autocomplete","english-autocomplete","off",{NULL}},
     [ESC]={"esc_clear","esc-clear","on",{NULL}},
     [MIXED]={"mixed_input","mixed-input","off",{NULL}},
-    [KEYS]={"selection_keys","selection-keys","1234567890",{"1234567890","1234qweras","asdfghjkl;"}},
+    [KEYS]={"selection_keys","selection-keys","1234567890",{"1234567890","1234qweras","asdfghjkl;","qwerasdfzx","asdfzxcvbn"}},
     [SPACE]={"space_selects","space-selects","on",{NULL}},
     [TOGGLE]={"toggle_key","toggle-key",DEFAULT_TOGGLE,{"right","left","both","none"}},
     [TONELESS]={"toneless","toneless","off",{NULL}}

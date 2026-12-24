@@ -141,6 +141,9 @@
           }), h('span', {}, label(item, value)))));
     }
 
+    // 同核心：選字鍵分在鍵盤幾排時每排四個。
+    const fourPerRow = ['1234qweras', 'qwerasdfzx', 'asdfzxcvbn'];
+
     function candidatePreview(items) {
       const get = (key) => {
         const item = items.find((i) => i.key === key);
@@ -149,9 +152,9 @@
       const keys = get('selection-keys') || '1234567890';
       const layout = get('candidate-layout');
       const size = get('candidate-size');
-      const count = get('style-page-size') === '9' ? 9 : 10;
+      const count = Number(get('style-page-size')) || 10;
       const list = h('div', { class: 'candidate-example' });
-      list.classList.add(layout === 'grid' ? (keys === '1234qweras' ? 'four' : 'five') : layout === 'horizontal' ? 'across' : 'down');
+      list.classList.add(layout === 'grid' ? (fourPerRow.includes(keys) ? 'four' : 'five') : layout === 'horizontal' ? 'across' : 'down');
       if (size === 'large' || size === 'extra-large') list.classList.add(size);
       const button = h('button', {
         type: 'button', class: 'link', 'data-focus': 'candidate-preview',

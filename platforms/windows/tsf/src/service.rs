@@ -305,9 +305,7 @@ impl State {
     /// 反悔鍵（#328）。TestKeyDown（english_wants_key 吃下）與 OnKeyDown 用同一個答案。
     fn vocab_keys(&self, vk: u32) -> bool {
         self.session.vocab_keys()
-            && (!self.session.english()
-                || self.session.english_state.english_suggesting()
-                    && (keys::undo_vk(vk) || keys::arrow_vk(vk) && self.session.english_state.columns > 1))
+            && (!self.session.english() || self.session.english_state.english_vocab_key(vk))
     }
 
     /// 這一鍵是不是要交給引擎的 Ctrl＋標點（#168）：中文模式、引擎可用而且回報 ctrl_punctuation（認得鍵名、設定開著）。

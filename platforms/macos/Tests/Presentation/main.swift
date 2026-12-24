@@ -47,6 +47,26 @@ if CommandLine.arguments.count > 1, let view = panel.contentView, let bitmap = v
         try png.write(to: URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("selection-keys.png"))
     }
 }
+// #458：字母鍵標寬度不同，候選字仍要從同一個位置開始（直排與多排），文字內容不變。
+for columns in [1, 4] {
+    let items = zip("qwerasdf", "是事飾式市士視四").enumerated().map { (id, row) in
+        #"{"id":\#(id),"text":"\#(row.1)","key":"\#(row.0)"}"#
+    }
+    let json = #"{"handled":true,"cursor":{"utf16":1},"mode":"zhuyin","candidates":{"items":["# + items.joined(separator: ",")
+        + #"],"page":0,"pages":1,"highlight":0,"columns":\#(columns)}}"#
+    panel.show(try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8)), at: NSRect(x: bounds.minX + 40, y: bounds.minY + 40, width: 1, height: 20))
+    panel.contentView!.layoutSubtreeIfNeeded()
+    let rows = descendants(panel.contentView!, of: NSButton.self)
+    precondition(rows.map(\.title).first == "q  是" && rows.count == 8, "padding must not change the text")
+    let starts = rows.map { descendants($0, of: NSTextField.self)[0].attributedStringValue.attributedSubstring(from: NSRange(location: 0, length: 3)).size().width }
+    precondition(starts.max()! - starts.min()! < 0.5, "candidates must start at the same x: \(starts)")
+    if CommandLine.arguments.count > 1, let view = panel.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        if let png = bitmap.representation(using: .png, properties: [:]) {
+            try png.write(to: URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("letter-keys-\(columns).png"))
+        }
+    }
+}
 let tenth = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":true,"cursor":{"utf16":1},"mode":"zhuyin","candidates":{"items":[{"id":1,"text":"一"},{"id":2,"text":"二"},{"id":3,"text":"三"},{"id":4,"text":"四"},{"id":5,"text":"五"},{"id":6,"text":"六"},{"id":7,"text":"七"},{"id":8,"text":"八"},{"id":9,"text":"九"},{"id":10,"text":"十"}],"page":0,"pages":1,"highlight":0}}"#.utf8))
 precondition(tenth.candidateKey(9) == "0", "legacy tenth row is 0, the key that selects it")
 let completion = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":true,"cursor":{"utf16":3},"mode":"english","preedit":[{"text":"hel","style":"normal"}],"candidates":{"items":[{"id":0,"text":"hello"},{"id":1,"text":"help"}],"page":0,"pages":1,"highlight":0,"title":"按 Tab 補全或修正拼字 · Esc 關閉"}}"#.utf8))

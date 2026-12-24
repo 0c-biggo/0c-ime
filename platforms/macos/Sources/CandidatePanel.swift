@@ -166,8 +166,10 @@ final class CandidatePanel: NSPanel {
                 for button in rowButtons { button.heightAnchor.constraint(equalToConstant: height).isActive = true }
                 rowButtons = []
             }
+            // 字母鍵標的寬度不同（w 寬、f 窄），候選從這一頁最寬的鍵標之後開始，上下列才對齊（#458）。
+            let keyWidth = candidates.items.indices.map { CandidateRow.prefixWidth(snapshot.candidateKey($0), scale: scale) }.max() ?? 0
             for (index, candidate) in candidates.items.enumerated() {
-                let button = CandidateRow(candidate, key: snapshot.candidateKey(index),
+                let button = CandidateRow(candidate, key: snapshot.candidateKey(index), keyWidth: keyWidth,
                                           highlighted: index == candidates.highlight,
                                           gridWidth: columns > 1 ? cellWidth : nil,
                                           largeEmoji: candidates.kind == "emoji", scale: scale)
@@ -407,18 +409,32 @@ private final class CandidateRow: NSButton {
     /// 文字框左右各有 2 點的行距留白（lineFragmentPadding）。
     var singleLineWidth: CGFloat { ceil(line.size().width) + 4 + 2 * 8 * scale }
 
-    /// key 是鍵標（#112，1、q、;）；空字串時不畫（英文模式的補字候選）。scale 是候選字大小（#396）對標準 18 點的比例。
-    init(_ candidate: Snapshot.Candidate, key: String, highlighted: Bool, gridWidth: CGFloat? = nil, largeEmoji: Bool = false,
+    private static func prefix(_ key: String) -> String { key.isEmpty ? "" : "\(key)  " }
+    /// 鍵標連同後面的空白有多寬；沒有鍵標時是 0。
+    static func prefixWidth(_ key: String, scale: CGFloat) -> CGFloat {
+        NSAttributedString(string: prefix(key), attributes: [.font: NSFont.systemFont(ofSize: 18 * scale)]).size().width
+    }
+
+    /// key 是鍵標（#112，1、q、;）；空字串時不畫（英文模式的補字候選）。keyWidth 是這一頁最寬的鍵標（prefixWidth）。
+    /// scale 是候選字大小（#396）對標準 18 點的比例。
+    init(_ candidate: Snapshot.Candidate, key: String, keyWidth: CGFloat, highlighted: Bool, gridWidth: CGFloat? = nil, largeEmoji: Bool = false,
          scale: CGFloat = 1) {
         self.candidateHighlighted = highlighted
         self.gridWidth = gridWidth
         self.scale = scale
-        let prefix = key.isEmpty ? "" : "\(key)  "
+        let prefix = Self.prefix(key)
+        // 較窄的鍵標把差距補在最後一個空白的字距上，文字內容不變。
+        let padding = max(0, keyWidth - Self.prefixWidth(key, scale: scale))
+        func pad(_ text: NSMutableAttributedString) {
+            guard !prefix.isEmpty, padding > 0 else { return }
+            text.addAttribute(.kern, value: padding, range: NSRange(location: prefix.utf16.count - 1, length: 1))
+        }
         let line = NSMutableAttributedString(string: prefix + candidate.text, attributes: [.font: NSFont.systemFont(ofSize: 18 * scale)])
         if largeEmoji {
             line.addAttribute(.font, value: NSFont.systemFont(ofSize: 32 * scale),
                 range: NSRange(location: prefix.utf16.count, length: candidate.text.utf16.count))
         }
+        pad(line)
         self.line = line
         super.init(frame: .zero)
         tag = candidate.id
@@ -435,6 +451,7 @@ private final class CandidateRow: NSButton {
             attributed.addAttribute(.font, value: NSFont.systemFont(ofSize: 32 * scale),
                 range: NSRange(location: prefix.utf16.count, length: candidate.text.utf16.count))
         }
+        pad(attributed)
         if let note = candidate.note, !note.isEmpty {
             // 用動態次要文字色，避免背景輸入法行程切換外觀後附註變成白底白字。
             let noteColor: NSColor = highlighted ? .selectedMenuItemTextColor : .secondaryLabelColor

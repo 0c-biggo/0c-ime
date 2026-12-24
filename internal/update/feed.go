@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
 type Asset struct {
@@ -250,7 +252,7 @@ func DownloadWithOptions(ctx context.Context, client *http.Client, asset Asset, 
 	} else if cached {
 		return output, nil
 	}
-	if err = os.Rename(temp, output); err != nil {
+	if err = robustio.Rename(temp, output); err != nil {
 		return "", err
 	}
 	return output, nil

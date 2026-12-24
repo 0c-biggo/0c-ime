@@ -45,7 +45,7 @@
 
 ## 輸入樣式與全形
 
-宿主把 [`inputstyle.Rules`](../inputstyle/style.go) 的 JSON 物件交給 [`zc_apply_style`](input_style.c)。版本 1 的規則須完整，候選每頁 9 或 10 項。驗證通過才更新 `zc_options.style` 和每頁筆數。未指定樣式時保留全零的 `style`。選字位置、欄數、Esc、空白與選字後的游標移動由宿主另設。
+宿主把 [`inputstyle.Rules`](../inputstyle/style.go) 的 JSON 物件交給 [`zc_apply_style`](input_style.c)。版本 1 的規則須完整，候選每頁 8、9 或 10 項。驗證通過才更新 `zc_options.style` 和每頁筆數。未指定樣式時保留全零的 `style`。選字位置、欄數、Esc、空白與選字後的游標移動由宿主另設。
 
 - `zc_style_keys` 產生外殼在注音模式且沒有組字時要接收的可見 ASCII 鍵。依各輸入框快照的 `full_width` 選用 `idle_keys_full_width` 或 `idle_keys`。切換中英文或提交都保留字寬。
 - 連按 Tab、Shift＋Tab 或上鍵輪換候選時，沿用第一次打開的清單。新酷音的 Tab 保持字面不變，在句中切換游標處的詞界，在句尾循環可行的斷詞。搜尋上限為 64 種切法、2,048 個節點。
@@ -68,7 +68,7 @@
 - [模糊音自動修正](fuzzy.c)先處理原音無法解碼的音節，再逐段比較原音和近音。扣掉換音成本後，近音須領先 6 分，單音節再加 3 分，每多換一個位置再加 1 分。神經重排先處理原音，近音與統計首選比較，未修正的區段保留重排結果。離線評測可用 `zc_auto_policy` 指定各項門檻及神經改選後的額外門檻（預設 0）。手選鎖定不會被自動修改。只改選修正詞的一部分時，保留其他片段的顯示字、讀音與修正標記。跨音手選與自動換音的區段都不學習。推翻詞庫標記的錯音修正時，拒絕次數記在原本修正詞條的讀音上，包含省調輸入。
 - 大千排列開啟 `toneless` 後，`sucl` 可直接組成「你好」。空白指定一聲，組字中的 `'` 可切開音節，例如 `vu'0` 輸入「西安」。聲調選填預設會停用中英混打。手機可另開啟 [mixed_with_toneless](#觸控候選列)。含省調的同一起訖位置在整句搜尋時最多保留 64 個詞條，手選鎖定和原音選單不受此限制。送出時用可還原的詞庫讀音學習。
 - 單獨一個省調音節會參考[含詞內用量的字頻](charfreq.c)。宿主可在載入詞庫和語言模型後呼叫 `zc_charfreq_new`，透過 `zc_options.chars` 共用唯讀字頻表，所有輸入框結束後呼叫 `zc_charfreq_free`。省略此選項時，開啟聲調選填的輸入框各自建表及釋放。
-- `selection_keys` 設定選字鍵，`candidate_page_size` 選擇 9 或 10 項，`candidate_columns` 設定欄數，`candidate_before_cursor` 優先從游標前選字。可用 Tab 切換詞長、方向鍵跨頁與跨詞長、j／k 移到相鄰詞。選字鍵優先。宿主可用 `ZC_CANDIDATES`、`ZC_PAGE`、`ZC_DISPLAY`、`ZC_SELECT` 和 `ZC_CLOSE` 操作選單。
+- `selection_keys` 設定選字鍵，`candidate_page_size` 選擇 8、9 或 10 項，`candidate_columns` 設定欄數，`candidate_before_cursor` 優先從游標前選字。可用 Tab 切換詞長、方向鍵跨頁與跨詞長、j／k 移到相鄰詞。選字鍵優先。宿主可用 `ZC_CANDIDATES`、`ZC_PAGE`、`ZC_DISPLAY`、`ZC_SELECT` 和 `ZC_CLOSE` 操作選單。
 - 組字尾端可用 Tab 預覽同音改寫，例如「小龍 → 小籠包」。預覽時 `suggestion_edit` 回傳替換範圍。再次 Tab 或 `ZC_ACCEPT` 接受，直接 Enter 送出原文。
 - `ZC_PINYIN` 使用[漢語拼音](pinyin.c)。按 1～5 指定末音聲調，空白預設為一聲，開啟 `toneless` 後空白送出整段。輸入 `xian` 保留一個音節，`xi'an` 強制切開。像 `fangan` 這樣有多種切法的字串會和游標左側的中文一起解碼。按聲調或空白時無法完成的拼音會留在組字區，按 Enter 則照字面送出無法切分的字串。
 - `ZC_XIAOHE` 使用小鶴雙拼，每兩鍵預覽一個拼音，例如 `nihc` 顯示 `ni hao`。開啟 `toneless` 後第二鍵立即轉換，緊接的數字可補聲調，退格會留下第一鍵。兩種排列都使用拼音顯示候選讀音。[逐鍵對照](../../internal/nativecheck/pinyin_test.go)涵蓋全部鍵盤拼法、無效鍵對與固定快照。修改 Go 鍵盤表後，在專案根目錄執行 `go run scripts/native_pinyin_table.go > core/native/pinyin_table.h` 更新內附表。
@@ -162,7 +162,7 @@
 - 宿主把解封後的 `english/words.bin` 交給 [zc_english_open](english.h)，將回傳的詞典設為 `zc_options.dictionary`。支援桌面 `0cEN` 格式 1、2。多個輸入框可共用一份索引，最後一個輸入框釋放後呼叫 `zc_english_free`，再釋放原始位元組。詞典為 `NULL` 時仍可查詢個人詞。
 - `zc_english_prefix` 與 `zc_english_correct` 最多回傳 32 筆。混打使用同一份詞典並隱藏僅來自語料的短詞。詞頻字典的修正排序考慮相鄰鍵、字母交換、重複字母、縮寫撇號及詞頻。個人詞依有效使用量合併，保留大小寫並去重。
 - `zc_personal_english` 接收提交後的最終詞和來源，每次提交最多 64 個不同的有效詞，同一詞每天最多確認兩次。系統輔助輸入只更新既有使用量。一般詞至少三次、跨兩天，可疑拼法至少八次、跨四天，實際判斷採衰減後的次數。保留最多 1024 筆，用 `zc_english_lookup` 取得是否達門檻和顯示拼法。組字提交時會呼叫 `zc_english_suspicious` 判斷是否接近常用字。直接提交學習事件的宿主要自行傳入該旗標。
-- 選用 `english_autocomplete` 時，英文模式從第二個字母起列出建議（直排最多六筆；多排、橫排跟著每頁候選數，只有一頁）。上下鍵移動（多排或橫排時也用左右鍵，第一項的左鍵仍交給程式），Tab 接受，退格可還原接受前的拼法，Esc 收起建議。Enter 依畫面提交。單獨輸入的英文詞以空白結束時才建立觀察。混打在游標編輯後逐字判斷來源，排除網址、路徑和缺少輸入來源的片段。
+- 選用 `english_autocomplete` 時，英文模式從第二個字母起列出建議（直排最多六筆；多排、橫排跟著每頁候選數，只有一頁）。上下鍵移動（多排或橫排時也用左右鍵逐項移動，第一項的左鍵和最後一項的右鍵仍交給程式），Tab 接受，退格可還原接受前的拼法，Esc 收起建議。Enter 依畫面提交。單獨輸入的英文詞以空白結束時才建立觀察。混打在游標編輯後逐字判斷來源，排除網址、路徑和缺少輸入來源的片段。
 - 代名詞在中文提交時更新。鄰近六音節內的多字詞可當線索。明確選取變體至少兩次且占比達三分之二，或整體至少五次且占比達八成，才可預設變體。最近一次在同一線索旁手選中性字會否決變體。每組保留 256 個線索。`zc_pronoun_variant` 可直接查詢。組字顯示尊重手選位置和「吉他」這類固定詞。
 
 ## 自訂詞庫
@@ -211,7 +211,7 @@
 
 - `lexicon.bin`、`lm.bin` 及 `english/words.bin` 以唯讀方式映射，映射失敗或遇到舊版 `0cDATA` 時改用記憶體副本。兩條路徑都驗證明文 SHA-256 和核心格式。Linux 驗證後以 `MADV_DONTNEED` 移除已掃過的唯讀頁，保留檔案快取。資料包使用期間不可截斷或覆寫原檔，更新時須以新檔替換。資料包格式 1 的文件前文權重為 0.1，格式 2 使用 `runtime` 指定的值，含明確停用的 0。
 - 英文目錄不存在或為空時使用內建詞表。若更新 Go 的 `english.Prototype()`，以 `go run scripts/native_english_prototype.go > internal/nativedata/prototype.h` 同步。英文套件不完整時載入失敗。與 Go 桌面一致，格式 2 會檢查 `bigram.bin` 的清單欄位，桌面不讀取該檔案。
-- Linux 宿主需要 OpenSSL 的標頭與 `-lcrypto`（Ubuntu 的 `libssl-dev`），macOS 使用 CommonCrypto，Windows 連結 `bcrypt.lib`。單獨建置 `native-core` 不需這些宿主依賴。
+- 舊版 `0cDATA` 的 AES 解密，Linux 用內附實作、不依賴 OpenSSL（各發行版的 `libcrypto` soname 不同，#455），macOS 使用 CommonCrypto，Windows 連結 `bcrypt.lib`。單獨建置 `native-core` 不需這些宿主依賴。
 
 ## 建置和驗證
 

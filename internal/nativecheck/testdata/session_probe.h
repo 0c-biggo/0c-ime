@@ -89,6 +89,7 @@ static void observe_session(zc_session *s, const char *name, const char *arg) {
         if (!strcmp(arg,"microsoft")) style.shift_space=ZC_SHIFT_WIDTH;
         else if (!strcmp(arg,"chewing")) style.tab=ZC_TAB_SEGMENT;
         else if (!strcmp(arg,"mcbopomofo")) style.tab=ZC_TAB_CYCLE;
+        else if (!strcmp(arg,"macos")) style.reopen_tone=true;
         else assert(false);
         s->opt.style=style;
         puts("0");

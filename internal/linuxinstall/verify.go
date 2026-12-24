@@ -170,7 +170,12 @@ func RuntimeCheck(bundle string, r *Release) error {
 		return fmt.Errorf("請先安裝 Fcitx5 與 fcitx5-configtool")
 	}
 	for _, name := range []string{"bin/0c-server", "bin/0c-trace"} {
-		if _, err := mustRun(time.Minute, filepath.Join(bundle, name), "-h"); err != nil {
+		program := filepath.Join(bundle, name)
+		if _, err := mustRun(time.Minute, program, "-h"); err != nil {
+			// 標準錯誤沒有收下，缺函式庫時只看得到結束碼 127（#455）。
+			if missing := missingLibraries(program); len(missing) > 0 {
+				return fmt.Errorf("這台電腦缺少函式庫：%s\n%w", strings.Join(missing, "、"), err)
+			}
 			return err
 		}
 	}

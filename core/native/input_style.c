@@ -16,7 +16,7 @@ bool zc_apply_style(zc_options *options, const char *json, size_t bytes) {
     if (!doc) return false;
     yyjson_val *obj=yyjson_doc_get_root(doc);
     uint64_t page=yyjson_get_uint(yyjson_obj_get(obj,"candidate_page_size"));
-    bool ok=yyjson_get_uint(yyjson_obj_get(obj,"version"))==1 && (page==9 || page==10);
+    bool ok=yyjson_get_uint(yyjson_obj_get(obj,"version"))==1 && (page>=8 && page<=10);
     zc_input_style r={.version=1};
 #define RULE(name,...) rule(obj,#name,(const char *const[]){__VA_ARGS__,NULL},&ok)
     r.punctuation=RULE(punctuation,"0c","microsoft","standard","chewing");

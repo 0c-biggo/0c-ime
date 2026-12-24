@@ -123,6 +123,15 @@ int main() {
     digitsNotice.notices = {"已加入詞庫：世傑"};
     EXPECT(zuin::panelAux(digitsNotice, true).up == "已加入詞庫：世傑");
 
+    // 直向排列有字母鍵標時用全形，每個一樣寬（#458）；數字、橫排照舊，英文補字沒有鍵標。
+    using Labels = std::vector<std::string>;
+    EXPECT(zuin::candidateLabels({"q", "w", "f"}, false) == (Labels{"ｑ ", "ｗ ", "ｆ "}));
+    EXPECT(zuin::candidateLabels({"1", "4", "q", "Z", ";"}, false) == (Labels{"１ ", "４ ", "ｑ ", "Ｚ ", "； "}));
+    EXPECT(zuin::candidateLabels({"q", "w"}, true) == (Labels{"q. ", "w. "}));
+    EXPECT(zuin::candidateLabels({"1", "0"}, true) == (Labels{"1. ", "0. "}));
+    EXPECT(zuin::candidateLabels({"1", "0"}, false) == (Labels{"１ ", "０ "}));
+    EXPECT(zuin::candidateLabels({"", ""}, false) == (Labels{"", ""}));
+
     // 什麼都沒有時兩列都空，面板不多出空白列。
     zuin::Snapshot empty;
     EXPECT(zuin::panelAux(empty, false).up.empty() && zuin::panelAux(empty, false).down.empty());

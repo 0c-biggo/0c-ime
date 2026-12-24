@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
+	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
 const (
@@ -101,7 +102,8 @@ type Settings struct {
 	// SimplifiedHotkey：按 SimplifiedHotkeyLabel 的快捷鍵切換「輸出簡體字」（#192）。預設 false：外殼不攔這個鍵，
 	// 照舊交給應用程式。切換跟輸入法選單同一條即時請求（output_simplified），不重啟引擎。
 	SimplifiedHotkey bool `json:"simplified_hotkey"`
-	// SelectionKeys 是候選窗的選字鍵（#112）：1234567890（預設，檔案沒有這個欄位時也是）、1234qweras 或 asdfghjkl;。
+	// SelectionKeys 是候選窗的選字鍵（#112）：1234567890（預設，檔案沒有這個欄位時也是）、1234qweras、asdfghjkl;、
+	// qwerasdfzx 或 asdfzxcvbn（#452）。
 	// 換成字母鍵時數字 1–0 仍照位置選字。
 	SelectionKeys string `json:"selection_keys"`
 	// CtrlPunctuation：中文模式按 Ctrl＋, . ' ; 與 Ctrl＋Shift＋/ 1 ; 9 0 打全形標點（#168、#231）。預設 true；
@@ -289,11 +291,13 @@ func Default() Settings {
 	return s
 }
 
-// 選字鍵（#112）。值就是依序對應第 1–10 項的鍵；不開放自訂。
+// 選字鍵（#112）。值就是依序對應第 1–10 項的鍵（每頁不到 10 個時用前面幾個）；不開放自訂。
 const (
 	SelectDigits = "1234567890"
 	SelectQwer   = "1234qweras"
 	SelectHome   = "asdfghjkl;"
+	SelectUpper  = "qwerasdfzx"
+	SelectLower  = "asdfzxcvbn"
 )
 
 // 中英切換鍵（#117）。
@@ -447,7 +451,7 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 		{"candidate_size", &s.CandidateSize, CandidateSizes},
 		{"emoji_shortcut", &s.EmojiShortcut, []string{"off", "equals"}},
 		{"keyboard_layout", &s.KeyboardLayout, []string{LayoutStandard, LayoutETen, LayoutHsu, LayoutPinyin, LayoutXiaohe}},
-		{"selection_keys", &s.SelectionKeys, []string{SelectDigits, SelectQwer, SelectHome}},
+		{"selection_keys", &s.SelectionKeys, []string{SelectDigits, SelectQwer, SelectHome, SelectUpper, SelectLower}},
 		{"toggle_key", &s.ToggleKey, []string{ToggleRight, ToggleBoth, ToggleLeft, ToggleNone}},
 		{"mode_memory", &s.ModeMemory, []string{ModeNative, ModeShared}},
 		{"start_mode", &s.StartMode, []string{StartZhuyin, StartEnglish}},
@@ -759,14 +763,14 @@ func writeAtomic(path string, b []byte) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return robustio.Rename(f.Name(), path)
 }
 
 // Quarantine 把無法解析的設定檔改名保留（settings.json.corrupt-時間），回傳新路徑；
 // 之後 Read 會視為檔案不存在，使用者可以從預設值重新設定而不遺失原檔。
 func Quarantine(path string, now time.Time) (string, error) {
 	dst := path + ".corrupt-" + now.UTC().Format("20060102T150405Z")
-	return dst, os.Rename(path, dst)
+	return dst, robustio.Rename(path, dst)
 }
 
 // SetError 是 Set 的錯誤：Code 供機器判斷（CodeUnknownKey、CodeInvalidValue），Msg 給人讀。
@@ -792,7 +796,7 @@ func (s Settings) valueLabels(key string) map[string]string {
 	case "start-mode":
 		return map[string]string{StartZhuyin: "注音", StartEnglish: "英文"}
 	case "selection-keys":
-		return map[string]string{SelectDigits: "1 2 3 4 5 6 7 8 9 0", SelectQwer: "1 2 3 4 q w e r a s", SelectHome: "a s d f g h j k l ;"}
+		return map[string]string{SelectDigits: "1 2 3 4 5 6 7 8 9 0", SelectQwer: "1 2 3 4 q w e r a s", SelectHome: "a s d f g h j k l ;", SelectUpper: "q w e r a s d f z x", SelectLower: "a s d f z x c v b n"}
 	case "mode-memory":
 		return map[string]string{ModeNative: modeNativeLabel(runtime.GOOS, s.StartsEnglish()), ModeShared: "全部共用同一個模式"}
 	case "keyboard-layout":
@@ -1014,7 +1018,7 @@ func specsOn(goos string) []spec {
 		{"emoji-equals-first", "將 = 放在第一項", "關閉時第一項直接是表情；開或關都能連按兩下 = 打出等號。", "on", []string{"on", "off"}, func(s Settings) string { return onOff(s.EmojiEqualsFirst) }},
 		{"keyboard-layout", "鍵盤排列", "注音鍵盤的排列方式。", LayoutStandard, []string{LayoutStandard, LayoutETen, LayoutHsu, LayoutPinyin, LayoutXiaohe},
 			func(s Settings) string { return s.KeyboardLayout }},
-		{"selection-keys", "選字鍵", "候選窗用哪一排鍵選第 1 到第 10 個字。", SelectDigits, []string{SelectDigits, SelectQwer, SelectHome},
+		{"selection-keys", "選字鍵", "候選窗用哪些鍵依序選字；每頁不到 10 個時用前面幾個。", SelectDigits, []string{SelectDigits, SelectQwer, SelectHome, SelectUpper, SelectLower},
 			func(s Settings) string { return s.SelectionKeys }},
 		{"ctrl-punctuation", "Ctrl＋標點打全形", ctrlPunctuationDescription(goos), "on", []string{"on", "off"},
 			func(s Settings) string { return onOff(s.CtrlPunctuation) }},
@@ -1239,10 +1243,10 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 	case "candidate-cursor":
 		return map[string]string{"before": "橫排文字時是游標左邊的字詞。", "after": "橫排文字時是游標右邊的字詞；游標在句尾時改前方的詞。"}
 	case "candidate-layout":
-		return map[string]string{"grid": "每排五個；選字鍵是 1 2 3 4 q w e r a s 時每排四個。"}
+		return map[string]string{"grid": "每排五個；選字鍵分在鍵盤幾排時每排四個。"}
 	case "selection-keys":
 		letters := "數字鍵仍然可以照位置選字。"
-		return map[string]string{SelectQwer: letters, SelectHome: letters}
+		return map[string]string{SelectQwer: letters, SelectHome: letters, SelectUpper: letters, SelectLower: letters}
 	case "style-shift-space":
 		return map[string]string{"fullwidth": "英文、數字和空白也一起切成全形。", "space": "打出半形空白，不選字。", "single": "開候選窗，只列單一個字。"}
 	case "style-tab":

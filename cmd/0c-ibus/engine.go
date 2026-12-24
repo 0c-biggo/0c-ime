@@ -505,8 +505,16 @@ func (e *engine) setTable(items, labels []string, cursor int) {
 	if equalStrings(items, e.table) && cursor == e.tableAt {
 		return
 	}
+	opening := len(e.table) == 0 && len(items) > 0
 	e.table, e.tableAt = items, cursor
-	e.emit("UpdateLookupTable", newLookupTable(items, labels, cursor, e.session != nil && e.session.info["candidate_layout"] == "horizontal"), len(items) > 0)
+	horizontal := e.session != nil && e.session.info["candidate_layout"] == "horizontal"
+	table := newLookupTable(items, alignLabels(labels, horizontal), cursor, horizontal)
+	e.emit("UpdateLookupTable", table, len(items) > 0)
+	if opening {
+		// ibus-ui-gtk3 先套鍵標才套排列方向，方向和上一次不同時會重建畫面、把鍵標變回「1. 2.」
+		// （candidatepanel.vala 的 set_lookup_table_real）。剛打開時再送一次，方向已經相同，鍵標就留得住（#458）。
+		e.emit("UpdateLookupTable", table, true)
+	}
 }
 
 func equalStrings(a, b []string) bool {
@@ -651,6 +659,23 @@ func candidateLabel(it proto.CandidateItem, i int, english bool) string {
 		return " "
 	}
 	return strconv.Itoa((i + 1) % 10)
+}
+
+// alignLabels：候選窗用比例字型畫鍵標，字母的寬度不同（w 寬、f 窄），數字在有些字型也不等寬（GNOME 的
+// Adwaita Sans 的 1 較窄），上下列的候選就對不齊（#458）。直向排列一律用全形字，每個都是一個中文字寬；
+// 橫排不必上下對齊，照舊。
+func alignLabels(labels []string, horizontal bool) []string {
+	if horizontal {
+		return labels
+	}
+	out := make([]string, len(labels))
+	for i, l := range labels {
+		if len(l) == 1 && l[0] > ' ' && l[0] <= '~' {
+			l = string(rune(l[0]) - 0x20 + 0xFF00) // U+FF01–FF5E
+		}
+		out[i] = l
+	}
+	return out
 }
 
 func (e *engine) modeProperty() property {

@@ -103,6 +103,23 @@ inline PanelAux panelAux(const Snapshot &snap, bool clientPreedit) {
     return {"", hint + "　" + page};
 }
 
+// 候選的鍵標。classicui 與 kimpanel 把鍵標直接接在候選前面、用比例字型畫，字母的寬度不同（w 寬、f 窄），
+// 數字在有些字型也不等寬（GNOME 的 Adwaita Sans 的 1 較窄），上下列的候選就對不齊（#458）。
+// 直向排列一律用全形字，每個都是一個中文字寬；橫排不必上下對齊，照舊「1. 」「q. 」。空的鍵標（英文補字）不畫。
+inline std::vector<std::string> candidateLabels(const std::vector<std::string> &keys, bool horizontal) {
+    std::vector<std::string> out;
+    for (const auto &key : keys) {
+        if (!horizontal && key.size() == 1 && key[0] > ' ' && key[0] <= '~') {
+            const unsigned code = 0xFF00u + static_cast<unsigned>(key[0]) - 0x20u; // U+FF01–FF5E
+            out.push_back({static_cast<char>(0xE0u | code >> 12), static_cast<char>(0x80u | (code >> 6 & 0x3Fu)),
+                           static_cast<char>(0x80u | (code & 0x3Fu)), ' '});
+        } else {
+            out.push_back(key.empty() ? std::string() : key + ". ");
+        }
+    }
+    return out;
+}
+
 // 送出文字前要不要先清掉應用程式畫的組字：網址欄位（Fcitx 的 CapabilityFlag::Url）正顯示組字時要。
 //
 // Chrome 網址列在送出的文字後面補上推薦網址並選取它。KWin 送出文字時一併送空組字（text-input-v3 的

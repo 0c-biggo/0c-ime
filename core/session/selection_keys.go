@@ -1,13 +1,15 @@
 package session
 
+import "strings"
+
 // defaultSelectionKeys 是候選窗預設的選字鍵：1..9,0 對應每一頁第 1..10 項。
 const defaultSelectionKeys = "1234567890"
 
-// selectionKeys 回傳實際使用的選字鍵（#112）：SelectionKeys 要剛好是每頁項數（10）個不重複的可見 ASCII 字元
-// （不含大寫，那是 Shift＋字母），否則用預設。設定只開放 1234567890、1234qweras、asdfghjkl;，這裡只防不合用的值。
+// selectionKeys 回傳實際使用的選字鍵（#112）：SelectionKeys 要剛好是每頁項數（或 10）個不重複的可見 ASCII 字元
+// （不含大寫，那是 Shift＋字母），否則用預設。設定只開放 1234567890、1234qweras、asdfghjkl;、qwerasdfzx、asdfzxcvbn，這裡只防不合用的值。
 func (s *Session) selectionKeys() string {
 	keys := s.SelectionKeys
-	if len(keys) != s.pageSize() && !(s.pageSize() == 9 && len(keys) == 10) {
+	if len(keys) != s.pageSize() && len(keys) != 10 {
 		return defaultSelectionKeys[:s.pageSize()]
 	}
 	for i := range len(keys) {
@@ -25,10 +27,12 @@ func (s *Session) selectionKeys() string {
 }
 
 // selectionKeyColumns 是多排候選（含 Emoji）每排最多幾個（#112）：選字鍵分在鍵盤幾排，候選就照著排。
-// 1234qweras 每排 4 個，1234／qwer／as 對上鍵盤三排；1234567890、asdfghjkl; 在同一排，維持 5 個。
-// 一頁照舊 10 個（4／4／2），翻頁不變；顏文字（2 個）與片語（直排）本來就比較少，不受影響。
+// 1234qweras、qwerasdfzx、asdfzxcvbn 每排 4 個，對上鍵盤的排；1234567890、asdfghjkl; 在同一排，維持 5 個。
+// 翻頁照每頁個數，不受欄數影響。顏文字（2 個）與片語（直排）本來就比較少，不受影響。
 func (s *Session) selectionKeyColumns() int {
-	if s.selectionKeys() == "1234qweras" {
+	// 鍵字串已截成每頁個數，只比前幾個。
+	switch keys := s.selectionKeys(); {
+	case strings.HasPrefix(keys, "1234q"), strings.HasPrefix(keys, "qwera"), strings.HasPrefix(keys, "asdfz"):
 		return 4
 	}
 	return 5

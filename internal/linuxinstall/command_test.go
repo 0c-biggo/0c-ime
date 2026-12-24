@@ -173,6 +173,23 @@ func TestRuntimeCheckFollowsTheBundlesNeuralWorker(t *testing.T) {
 	}
 }
 
+// 程式因缺函式庫起不來時（#455），安裝要在換掉舊版前停下，並說出缺哪一個。
+func TestRuntimeCheckNamesTheMissingLibrary(t *testing.T) {
+	f := newFixture(t)
+	f.release.Machine = machine()
+	lookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	run = func(timeout time.Duration, name string, args ...string) (result, error) {
+		if name == "ldd" {
+			return result{Stdout: "\tlibfoo.so.3 => not found\n\tlibc.so.6 => /usr/lib64/libc.so.6 (0x1)\n"}, nil
+		}
+		return result{Code: 127}, nil
+	}
+	err := RuntimeCheck(f.bundle, f.release)
+	if err == nil || !strings.Contains(err.Error(), "缺少函式庫：libfoo.so.3") || !strings.Contains(err.Error(), "結束碼 127") {
+		t.Fatalf("錯誤訊息：%v", err)
+	}
+}
+
 // hasCall：ran 裡有以 prefix 開頭的命令。
 func hasCall(ran [][]string, prefix []string) bool {
 	for _, c := range ran {

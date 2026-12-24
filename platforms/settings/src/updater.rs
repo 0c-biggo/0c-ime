@@ -633,8 +633,14 @@ mod tests {
     fn only_plain_keys_and_values_reach_the_updater() {
         let ok = |k: &str, v: &str| (k.to_string(), v.to_string());
         assert!(validate_pairs(&[ok("selection", "statistical"), ok("fuzzy-z-zh", "select"), ok("document-context", "off")]).is_ok());
-        // 選字鍵（#112）的三個值；asdfghjkl; 是明列放行的含標點值。
-        for keys in ["1234567890", "1234qweras", "asdfghjkl;"] {
+        // 選字鍵（#112、#452）的值；asdfghjkl; 是明列放行的含標點值。
+        for keys in [
+            "1234567890",
+            "1234qweras",
+            "asdfghjkl;",
+            "qwerasdfzx",
+            "asdfzxcvbn",
+        ] {
             assert!(validate_pairs(&[ok("selection-keys", keys)]).is_ok(), "{keys}");
         }
         assert!(validate_pairs(&[ok("selection-keys", "asdfghjk;l")]).is_err());
