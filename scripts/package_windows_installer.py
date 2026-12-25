@@ -118,6 +118,8 @@ def build(args):
         shutil.copyfile(ROOT / 'platforms/windows/installer/setup.nsi', stage / 'setup.nsi')
         readme = 'README-zigen.txt' if product.key else 'README.txt'
         shutil.copyfile(ROOT / 'platforms/windows/installer' / readme, stage / 'README.txt')
+        # 「已安裝的應用程式」顯示的圖示
+        shutil.copyfile(ROOT / 'internal/settingsapp' / ('icon-zigen.ico' if product.key else 'icon.ico'), stage / 'app.ico')
         # 安裝前顯示的使用條款與套件內 TERMS.md 同一份；NSIS 需要含 BOM 的 UTF-8 文字檔。
         (stage / 'terms.txt').write_bytes(terms_page(terms))
         # Definitions are derived from validated version/channel/hash, never arbitrary script text.

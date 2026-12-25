@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/core/lexicon"
+	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 	"github.com/0c-biggo/0c-ime/internal/sessiontest"
@@ -230,5 +232,61 @@ func TestRejoinDecidesALoneAbbreviatedInitial(t *testing.T) {
 		if got := spatialCommit(s); !strings.HasSuffix(got, "哈") {
 			t.Errorf("%s: got %q", keys, got)
 		}
+	}
+}
+
+// #418：選詞鎖定前面的字，後面的語言模型分數跟著變，可能要拆開或補上合併。選詞當下格數不能變，否則畫面接回時會讀寫到
+// 選詞前那份格子的外面（用 make test-native-asan 執行會直接報錯）。接回之後才重新決定：fix 的游標在句尾，同一個請求就會
+// 重新合併；從候選窗選時游標不在句尾，其餘的字照選詞前的樣子。兩種送出的都和畫面相同。
+func TestPickKeepsTheMergesAfterIt(t *testing.T) {
+	const merged, split = "話", "哈物" // ㄏㄚㄨ 合成一個音節，或照打的兩個音節
+	for _, c := range []struct{ name, before, after string }{
+		{"would split", merged, split},
+		{"would merge", split, merged},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			words := func() (*lexicon.Mem, *lm.Mem) {
+				lex, sys := sessiontest.Merge()
+				lex.Add(lexicon.Entry{Surface: "妳", Reading: zhuyin.ParseReading("ㄋㄧˇ"), PRW: 1})
+				lex.Add(lexicon.Entry{Surface: split, Reading: zhuyin.ParseReading("ㄏㄚ ㄨˋ"), PRW: 1})
+				sys.SetUni("妳", 1e-6)
+				sys.SetUni(split, 1e-3)
+				sys.SetBi("你", c.before, .5)
+				sys.SetBi("妳", c.after, .99)
+				return lex, sys
+			}
+			check := func(s *touchProbe, step, first, rest string) {
+				t.Helper()
+				want := 0
+				if rest == merged {
+					want = 1
+				}
+				if s.last.Text() != first+rest || s.merged() != want {
+					t.Fatalf("%s: %q %q, want %q, %d merged", step, s.last.Text(), s.Syls, first+rest, want)
+				}
+			}
+			open := func() *touchProbe {
+				s := openTouchProbe(t, words, touchFlags(true), false, mergeOn)
+				touchKeys(s, "ㄋㄧˇㄏㄚㄨ")
+				s.key("'") // 切音節，先把合併決定下來
+				check(s, "before the pick", "你", c.before)
+				return s
+			}
+			sent := func(s *touchProbe, step string) {
+				t.Helper()
+				shown := s.last.Text()
+				if got := s.send(proto.Request{Type: proto.Commit}).Commit; got != shown {
+					t.Errorf("%s: sent %q after showing %q", step, got, shown)
+				}
+			}
+			fix := open()
+			fix.send(proto.Request{Type: proto.Fix, To: 0, Length: 1, Word: "妳"})
+			check(fix, "fix", "妳", c.after)
+			sent(fix, "fix")
+			sel := open()
+			pickFromCandidates(t, sel, 0, 1, "妳")
+			check(sel, "select", "妳", c.before)
+			sent(sel, "select")
+		})
 	}
 }
