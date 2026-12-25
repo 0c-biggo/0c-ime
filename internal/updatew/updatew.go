@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/atomicfile"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 const (
@@ -33,9 +34,9 @@ const (
 	// FailureLimit：同一份 0c-update 連續這麼多次異常就改用上一版；上一版也連續這麼多次異常就改回來。
 	FailureLimit = 3
 
-	UpdaterName  = "0c-update.exe"
-	PreviousName = "0c-update.prev.exe"
-	LauncherName = "0c-updatew.exe"
+	UpdaterName  = product.ID + "-update.exe"
+	PreviousName = product.ID + "-update.prev.exe"
+	LauncherName = product.ID + "-updatew.exe"
 
 	stateSchema = 1
 	maxEvents   = 20
@@ -175,7 +176,7 @@ func (s *State) observe(f files, now time.Time) {
 		return
 	}
 	if s.Fallback != nil {
-		s.event(now, "new_stable", "換上了新的 0c-update，改回執行它")
+		s.event(now, "new_stable", "換上了新的 "+product.ID+"-update，改回執行它")
 		s.Retry = true
 	}
 	s.Stable, s.Failures, s.Fallback, s.PrevFailures, s.Probe = f.stable, 0, nil, 0, time.Time{}
@@ -244,12 +245,12 @@ func (s *State) record(f files, verb, target string, probe bool, outcome Outcome
 			s.Failures, s.LastOK = 0, now
 			if s.Retry {
 				s.Retry = false
-				s.event(now, "recovered", "新的 0c-update 正常完成，清除退回紀錄")
+				s.event(now, "recovered", "新的 "+product.ID+"-update 正常完成，清除退回紀錄")
 			}
 		case Abnormal:
 			s.Failures++
 			if s.Fallback == nil && s.Failures >= FailureLimit && f.prevUsable() {
-				s.Fallback = &Fallback{Since: now, Reason: fmt.Sprintf("0c-update 連續 %d 次異常，最後一次：%s", s.Failures, detail), Prev: f.prev}
+				s.Fallback = &Fallback{Since: now, Reason: fmt.Sprintf(product.ID+"-update 連續 %d 次異常，最後一次：%s", s.Failures, detail), Prev: f.prev}
 				s.PrevFailures, s.Retry = 0, false
 				s.event(now, "fallback", s.Fallback.Reason)
 			}
@@ -258,7 +259,7 @@ func (s *State) record(f files, verb, target string, probe bool, outcome Outcome
 	}
 	if probe {
 		if outcome == OK && before != nil && after != nil && after.LastSuccess.After(before.LastSuccess) {
-			s.Fallback = &Fallback{Since: now, Reason: fmt.Sprintf("0c-update 自 %s 起查詢更新一直失敗，上一版查得到", before.LastSuccess.Format(time.RFC3339)), Prev: f.prev}
+			s.Fallback = &Fallback{Since: now, Reason: fmt.Sprintf(product.ID+"-update 自 %s 起查詢更新一直失敗，上一版查得到", before.LastSuccess.Format(time.RFC3339)), Prev: f.prev}
 			s.PrevFailures, s.Retry = 0, false
 			s.event(now, "fallback", s.Fallback.Reason)
 		} else {
@@ -272,7 +273,7 @@ func (s *State) record(f files, verb, target string, probe bool, outcome Outcome
 	case Abnormal:
 		s.PrevFailures++
 		if s.Fallback != nil && s.PrevFailures >= FailureLimit {
-			s.event(now, "fallback_ended", fmt.Sprintf("上一版也連續 %d 次異常，改回執行目前的 0c-update：%s", s.PrevFailures, detail))
+			s.event(now, "fallback_ended", fmt.Sprintf("上一版也連續 %d 次異常，改回執行目前的 "+product.ID+"-update：%s", s.PrevFailures, detail))
 			s.Fallback, s.Failures, s.PrevFailures = nil, 0, 0
 		}
 	}

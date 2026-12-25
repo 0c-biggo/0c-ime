@@ -130,7 +130,7 @@ private final class UpdateNotificationPreview: NSObject {
         self.monitor = monitor
         let panel = self.panel ?? NSPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 230),
                                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        panel.title = "靈犀注音更新"
+        panel.title = Product.name + "更新"
         panel.isReleasedWhenClosed = false
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 230))
         let text = NSTextField(wrappingLabelWithString: "通知中的更新版本：\(command[3])\n\n按下『立即安裝』後會重新確認這個版本是否仍可用。請先完成目前組字；更新會等到安全時才執行。")

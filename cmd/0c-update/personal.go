@@ -12,6 +12,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/userlock"
 )
 
@@ -26,7 +27,7 @@ import (
 // userStoreName 是個人資料目錄裡學到的資料（引擎的 -user 一律是這個檔名）。
 const userStoreName = "user.json"
 
-const personalUsage = "用法：0c-update personal reset [-json]（清除學習紀錄；自訂詞彙保留）"
+const personalUsage = "用法：" + product.ID + "-update personal reset [-json]（清除學習紀錄；自訂詞彙保留）"
 
 // errResetBusy：引擎正在交接或組字、或剛好在啟動，暫時清不了；設定程式顯示「稍後再試」。
 var errResetBusy = errors.New("輸入法引擎正在切換，請稍後再試")

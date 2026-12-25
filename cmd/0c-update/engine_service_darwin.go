@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 引擎服務沿用 com.biggo.0c.update 的 RunAtLoad 與每 15 分鐘排程。
@@ -24,7 +26,7 @@ func ensureEngineService(string) {
 		return
 	}
 	if err := spawnResident(); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 引擎沒有啟動（輸入法會在下一個按鍵自己啟動）：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 引擎沒有啟動（輸入法會在下一個按鍵自己啟動）：", err)
 	}
 }
 
@@ -67,11 +69,11 @@ func spawnServiceEngine() error {
 		return err
 	}
 	app := installedApp()
-	server := filepath.Join(app, "Contents/MacOS/0c-server")
+	server := filepath.Join(app, "Contents/MacOS/"+product.ID+"-server")
 	if _, err := os.Stat(server); err != nil {
 		return err
 	}
-	support, runtime := paths().Support, filepath.Join(home, "Library/Caches/0c")
+	support, runtime := paths().Support, filepath.Join(home, product.MacCaches)
 	for _, dir := range []string{support, runtime} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err

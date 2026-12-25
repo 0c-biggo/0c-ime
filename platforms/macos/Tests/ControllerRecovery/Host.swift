@@ -21,6 +21,7 @@ class IMKInputController: NSObject {
     func handle(_ event: NSEvent!, client sender: Any!) -> Bool { false }
     func menu() -> NSMenu! { nil }
     func activateServer(_ sender: Any!) {}
+    func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {}
     func deactivateServer(_ sender: Any!) {}
     func commitComposition(_ sender: Any!) {}
     func hidePalettes() {}
@@ -30,11 +31,14 @@ final class CandidatePanel {
     static var hints: [String] = []
     var choose: ((Int) -> Void)?
     var level = NSWindow.Level.popUpMenu
-    func orderOut(_ sender: Any?) {}
+    /// 目前畫著的快照；收起時是 nil。
+    static var shown: Snapshot?
+    func orderOut(_ sender: Any?) { Self.shown = nil }
     static var compositions: [String] = []
     /// 每次畫出的候選頁與反白（#283）：看方向鍵有沒有真的進到候選窗。
     static var candidates: [(page: Int, highlight: Int)] = []
     func show(_ snapshot: Snapshot, at: NSRect, composition: Bool = false) {
+        Self.shown = snapshot
         if composition { Self.compositions.append(snapshot.text) }
         if let list = snapshot.candidates { Self.candidates.append((list.page, list.highlight)) }
     }

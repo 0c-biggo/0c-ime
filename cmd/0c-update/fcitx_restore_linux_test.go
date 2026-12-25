@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 )
 
@@ -168,7 +169,7 @@ func TestRestoreInputMethodWritesTheProfileAtLoginThenConfirms(t *testing.T) {
 	path := writeRestoreMarker(t, base, zuinRestore{Schema: 1})
 	restoreStuckInputMethod(base, true)
 	b, _ := os.ReadFile(profile)
-	if s.profileAdds != 1 || !zuinItem.Match(b) {
+	if s.profileAdds != 1 || !regexp.MustCompile(`(?m)^\s*Name=zuin\s*$`).Match(b) {
 		t.Fatalf("登入時要把 zuin 寫回 profile：\n%s", b)
 	}
 	todo, ok := readRestoreMarker(t, path)

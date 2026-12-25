@@ -839,6 +839,56 @@ int main(int argc, char **argv) {
         CHECK(client.connected() && !a.pinyin(), "引擎換了排列：聚焦後是注音");
         std::ofstream(home + "/settings.json") << R"({})";
     }
+    {
+        // 靈犀字根：每個輸入框各開自己的種類，互不影響（資料是 scripts/native_toy.go 的 quick.bin、cangjie.bin）。
+        auto restart = [&](const char *settings) {
+            (void)!system((std::string("pkill -f '0c-server -socket ") + argv[1] + "'").c_str());
+            usleep(300 * 1000);
+            std::ofstream(home + "/settings.json") << settings;
+        };
+        restart("{}");
+        zuin::Session zhuyin(client, nullptr), cangjie(client, nullptr), quick(client, nullptr);
+        cangjie.setKind("cangjie");
+        quick.setKind("quick");
+        CHECK(zhuyin.key("j").text() == "ㄨ", "注音不受影響");
+        cangjie.key("h"); cangjie.key("q");
+        auto snap = cangjie.key("i");
+        CHECK(snap.text() == "竹手戈", "倉頡字根 %s", snap.text().c_str());
+        snap = cangjie.key(" ");
+        CHECK(snap.handled && snap.commit == "我" && snap.text().empty(), "倉頡空白送出 %s", snap.commit.c_str());
+        quick.key("h");
+        snap = quick.key("i");
+        CHECK(snap.candidates.size() == 2, "速成滿兩碼列候選 %zu", snap.candidates.size());
+        const std::string word = snap.text();
+        // 引擎重啟：以同一種類重開並重播，組字還在。
+        cangjie.key("d"); cangjie.key("u");
+        restart("{}");
+        snap = quick.key("a");
+        CHECK(snap.reconnected && snap.text() == word + "日", "速成重連後 %s", snap.text().c_str());
+        snap = cangjie.key("p");
+        CHECK(snap.text() == "木山心" && cangjie.key(" ").commit == "想", "倉頡重連後 %s", snap.text().c_str());
+        // 同一個輸入框換種類：不帶走舊的組字與中英模式。
+        CHECK(quick.toggle().english, "速成切到英文");
+        quick.setKind("");
+        CHECK(!quick.english() && quick.key("j").text() == "ㄨ", "換回注音");
+        quick.setKind("cangjie");
+        CHECK(quick.key("a").text() == "日", "再換成倉頡");
+        zhuyin.handle({{"type", "cancel"}});
+        // 開始時是英文，倉頡也一樣。
+        restart(R"({"mode_memory":"native","start_mode":"english"})");
+        zuin::Session start(client, nullptr);
+        start.setKind("cangjie");
+        (void)start.shiftKeys();
+        CHECK(start.activate().english && start.english(), "倉頡開始時英文");
+        // 沒有這個種類就不收字，也不會當成注音打；注音照常。
+        restart("{}");
+        zuin::Session unknown(client, nullptr);
+        unknown.setKind("nosuch");
+        CHECK(!unknown.key("j").ok && unknown.kindUnavailable(), "不支援的種類應放行按鍵");
+        CHECK(zhuyin.key("j").text() == "ㄨ", "注音照常");
+        unknown.setKind("");
+        CHECK(!unknown.kindUnavailable() && unknown.key("j").ok, "換回注音可用");
+    }
     std::filesystem::remove_all(traceDir);
     (void)!system((std::string("pkill -f '0c-server -socket ") + argv[1] + "'").c_str());
     usleep(800 * 1000); // server 結束時會存檔，等它寫完再刪目錄

@@ -9,6 +9,7 @@
 #include "fuzzy.h"
 #include "nine.h"
 #include "spatial.h"
+#include "roots.h"
 
 // 許氏按鍵能改變先前的聲母。暫存到字面文字時把組音器連同退格歷史移交給輸入框。
 typedef struct hsu_history {
@@ -55,6 +56,7 @@ typedef struct {
     size_t reading_count;
     char *note, *display;
     size_t id;
+    double order; // 字根候選的字頻
 } option;
 
 enum { FACES, KAOMOJI, FIRST_SYMBOL };
@@ -159,6 +161,7 @@ struct zc_session {
         int kind;
         bool before;
     } cycle;
+    bool passive_menu; // 收字後自動列出的候選，只接數字與翻頁鍵，其他鍵照常打字
     size_t split; // 多字詞後接單字清單的起點
     bool before;
     unsigned display_columns;
@@ -175,6 +178,7 @@ struct zc_session {
     zc_ranking ranking;
 };
 
+bool zc_needs_charfreq(const zc_options *o); // 單獨打不含聲調的音節時要用詞內字頻
 bool zc_repair_hint(zc_session *s, size_t start);
 bool zc_accept_repair(zc_session *s);
 bool zc_undo_repair(zc_session *s);

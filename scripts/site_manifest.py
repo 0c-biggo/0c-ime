@@ -18,6 +18,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from products import PRODUCTS
+
 ROOT = Path(__file__).resolve().parents[1]
 
 PLATFORMS = {  # 官網顯示順序
@@ -31,7 +33,8 @@ RELEASED_STAGES = ("public-beta", "stable")
 SUMMARY = "### 公開摘要"
 HEADING = re.compile(r"^## (\S+)（(\d{4}-\d{2}-\d{2})，([a-z-]+)）$")
 PLATFORM_PATTERN = "|".join(map(re.escape, PLATFORMS.values()))
-FILE = re.compile(rf"^0c-(?P<version>.+)-(?P<platform>{PLATFORM_PATTERN})(?P<setup>-setup)?\.(?P<ext>tar\.gz|zip|exe|pkg)$")
+FILES = {key: re.compile(rf"^{p.id}-(?P<version>[0-9].*)-(?P<platform>{PLATFORM_PATTERN})(?P<setup>-setup)?\.(?P<ext>tar\.gz|zip|exe|pkg)$")
+         for key, p in PRODUCTS.items()}
 LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 ROLES = ("installer", "archive")
@@ -125,9 +128,9 @@ def lint_notes(entries, go="go", root=ROOT):
         raise ValueError(result.stderr.strip() or f"0c-release notes-lint 失敗（結束碼 {result.returncode}）")
 
 
-def classify(name, version):
+def classify(name, version, product="zhuyin"):
     """回傳 (平台, 'installer'|'archive')；不是官網下載檔時為 None。"""
-    m = FILE.match(name)
+    m = FILES[product].match(name)
     if not m or m["version"] != version:
         return None
     platform, ext = m["platform"], m["ext"]
@@ -144,7 +147,7 @@ def classify(name, version):
     return None
 
 
-def check_platforms(version, platforms):
+def check_platforms(version, platforms, product="zhuyin"):
     """舊版的下載資料（#81）：平台與 installer／archive 的意義同最上層；網址須是該版本 releases/<version>/ 下
     對應角色的檔名，size 為正整數，sha256 為 64 位小寫十六進位。舊版可以只有 archive，每個平台至少一個檔案。
     回傳依官網順序整理過的副本；不合規則時丟出 ValueError。"""
@@ -167,9 +170,9 @@ def check_platforms(version, platforms):
             f = roles[role]
             url, size, digest = (f.get("url"), f.get("size"), f.get("sha256")) if isinstance(f, dict) else (None, None, None)
             name = url.rsplit("/", 1)[-1] if isinstance(url, str) else ""
-            if not (isinstance(url, str) and url.startswith("https://") and f"/releases/{version}/{name}" in url
-                    and classify(name, version) == (platform, role)):
-                raise ValueError(f"{version} 的 {platform} {role} 網址須在 releases/{version}/ 之下且檔名相符：{url}")
+            if not (isinstance(url, str) and url.startswith("https://") and f"/{PRODUCTS[product].releases}{version}/{name}" in url
+                    and classify(name, version, product) == (platform, role)):
+                raise ValueError(f"{version} 的 {platform} {role} 網址須在 {PRODUCTS[product].releases}{version}/ 之下且檔名相符：{url}")
             if type(size) is not int or size <= 0:
                 raise ValueError(f"{version} 的 {platform} {role} 大小須為正整數：{size}")
             if not isinstance(digest, str) or not SHA256.match(digest):
@@ -193,24 +196,24 @@ def known_platforms(history, backfill=None):
     return known
 
 
-def build(feed, uploads, changelog, published, withdrawn_reason=None, history=None, backfill=None):
+def build(feed, uploads, changelog, published, withdrawn_reason=None, history=None, backfill=None, product="zhuyin"):
     """feed：已簽章索引（dict）；uploads：[(檔名, url, sha256, size)]，含索引資產與 --extra；
     changelog：parse_changelog 的結果；published：UTC 時間字串；history：上傳前線上的官網清單（沒有為 None）；
     backfill：{版本: platforms}，由呼叫端提供線上清單尚未列出的舊版本。"""
     version = feed["version"]
     if not changelog or changelog[0]["version"] != version:
-        raise ValueError(f"CHANGELOG.md 最新的已上架版本須為 {version}（目前為 {changelog[0]['version'] if changelog else '無'}）")
+        raise ValueError(f"更新紀錄最新的已上架版本須為 {version}（目前為 {changelog[0]['version'] if changelog else '無'}）")
     stage = release_stage(version, feed["channel"])
     if stage != changelog[0]["stage"]:
         raise ValueError(f"{version} 在 {feed['channel']} 的發布階段應為 {stage}，與 CHANGELOG 的 {changelog[0]['stage']} 不符")
     platforms = {}
     for name, url, digest, size in uploads:
-        kind = classify(name, version)
+        kind = classify(name, version, product)
         if kind is None:
             continue
         platform, role = kind
-        if not url.startswith("https://") or f"/releases/{version}/{name}" not in url:
-            raise ValueError(f"下載網址須在 releases/{version}/ 之下：{url}")
+        if not url.startswith("https://") or f"/{PRODUCTS[product].releases}{version}/{name}" not in url:
+            raise ValueError(f"下載網址須在 {PRODUCTS[product].releases}{version}/ 之下：{url}")
         if role in platforms.setdefault(platform, {}):
             raise ValueError(f"{platform} 的 {role} 重複")
         platforms[platform][role] = {"url": url, "size": int(size), "sha256": digest}
@@ -243,10 +246,10 @@ def build(feed, uploads, changelog, published, withdrawn_reason=None, history=No
     for i, entry in enumerate(changelog):
         entry = {k: v for k, v in entry.items() if k != "platforms"}
         if i > 0 and entry["version"] not in pulled and entry["version"] in known:
-            entry["platforms"] = check_platforms(entry["version"], known[entry["version"]])
+            entry["platforms"] = check_platforms(entry["version"], known[entry["version"]], product)
         entries.append(entry)
     return {
-        "schema": 1, "product": "0c", "channel": feed["channel"], "version": version, "published": published,
+        "schema": 1, "product": PRODUCTS[product].id, "channel": feed["channel"], "version": version, "published": published,
         "withdrawn": withdrawn, "platforms": {k: platforms[k] for k in PLATFORMS.values() if k in platforms},
         "changelog": entries,
     }

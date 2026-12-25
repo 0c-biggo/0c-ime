@@ -177,7 +177,7 @@ func TestFocusInReturnsToZhuyin(t *testing.T) {
 func TestSharedModeFollowsAcrossContexts(t *testing.T) {
 	a, _, sock := newTestEngine(t)
 	stop := serveWith(t, sock, map[string]string{"mode_memory": "shared"}, true)
-	b := &engine{svc: a.svc, path: enginePrefix + "2", session: newSession(a.svc.client, false)}
+	b := &engine{svc: a.svc, path: enginePrefix + "2", session: newSession(a.svc.client, false, "")}
 	a.svc.engines = map[dbus.ObjectPath]*engine{a.path: a, b.path: b}
 	focus(b, true)
 	typeKeys(b, "a")

@@ -1,4 +1,4 @@
-.PHONY: help assets upgrade test-upgrade test-release test-source-release test-sim test-arm64 native-core native-server native-api native-drivers test-native-regression test-native-golden test-native test-native-asan
+.PHONY: help assets upgrade test-zigen test-upgrade test-release test-source-release test-sim test-arm64 native-core native-server native-api native-drivers test-native-regression test-native-golden test-native test-native-asan
 .DEFAULT_GOAL := help
 
 PULL ?= 1
@@ -8,6 +8,7 @@ help:
 	@echo 'make upgrade          更新已安裝的 Linux Fcitx5 輸入法（含 git pull）'
 	@echo 'make upgrade PULL=0   使用目前工作目錄，略過 git pull'
 	@echo 'make test-release     驗證打包與隔離安裝／回復、C 核心對照、神經推論與 ASan／fuzz'
+	@echo 'make test-zigen       靈犀字根（-tags zigen）的編譯檢查與專屬測試'
 	@echo 'make test-source-release  驗證 GitHub 原始碼與模型 tarball 流程'
 	@echo 'make test-arm64       在 arm64（qemu 或 Apple Silicon）跑 core 測試並對照 amd64 的解碼結果'
 	@echo 'make native-core      建置移植中的 C17 靜態函式庫（不切換桌面引擎）'
@@ -38,10 +39,25 @@ test-upgrade:
 test-sim:
 	go test -count=1 -timeout 60m -run TestSimulated ./internal/autoupdate/ -sim.seeds=300 -sim.days=21
 
-NATIVE_OUT ?= build/native
+# 建哪一套輸入法（internal/product）：預設是靈犀注音，PRODUCT=zigen 是靈犀字根（倉頡與速成）。輸出目錄分開，物件不混用。
+PRODUCT ?=
+ifneq ($(filter-out zigen,$(PRODUCT)),)
+$(error PRODUCT 只能是空的（靈犀注音）或 zigen（靈犀字根）)
+endif
+# 靈犀字根和靈犀注音共用程式碼：三個平台都要編得過，再跑只屬於它的測試。
+test-zigen:
+	GOOS=linux $(GO) vet -tags zigen ./cmd/... ./internal/...
+	GOOS=windows CGO_ENABLED=0 $(GO) build -tags zigen -o /dev/null ./cmd/0c-update
+	GOOS=darwin CGO_ENABLED=0 $(GO) build -tags zigen -o /dev/null ./cmd/0c-update
+	$(GO) test -tags zigen -run 'Zigen|HeaderMatches' ./cmd/... ./internal/...
+	$(MAKE) PRODUCT=zigen native-server
+
+PRODUCT_CPPFLAGS := $(if $(PRODUCT),-DZC_PRODUCT_ZIGEN) -Iinternal/product
+PRODUCT_GOFLAGS  := $(if $(PRODUCT),-tags $(PRODUCT))
+NATIVE_OUT ?= build/native$(addprefix -,$(PRODUCT))
 NATIVE_FLAGS = -std=c17 -O2 -Wall -Wextra -pedantic $(CPPFLAGS) $(CFLAGS) $(NATIVE_CFLAGS)
 NATIVE_LIB = $(NATIVE_OUT)/lib0c-core.a
-NATIVE_OBJ = $(addprefix $(NATIVE_OUT)/,binfmt.o unicode.o custom.o custom_edit.o custom_keys.o zhuyin.o nine.o nine_segment.o spatial.o merge.o predict.o output.o zhconv.o pinyin.o zhuyin_keys.o lexicon.o lm.o personal.o store.o learn.o learned.o habits.o english.o mixed.o prune.o charfreq.o fuzzy.o phonetic.o symbols.o palette.o grapheme.o tokens.o punctuate.o sequence.o nbest.o rerank.o engine.o vocab_query.o preedit.o input_style.o literal_tail.o session.o user_json.o yyjson.o adapt.o decode.o repeat.o prefix.o candidates.o)
+NATIVE_OBJ = $(addprefix $(NATIVE_OUT)/,binfmt.o unicode.o custom.o custom_edit.o custom_keys.o zhuyin.o nine.o nine_segment.o spatial.o merge.o predict.o output.o zhconv.o pinyin.o roots.o zigen.o cangjie.o zhuyin_keys.o lexicon.o lm.o personal.o store.o learn.o learned.o habits.o english.o mixed.o prune.o charfreq.o fuzzy.o phonetic.o symbols.o palette.o grapheme.o tokens.o punctuate.o sequence.o nbest.o rerank.o engine.o vocab_query.o preedit.o input_style.o literal_tail.o session.o user_json.o yyjson.o adapt.o decode.o repeat.o prefix.o candidates.o)
 
 native-core: $(NATIVE_LIB)
 
@@ -80,7 +96,7 @@ native-drivers: native-server native-api $(NATIVE_OUT)/0c-server-sync $(NATIVE_O
 NATIVE_DATA = internal/nativedata/data.c internal/nativedata/unseal.c
 NATIVE_HOST = internal/nativedata/files.c internal/nativeneural/worker.c internal/nativeneural/process_posix.c internal/nativeneural/package.c internal/nativeneural/digest.c
 # i386 的 readdir 也可能收到 64 位元目錄偏移量。服務和測試程式統一使用相同的檔案介面。
-NATIVE_HOST_FLAGS = $(NATIVE_FLAGS) -D_FILE_OFFSET_BITS=64 $(NATIVE_JSON_FLAGS) -UNDEBUG -Icore/native -Iinternal/nativeneural -Iinternal/nativedata
+NATIVE_HOST_FLAGS = $(NATIVE_FLAGS) -D_FILE_OFFSET_BITS=64 $(NATIVE_JSON_FLAGS) $(PRODUCT_CPPFLAGS) -UNDEBUG -Icore/native -Iinternal/nativeneural -Iinternal/nativedata
 
 NATIVE_USER = internal/nativeuser/writer.c internal/nativeuser/user_file.c internal/nativeuser/save_schedule.c
 NATIVE_IPC = internal/nativeipc/api.c internal/nativeipc/service.c internal/nativeipc/settings.c internal/nativeipc/ipc.c internal/nativeipc/request.c internal/nativeipc/vocab.c internal/nativeipc/vocab_edit.c internal/nativeipc/vocab_learning.c internal/nativeipc/vocab_query.c internal/nativeipc/snapshot.c internal/nativeipc/unix.c
@@ -88,7 +104,7 @@ NATIVE_SERVICE = $(NATIVE_IPC) $(NATIVE_USER) $(wildcard internal/nativeuser/*.h
 NATIVE_VERSION ?= dev
 native-api:
 	@mkdir -p $(NATIVE_OUT)
-	CGO_ENABLED=0 $(GO) build -o $(NATIVE_OUT)/0c-update ./cmd/0c-update
+	CGO_ENABLED=0 $(GO) build $(PRODUCT_GOFLAGS) -o $(NATIVE_OUT)/0c-update ./cmd/0c-update
 
 NATIVE_CLI_PACKAGES = ./cmd/0c-cli ./cmd/0c-reading-eval ./cmd/0c-cross-eval ./cmd/0c-context-recall-eval ./cmd/0c-context-eval ./cmd/0c-recall-eval ./cmd/0c-incremental-cases ./cmd/0c-single-gate ./cmd/0c-personal-sim ./cmd/0c-personal-eval ./cmd/0c-eval ./cmd/0c-fuzzy-eval
 .PHONY: native-cli test-native-deps
@@ -100,10 +116,10 @@ native-server: $(NATIVE_OUT)/0c-server
 .PHONY: native-version-check
 $(NATIVE_OUT)/server.version: native-version-check
 	@mkdir -p $(NATIVE_OUT)
-	@printf '%s\n' '$(NATIVE_VERSION)' '$(ZC_LIBEXEC)' '$(ZC_SHARE)' > $@.tmp && { cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@; }
+	@printf '%s\n' '$(NATIVE_VERSION)' '$(ZC_LIBEXEC)' '$(ZC_SHARE)' '$(PRODUCT)' > $@.tmp && { cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@; }
 
 $(NATIVE_OUT)/0c-server $(NATIVE_OUT)/0c-server-sync: $(NATIVE_OUT)/server.version $(wildcard cmd/0c-server/native/*.[ch]) \
-		$(NATIVE_SERVICE) $(NATIVE_HOST) internal/nativeneural/supervisor.c $(wildcard internal/nativeneural/*.h)
+		$(NATIVE_SERVICE) $(NATIVE_HOST) internal/nativeneural/supervisor.c $(wildcard internal/nativeneural/*.h) internal/product/product.h
 	$(CC) $(NATIVE_HOST_FLAGS) -Iinternal/nativeipc -Iinternal/nativeuser $(if $(filter 0c-server-sync,$(@F)),-DZC_E2E_TEST) '-DZC_BUILD_VERSION="$(NATIVE_VERSION)"' '-DZC_SYSTEM_LIBEXECDIR="$(ZC_LIBEXEC)"' '-DZC_SYSTEM_DATADIR="$(ZC_SHARE)"' -pthread $(filter %.c,$^) $(NATIVE_LIB) $(LDFLAGS) -lm -o $@
 
 $(NATIVE_OUT)/ipc: internal/nativecheck/testdata/ipc.c $(NATIVE_SERVICE)
@@ -239,8 +255,8 @@ PAIRING_LOCK ?= models/pairing.lock.json
 MODEL_DOWNLOAD ?= 1
 comma := ,
 
-ZC_LIBEXEC   := $(LIBEXECDIR)/0c
-ZC_SHARE     := $(DATAROOTDIR)/0c
+ZC_LIBEXEC   := $(LIBEXECDIR)/0c$(addprefix -,$(PRODUCT))
+ZC_SHARE     := $(DATAROOTDIR)/0c$(addprefix -,$(PRODUCT))
 SYSBUILD     := build/system
 GO_MODULE    := $(shell $(GO) list -m 2>/dev/null)
 GO_LDFLAGS   := -X main.buildVersion=$(VERSION) -X $(GO_MODULE)/internal/installs.LibexecDir=$(ZC_LIBEXEC) \

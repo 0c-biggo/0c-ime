@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 	"github.com/godbus/dbus/v5"
 )
@@ -22,9 +24,8 @@ import (
 // 外殼的 addon 設定（安裝工具 internal/linuxinstall 寫入）與外殼本身。新版的 Library 是外殼的絕對路徑，Fcitx5 不必設定
 // FCITX_ADDON_DIRS（#92、#93）；0.1.0-dev.59 以前寫相對的 lib0c，要靠 environment.d 的 FCITX_ADDON_DIRS。
 const (
-	fcitxAddonConf  = ".local/share/fcitx5/addon/0c.conf"
-	fcitxShellLib   = ".local/lib/fcitx5/lib0c.so"
-	legacyShellLib  = ".local/lib/fcitx5/libzuin.so" // 0.1.0-dev.15 以前的外殼
+	fcitxAddonConf  = ".local/share/fcitx5/addon/" + product.ID + ".conf"
+	fcitxShellLib   = ".local/lib/fcitx5/lib" + product.ID + ".so"
 	fcitxAddonDirs  = "FCITX_ADDON_DIRS"
 	fcitxUserAddons = ".local/lib/fcitx5"
 )
@@ -119,7 +120,7 @@ func shellMapped() bool {
 	return err != nil || mapsShell(data)
 }
 
-// mapsShell：/proc/PID/maps 裡有任何路徑的 lib0c.so 或 libzuin.so（含 deleted）。
+// mapsShell：/proc/PID/maps 裡有任何路徑的外殼（product.LinuxShells，含 deleted）。
 func mapsShell(data []byte) bool {
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
@@ -127,7 +128,7 @@ func mapsShell(data []byte) bool {
 			continue
 		}
 		name := filepath.Base(strings.TrimSuffix(strings.Join(fields[5:], " "), " (deleted)"))
-		if name == filepath.Base(fcitxShellLib) || name == filepath.Base(legacyShellLib) {
+		if slices.Contains(product.LinuxShells, name) {
 			return true
 		}
 	}
@@ -162,7 +163,7 @@ func (p *system) installUnusedShell(ctx context.Context, root string, r *update.
 			return false, err
 		}
 		afterInstall()
-		fmt.Printf("已安裝 %s；目前的 Fcitx5 沒有在使用靈犀注音，登出再登入後生效。\n", r.Version)
+		fmt.Printf("已安裝 %s；目前的 Fcitx5 沒有在使用"+product.Name+"，登出再登入後生效。\n", r.Version)
 	}
 	return true, nil
 }
@@ -181,17 +182,17 @@ func currentGroup(ctx context.Context, conn *dbus.Conn) (group, layout string, i
 	return
 }
 
-func hasZuin(items []groupItem) bool {
+func hasOurs(items []groupItem) bool {
 	for _, item := range items {
-		if item.Name == "zuin" {
+		if product.IsFcitx(item.Name) {
 			return true
 		}
 	}
 	return false
 }
 
-// liveGroupHasZuin：執行中 Fcitx5 目前的輸入法群組裡有沒有靈犀注音。
-func liveGroupHasZuin() (bool, error) {
+// liveGroupHasOurs：執行中 Fcitx5 目前的輸入法群組裡有沒有靈犀的輸入法。
+func liveGroupHasOurs() (bool, error) {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return false, err
@@ -200,10 +201,10 @@ func liveGroupHasZuin() (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, _, items, err := currentGroup(ctx, conn)
-	return err == nil && hasZuin(items), err
+	return err == nil && hasOurs(items), err
 }
 
-// addInputMethodLive 把 zuin 加進執行中 Fcitx5 目前的輸入法群組（Fcitx5 自己存回 profile）；已有時不動。
+// addInputMethodLive 把 zuin 加進執行中 Fcitx5 目前的輸入法群組（Fcitx5 自己存回 profile）；已有靈犀的輸入法時不動。
 // 只在外殼已載入時呼叫：Fcitx5 會略過還沒載入的輸入法，加了也不會出現。
 func addInputMethodLive() error {
 	conn, err := dbus.ConnectSessionBus()
@@ -217,10 +218,10 @@ func addInputMethodLive() error {
 	if err != nil {
 		return err
 	}
-	if hasZuin(items) {
+	if hasOurs(items) {
 		return nil
 	}
-	items = append(items, groupItem{Name: "zuin"})
+	items = append(items, groupItem{Name: product.InputMethods[0].Fcitx})
 	if err = controller(ctx, conn, "SetInputMethodGroupInfo", group, layout, items).Err; err != nil {
 		return err
 	}
@@ -234,10 +235,10 @@ func verifyInputMethod(ctx context.Context, conn *dbus.Conn, group string) error
 	if err := controller(ctx, conn, "InputMethodGroupInfo", group).Store(&layout, &items); err != nil {
 		return err
 	}
-	if hasZuin(items) {
+	if hasOurs(items) {
 		return nil
 	}
-	return fmt.Errorf("Fcitx5 沒有保留靈犀注音")
+	return fmt.Errorf("Fcitx5 沒有保留" + product.Name)
 }
 
 // zuinRestoreMarker 是安裝工具（internal/linuxinstall）在 #93 卡住狀態安裝外殼時留下的一次性待辦（相對個人資料目錄）：
@@ -258,7 +259,7 @@ var (
 	restoreFcitxPids  = fcitxProcesses
 	restoreShellReady = func() bool { return shellLoaded(fcitxShellLib) }
 	restoreProfileAdd = addInputMethod
-	restoreLiveHas    = liveGroupHasZuin
+	restoreLiveHas    = liveGroupHasOurs
 	restoreLiveAdd    = addInputMethodLive
 	currentBootID     = func() string {
 		b, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
@@ -292,7 +293,7 @@ func restoreStuckInputMethod(base string, atLogin bool) {
 			return
 		}
 		if err = restoreProfileAdd(); err != nil {
-			fmt.Fprintln(os.Stderr, "0c-update: 把靈犀注音加回輸入法清單失敗，稍後再試：", err)
+			fmt.Fprintln(os.Stderr, product.ID+"-update: 把"+product.Name+"加回輸入法清單失敗，稍後再試：", err)
 			return
 		}
 		todo.ProfileBoot = currentBootID()
@@ -306,17 +307,17 @@ func restoreStuckInputMethod(base string, atLogin bool) {
 	}
 	has, err := restoreLiveHas()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 查詢 Fcitx5 輸入法清單失敗，稍後再試：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 查詢 Fcitx5 輸入法清單失敗，稍後再試：", err)
 		return
 	}
 	if !has && (todo.ProfileBoot == "" || todo.ProfileBoot != currentBootID()) {
 		if err = restoreLiveAdd(); err != nil {
-			fmt.Fprintln(os.Stderr, "0c-update: 把靈犀注音加回輸入法清單失敗，稍後再試：", err)
+			fmt.Fprintln(os.Stderr, product.ID+"-update: 把"+product.Name+"加回輸入法清單失敗，稍後再試：", err)
 			return
 		}
-		fmt.Fprintln(os.Stderr, "0c-update: 已把靈犀注音加回 Fcitx5 的輸入法清單")
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 已把"+product.Name+"加回 Fcitx5 的輸入法清單")
 	}
 	if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
-		fmt.Fprintln(os.Stderr, "0c-update: 清除待辦失敗：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 清除待辦失敗：", err)
 	}
 }

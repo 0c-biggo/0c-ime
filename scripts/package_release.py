@@ -18,6 +18,7 @@ from collect_notices import collect
 from linux_install_helpers import digest, regular, verify
 from pairing_lock import pairing_lock
 import hf_models
+from products import PRODUCTS, product_option
 
 PAIRING_LOCK_NAME = "pairing.lock.json"
 
@@ -53,19 +54,24 @@ def copy_licenses(stage):
 RELEASE_DOC_FILES = ("INSTALL.md", "PRIVACY.md", "UPDATING.md")
 
 
-def check_release_docs(directory):
+def release_doc_files(product=None):
+    """安裝與更新說明寫的是靈犀注音；靈犀字根的套件只附隱私說明。"""
+    return ("PRIVACY.md",) if product and product.key else RELEASE_DOC_FILES
+
+
+def check_release_docs(directory, product=None):
     if directory is None:
         raise ValueError("完整安裝包需要 --release-docs 指定安裝說明、隱私與更新文件")
     directory = Path(directory)
-    for name in RELEASE_DOC_FILES:
+    for name in release_doc_files(product):
         if not regular(directory / name).read_text(encoding="utf-8").strip():
             raise ValueError(f"安裝包文件不可為空：{name}")
     return directory
 
 
-def copy_release_docs(directory, stage):
-    directory = check_release_docs(directory)
-    for name in RELEASE_DOC_FILES:
+def copy_release_docs(directory, stage, product=None):
+    directory = check_release_docs(directory, product)
+    for name in release_doc_files(product):
         shutil.copy2(directory / name, stage / name)
 
 
@@ -270,10 +276,22 @@ def prepare_data_manifest(data, neural=None, *, go=None):
     return new
 
 
-def prepare_shipped_data(data, neural=None, *, public=True, go=None):
+def compile_zigen(data, go):
+    """用出貨副本的字典編出倉頡、速成的子包。每次重編，不沿用資料包裡可能配舊字典的那一份。"""
+    target = data / "zigen"
+    if target.is_symlink() or target.exists() and not target.is_dir():
+        raise ValueError("字根資料包必須是一般目錄")
+    if target.is_dir():
+        shutil.rmtree(target)
+    subprocess.run([go, "run", "./cmd/0c-zigen", "-data", str(data.resolve())], cwd=ROOT, check=True)
+
+
+def prepare_shipped_data(data, neural=None, *, public=True, go=None, product="zhuyin"):
     """Keep all source records and update bindings only for repacked desktop data."""
     check_data(data, public)
     shipped = prepare_data_manifest(data, neural, go=go)
+    if product == "zigen":
+        compile_zigen(data, go)
     if neural is not None and go is not None:
         lock = Path(neural) / PAIRING_LOCK_NAME
         content = pairing_lock(shipped)
@@ -315,26 +333,45 @@ def check_linux_elf(program, machine):
         raise ValueError(f"不是 {machine} 的 Linux 執行檔：{program}")
 
 
-def add_settings(stage, directory, machine=None):
+def add_settings(stage, directory, machine=None, product="zhuyin"):
     """附上預先建好的設定程式（scripts/build_settings_linux.py 的輸出：0c-settings 與 NOTICES.txt）。
 
     不在打包機上建置：Tauri 需要 Rust 與 WebKitGTK 開發套件，這些只放在建置容器裡。回傳要接在第三方聲明
     後面的授權文字。檔案必須是這個套件的 CPU 架構的 ELF，避免把錯的二進位打進去。
     """
     machine = machine or platform.machine()
-    program = regular(Path(directory) / "0c-settings")
+    name = PRODUCTS[product].id + "-settings"
+    program = regular(Path(directory) / name)
     notices = regular(Path(directory) / "NOTICES.txt").read_text(encoding="utf-8")
     if not notices.strip():
         raise ValueError("設定程式缺少第三方授權聲明")
     check_linux_elf(program, machine)
-    target = stage / "bin/0c-settings"
+    target = stage / "bin" / name
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(program, target)
     target.chmod(0o755)
     return notices
 
 
+def server_smoke(server, data, product, go):
+    """用套件裡的引擎與字典各打一個字。"""
+    if not product.key:
+        subprocess.run([go, "run", "./cmd/0c-cli", "-server", server, "-data", str(data)],
+                       cwd=ROOT, input="", text=True, stdout=subprocess.DEVNULL, check=True)
+        return
+    for kind, keys, want in (("cangjie", "hqi", "我"), ("quick", "hi", "的")):
+        lines = [{"Layout": "pinyin", "SelectionKeys": "1234567890", "Kind": kind, "NoLearning": True},
+                 *({"type": "key", "key": key} for key in keys)]
+        out = subprocess.run([server, "-stdio", str(data)], input="".join(json.dumps(line) + "\n" for line in lines),
+                             encoding="utf-8", stdout=subprocess.PIPE, check=True).stdout
+        if want not in out:
+            raise ValueError(f"套件的引擎打不出「{want}」（{kind} {keys}）：{out[-400:]}")
+
+
 def build(args):
+    product = PRODUCTS[args.product]
+    if product.key and args.neural:
+        raise ValueError(product.name + "沒有神經選字，不附模型")
     if sys.platform != "linux":
         raise ValueError("目前僅提供 Linux 原生建置")
     if not valid_version(args.version):
@@ -343,7 +380,7 @@ def build(args):
     data = args.data.resolve()
     manifest = check_data(data, public)
     check_licenses()
-    release_docs = check_release_docs(getattr(args, "release_docs", None))
+    release_docs = check_release_docs(getattr(args, "release_docs", None), product)
     if public:
         dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True)
         if dirty.strip():
@@ -355,7 +392,7 @@ def build(args):
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine)
     if not arch:
         raise ValueError("目前只支援 Linux amd64 與 arm64 原生建置")
-    name = f"0c-{args.version}-linux-{arch}" + ("-preview" if args.preview else "")
+    name = f"{product.id}-{args.version}-linux-{arch}" + ("-preview" if args.preview else "")
     archive = args.out / (name + ".tar.gz")
     if archive.exists() or archive.with_suffix(archive.suffix + ".sha256").exists():
         raise ValueError(f"輸出已存在，請使用新版本或新目錄：{archive}")
@@ -369,28 +406,34 @@ def build(args):
         # 在套件專用目錄建置，避免拿到開發版、其他版本或測試用的引擎與外殼。
         addon = Path(temp) / "fcitx"
         native = Path(temp) / "native"
-        subprocess.run(["make", f"BUILD={addon}", f"SHELL_VERSION={args.version}", str(addon / "lib0c.so")],
+        subprocess.run(["make", f"BUILD={addon}", f"SHELL_VERSION={args.version}", f"PRODUCT={product.key}",
+                        str(addon / f"lib{product.id}.so")],
                        cwd=PLATFORM, check=True)
         subprocess.run(["make", f"NATIVE_OUT={native}", f"NATIVE_VERSION={server_version(args, '0c-server')}",
-                        "native-server"], cwd=ROOT, check=True)
-        copy(native / "0c-server", "bin/0c-server")
-        for binary in ("0c-trace", "0c-update", "0c-ibus", "0c-mcp"):
-            target = stage / "bin" / binary
+                        f"PRODUCT={product.key}", "native-server"], cwd=ROOT, check=True)
+        copy(native / "0c-server", f"bin/{product.id}-server")
+        for binary in ("0c-trace", "0c-update", "0c-ibus", *(() if product.key else ("0c-mcp",))):  # 字根版沒有自訂詞彙
+            target = stage / "bin" / binary.replace("0c", product.id, 1)
             target.parent.mkdir(exist_ok=True)
-            tags = ["-tags", "e2etest"] if args.e2etest and binary == "0c-update" else []
+            tags = product.tags + (["e2etest"] if args.e2etest and binary == "0c-update" else [])
+            tags = ["-tags", ",".join(tags)] if tags else []
             # 0c-update 也是一行安裝下載的 bootstrap，靜態連結才能在各發行版直接執行；
             # IBus 外殼由 ibus-daemon 啟動，同樣不依賴系統的 C 函式庫；0c-mcp 由使用者的 AI 工具啟動（#126）。
             env = dict(os.environ, CGO_ENABLED="0") if binary in ("0c-update", "0c-ibus", "0c-mcp") else None
             subprocess.run([args.go, "build", "-trimpath", *tags, "-ldflags", f"-X main.buildVersion={server_version(args, binary)}", "-o", str(target),
                             f"./cmd/{binary}"], cwd=ROOT, env=env, check=True)
-        copy(addon / "lib0c.so", "lib/lib0c.so")
-        for program in [*sorted((stage / "bin").iterdir()), stage / "lib/lib0c.so"]:
+        library = f"lib{product.id}.so"
+        copy(addon / library, "lib/" + library)
+        for program in [*sorted((stage / "bin").iterdir()), stage / "lib" / library]:
             check_linux_elf(program, machine)
-        settings_notices = add_settings(stage, args.settings, machine) if args.settings else ""
-        for filename in ("0c-addon.conf", "0c-im.conf"):
+        settings_notices = add_settings(stage, args.settings, machine, args.product) if args.settings else ""
+        configs, icons = ("0c-addon.conf", "0c-im.conf", "kimpanel-spacing.js"), ("0c-zhuyin.svg", "0c-english.svg")
+        if product.key:
+            configs = ("0c-zigen-addon.conf", "0c-cangjie.conf", "0c-quick.conf")
+            icons = ("0c-zigen-cangjie.svg", "0c-zigen-quick.svg", "0c-zigen-english.svg")
+        for filename in configs:
             copy(PLATFORM / filename, "config/" + filename)
-        copy(PLATFORM / "kimpanel-spacing.js", "config/kimpanel-spacing.js")
-        for filename in ("0c-zhuyin.svg", "0c-english.svg"):
+        for filename in icons:
             copy(PLATFORM / "icons" / filename, "icons/" + filename)
         for filename in DATA_FILES:
             copy(data / filename, "data/" + filename)
@@ -398,24 +441,24 @@ def build(args):
         if args.neural:
             copy_neural(args.neural, stage)
             check_linux_elf(stage / "neural/0c-neural", machine)
-        prepare_shipped_data(stage / "data", stage / "neural" if args.neural else None, public=public, go=args.go)
+        prepare_shipped_data(stage / "data", stage / "neural" if args.neural else None, public=public, go=args.go, product=args.product)
         if args.neural:  # #180：出貨字典的模型配對清單（官網套件內建模型，用不到下載；每個出貨字典都有一份）
             if public:  # 公開包內建 Hugging Face 公開版，配對結果就是這份 pairing.lock
                 hf_models.check_shipped(stage / "neural", stage / "data", compact_select=args.compact_select)
-        copy(ROOT / "scripts/install_package.py", "install.py")
-        copy_release_docs(release_docs, stage)
+        if not product.key:  # install.py 只給靈犀注音 0.2.18 以前的更新器；字根版沒有那些版本
+            copy(ROOT / "scripts/install_package.py", "install.py")
+        copy_release_docs(release_docs, stage, product)
         copy_licenses(stage)
         (stage / "THIRD_PARTY_NOTICES.txt").write_text(
             collect(f"linux-{arch}", stage / "neural" if args.neural else None, go=args.go) + ("\n" + settings_notices if settings_notices else ""),
             encoding="utf-8")
         if not public:
             (stage / "PREVIEW.txt").write_text("內部驗證包，非公開發行版。\n")
-        subprocess.run([str(stage / "bin/0c-server"), "-h"], check=True)
-        subprocess.run([str(stage / "bin/0c-server"), "-check-data", "-data", str(stage / "data")], check=True)
-        subprocess.run([args.go, "run", "./cmd/0c-cli", "-server", str(stage / "bin/0c-server"),
-                        "-data", str(stage / "data")],
-                       cwd=ROOT, input="", text=True, stdout=subprocess.DEVNULL, check=True)
-        release = {"schema": 1, "product": "0c", "name": "靈犀注音", "version": args.version,
+        server = str(stage / "bin" / (product.id + "-server"))
+        subprocess.run([server, "-h"], check=True)
+        subprocess.run([server, "-check-data", "-data", str(stage / "data")], check=True)
+        server_smoke(server, stage / "data", product, args.go)
+        release = {"schema": 1, "product": product.id, "name": product.name, "version": args.version,
                    "channel": "internal-preview" if args.preview else "public-beta",
                    "revision": revision, "dirty": dirty, "machine": machine,
                    "os": "linux", "arch": arch,
@@ -423,7 +466,10 @@ def build(args):
                    "data_format": manifest["format"], "data_manifest_sha256": digest(stage / "data/manifest.json"),
                    "files": {str(p.relative_to(stage)): digest(p) for p in sorted(stage.rglob("*")) if p.is_file()}}
         (stage / "release.json").write_text(json.dumps(release, ensure_ascii=False, indent=2) + "\n")
-        verify(stage)
+        if product.key:  # verify 是靈犀注音 make upgrade 用的 Python 版清單；字根版由套件自己的 0c-zigen-update 核對
+            subprocess.run([str(stage / "bin" / (product.id + "-update")), "verify", "-bundle", str(stage)], check=True)
+        else:
+            verify(stage)
         (stage / "SHA256SUMS").write_text("".join(f"{digest(p)}  {p.relative_to(stage)}\n"
                                                   for p in sorted(stage.rglob("*")) if p.is_file() and p.name != "SHA256SUMS"))
         temporary = Path(temp) / archive.name
@@ -442,7 +488,8 @@ def build(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="建立靈犀注音 Linux 完整套件；不安裝、不上傳")
+    parser = argparse.ArgumentParser(description="建立靈犀注音或靈犀字根的 Linux 完整套件；不安裝、不上傳")
+    product_option(parser)
     parser.add_argument("--release-docs", required=True, type=Path, help="外部文件目錄，須含 INSTALL.md、PRIVACY.md、UPDATING.md")
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--version", required=True)

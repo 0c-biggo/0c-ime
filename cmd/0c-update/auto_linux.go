@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 	"github.com/0c-biggo/0c-ime/internal/installs"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/godbus/dbus/v5"
 )
 
@@ -31,11 +33,11 @@ func runtimeDir() string {
 }
 
 func dialEngine(timeout time.Duration) (net.Conn, error) {
-	return net.DialTimeout("unix", filepath.Join(runtimeDir(), "0c", "0c.sock"), timeout)
+	return net.DialTimeout("unix", filepath.Join(runtimeDir(), product.LinuxRuntime), timeout)
 }
 
 func coreLayout() (autoupdate.CoreLayout, bool) {
-	return autoupdate.CoreLayout{Server: "bin/0c-server", Update: "bin/0c-update", Settings: "bin/0c-settings"}, true
+	return autoupdate.CoreLayout{Server: "bin/" + product.ID + "-server", Update: "bin/" + product.ID + "-update", Settings: "bin/" + product.ID + "-settings"}, true
 }
 
 // Linux 自動完整安裝使用組字保護、引擎交接與 Fcitx5 重載，不需要登出。
@@ -54,8 +56,7 @@ func deferShell() bool {
 			continue
 		}
 		comm, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "comm"))
-		switch strings.TrimSpace(string(comm)) {
-		case "fcitx5", "0c-server", "zuin-server":
+		if name := strings.TrimSpace(string(comm)); name == "fcitx5" || slices.Contains(product.LinuxServers, name) {
 			return true
 		}
 	}
@@ -81,7 +82,7 @@ func startEngine(string) error {
 		if err == nil {
 			return nil
 		}
-		fmt.Fprintln(os.Stderr, "0c-update: 改為直接啟動引擎：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 改為直接啟動引擎：", err)
 	}
 	return spawnEngineDirect(server, args...)
 }
@@ -116,8 +117,8 @@ func startEngineUnit(server string, args ...string) error {
 // IOSchedulingClass：沿用 manager 的一般優先權（使用者也無權調低 nice 值，指定 0 反而可能失敗）。
 func engineUnitArgs(server string, now time.Time, getenv func(string) string, serverArgs ...string) []string {
 	args := []string{"--user", "--collect", "--quiet",
-		"--unit=0c-server-" + strconv.FormatInt(now.UnixNano(), 10),
-		"--description=靈犀注音引擎"}
+		"--unit=" + product.ID + "-server-" + strconv.FormatInt(now.UnixNano(), 10),
+		"--description=" + product.Name + "引擎"}
 	for _, k := range []string{"HOME", "XDG_RUNTIME_DIR"} {
 		if v := getenv(k); v != "" {
 			args = append(args, "--setenv="+k+"="+v)
@@ -224,7 +225,7 @@ func sendNotice(obj dbus.BusObject, n autoupdate.Notice, actions []string) (uint
 	if len(actions) > 0 {
 		expire = 0 // 需要使用者確認的通知不自行消失，直到按下或關閉
 	}
-	err := obj.Call(notifyName+".Notify", 0, "靈犀注音", uint32(0), "input-keyboard", n.Title, n.Body,
+	err := obj.Call(notifyName+".Notify", 0, product.Name, uint32(0), "input-keyboard", n.Title, n.Body,
 		actions, map[string]dbus.Variant{}, expire).Store(&id)
 	return id, err
 }
@@ -328,7 +329,7 @@ func noticeWithActions(ctx context.Context, n autoupdate.Notice, actions []strin
 	}
 }
 
-const unitName = "0c-update"
+const unitName = product.ID + "-update"
 
 func unitDir() string {
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
@@ -351,7 +352,7 @@ func installSchedule(base string) error {
 		return err
 	}
 	service := fmt.Sprintf(`[Unit]
-Description=靈犀注音自動更新
+Description=`+product.Name+`自動更新
 After=network-online.target
 
 [Service]
@@ -364,7 +365,7 @@ IOSchedulingClass=idle
 TimeoutStartSec=30min
 `, systemdQuote(stable))
 	timer := fmt.Sprintf(`[Unit]
-Description=靈犀注音自動更新排程
+Description=`+product.Name+`自動更新排程
 
 [Timer]
 OnStartupSec=5min
@@ -376,7 +377,7 @@ WantedBy=timers.target
 `, int(scheduleEvery(base).Seconds()))
 	// 登入單元：使用者管理員啟動（登入）時、圖形工作階段之前，完成排定的外殼更新。
 	login := fmt.Sprintf(`[Unit]
-Description=靈犀注音登入時完成排定的更新
+Description=`+product.Name+`登入時完成排定的更新
 Before=graphical-session-pre.target xdg-desktop-autostart.target
 
 [Service]
@@ -405,7 +406,7 @@ WantedBy=default.target
 			return fmt.Errorf("systemctl --user %s：%s (%w)", strings.Join(args, " "), bytes.TrimSpace(out), err)
 		}
 	}
-	fmt.Println("已建立自動更新排程（systemd user timer 0c-update.timer）")
+	fmt.Println("已建立自動更新排程（systemd user timer " + product.ID + "-update.timer）")
 	return nil
 }
 
@@ -441,14 +442,14 @@ func fcitxRunning() bool { return processRunning("fcitx5") }
 // 目前桌面跑的是 IBus（Ubuntu／GNOME 預設）且套件帶有 IBus 外殼時用 IBus；都沒在跑時看裝了哪一個。
 func inputFramework() string {
 	ibusShell := false
-	if _, err := os.Stat(homePath(ibusShellPath)); err == nil {
+	if _, err := os.Stat(ibusShellProgram()); err == nil {
 		ibusShell = true
 	}
 	_, err := exec.LookPath("fcitx5")
 	fcitxInstalled := err == nil
 	switch {
 	// 以前用過 Fcitx5 的紀錄（profile、環境變數）只在 Fcitx5 還裝著時才算數。
-	case fcitxRunning(), fcitxInstalled && (fcitxHasZuin() || os.Getenv("GTK_IM_MODULE") == "fcitx"):
+	case fcitxRunning(), fcitxInstalled && (fcitxHasOurs() || os.Getenv("GTK_IM_MODULE") == "fcitx"):
 		return "fcitx"
 	case ibusShell && (processRunning("ibus-daemon") || os.Getenv("GTK_IM_MODULE") == "ibus"):
 		return frontendIBus
@@ -462,13 +463,16 @@ func inputFramework() string {
 	return ""
 }
 
-// fcitxHasZuin：這位使用者的 Fcitx5 輸入法清單已有靈犀注音（之前就以 Fcitx5 使用）。
-func fcitxHasZuin() bool {
+// fcitxHasOurs：這位使用者的 Fcitx5 輸入法清單已有靈犀注音（之前就以 Fcitx5 使用）。
+func fcitxHasOurs() bool {
 	b, err := os.ReadFile(fcitxProfilePath())
-	return err == nil && zuinItem.Match(b)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(product.InputMethods, func(m product.InputMethod) bool {
+		return regexp.MustCompile(`(?m)^\s*Name=` + m.Fcitx + `\s*$`).Match(b)
+	})
 }
-
-var zuinItem = regexp.MustCompile(`(?m)^\s*Name=zuin\s*$`)
 
 // fcitxProfilePath 是這位使用者的 Fcitx5 輸入法清單。
 func fcitxProfilePath() string {
@@ -486,6 +490,9 @@ func processRunning(name string) bool {
 // setupInputMethod 在首次安裝後設定輸入法框架並告訴使用者下一步：IBus 立即登錄，不必登出；
 // Fcitx5 把靈犀注音加入輸入法清單（Fcitx5 執行中時改在下次登入、桌面啟動前加入）。
 func setupInputMethod(base string) error {
+	if product.Zigen {
+		return setupByChoice()
+	}
 	switch inputFramework() {
 	case frontendIBus:
 		return setupIBus()
@@ -509,11 +516,43 @@ func setupInputMethod(base string) error {
 		fmt.Printf("\n目前的輸入法框架是 %s。請執行 `im-config -n fcitx5`（或在系統設定改用 Fcitx5），再登出並重新登入。\n", im)
 	}
 	if live {
-		fmt.Println("\n安裝完成。Fcitx5 已載入「靈犀注音」並加入輸入法清單，不必登出；按 Ctrl+Space 切換。")
+		fmt.Println("\n安裝完成。Fcitx5 已載入「" + product.Name + "」並加入輸入法清單，不必登出；按 Ctrl+Space 切換。")
 	} else {
-		fmt.Println("\n安裝完成。請登出再登入，然後在 Fcitx5 切換到「靈犀注音」（預設 Ctrl+Space）。")
+		fmt.Println("\n安裝完成。請登出再登入，然後在 Fcitx5 切換到「" + product.Name + "」（預設 Ctrl+Space）。")
 	}
-	fmt.Println("更新會自動進行；版本、更新與設定在 Fcitx5 工作列圖示的「靈犀注音」選單。")
+	fmt.Println("更新會自動進行；版本、更新與設定在 Fcitx5 工作列圖示的「" + product.Name + "」選單。")
+	return nil
+}
+
+// setupByChoice 是靈犀字根首次安裝後的步驟：倉頡、速成只登記，不替使用者加進清單。現在就能加入時打開設定程式
+// （總覽最上面是兩個「加入」按鈕），不行時說明要先做什麼。
+func setupByChoice() error {
+	choose := "在「" + product.Settings + "」加入倉頡或速成"
+	switch inputFramework() {
+	case frontendIBus:
+		cmd := exec.Command(homePath(ibusShellPath), "register")
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("登錄 IBus 失敗：%w", err)
+		}
+	case "":
+		fmt.Println("\n系統尚未安裝 Fcitx5 輸入法框架。請執行下列指令（需要系統管理員密碼），再登出並重新登入：")
+		fmt.Println("  " + fcitxInstallHint())
+		fmt.Println("之後" + choose + "。")
+		return nil
+	default:
+		if im := os.Getenv("GTK_IM_MODULE"); im != "" && im != "fcitx" {
+			fmt.Printf("\n目前的輸入法框架是 %s。請執行 `im-config -n fcitx5`（或在系統設定改用 Fcitx5），再登出並重新登入。\n", im)
+		}
+		if fcitxRunning() && !shellLoaded(fcitxShellLib) {
+			fmt.Println("\n安裝完成。請登出再登入，然後" + choose + "。")
+			return nil
+		}
+	}
+	fmt.Println("\n安裝完成。請" + choose + "，就能切換使用。")
+	if err := openSettings(nil); err != nil {
+		fmt.Println("也可以用指令加入：~/.local/bin/" + product.ID + "-update input-methods add cangjie（速成是 quick）")
+	}
 	return nil
 }
 
@@ -524,8 +563,8 @@ func setupIBus() error {
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("登錄 IBus 失敗：%w", err)
 	}
-	fmt.Println("\n安裝完成。以 Super+空白鍵（或系統的輸入來源切換）切換到「靈犀注音」，右 Shift 切換中英。")
-	fmt.Println("更新會自動進行；版本、更新與設定在頂列輸入法選單的「靈犀注音」項目。")
+	fmt.Println("\n安裝完成。以 Super+空白鍵（或系統的輸入來源切換）切換到「" + product.Name + "」，右 Shift 切換中英。")
+	fmt.Println("更新會自動進行；版本、更新與設定在頂列輸入法選單的「" + product.Name + "」項目。")
 	return nil
 }
 
@@ -547,16 +586,20 @@ func inputSourcePending(string) bool { return false }
 // retryInputMethod：此平台登入時補做就是 addInputMethod，不分是不是背景排程（macOS 見 auto_darwin.go）。
 func retryInputMethod(bool) error { return addInputMethod() }
 
-// addInputMethod 把輸入法 ID zuin 加入 Fcitx5 profile 的第一個群組；沒有 profile 時以系統鍵盤配置建立。
-// 修改前備份原檔；已有 zuin 時不動。只能在 Fcitx5 沒有執行時呼叫（首次安裝或登入時、桌面啟動前）。
-func addInputMethod() error {
+// addInputMethod 把靈犀注音加入 Fcitx5 profile 目前的群組；已有靈犀的輸入法時不動（只留倉頡的人不會多出注音）。
+// 只能在 Fcitx5 沒有執行時呼叫（首次安裝或登入時、桌面啟動前）。
+func addInputMethod() error { return addProfileItem(product.InputMethods[0].Fcitx, product.IsFcitx) }
+
+// addProfileItem 把輸入法 ID 加到 Fcitx5 profile 目前的群組；沒有 profile 時以系統鍵盤配置建立。群組裡已有 has
+// 認得的輸入法時不動。修改前備份原檔。Fcitx5 結束時會整個覆寫 profile，只能在它沒有執行時呼叫。
+func addProfileItem(id string, has func(string) bool) error {
 	path := fcitxProfilePath()
 	dir := filepath.Dir(path)
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		layout := keyboardLayout()
 		profile := fmt.Sprintf("[Groups/0]\nName=Default\nDefault Layout=%s\nDefaultIM=keyboard-%s\n\n[Groups/0/Items/0]\nName=keyboard-%s\nLayout=\n\n"+
-			"[Groups/0/Items/1]\nName=zuin\nLayout=\n\n[GroupOrder]\n0=Default\n", layout, layout, layout)
+			"[Groups/0/Items/1]\nName=%s\nLayout=\n\n[GroupOrder]\n0=Default\n", layout, layout, layout, id)
 		if err = os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
@@ -565,35 +608,66 @@ func addInputMethod() error {
 	if err != nil {
 		return err
 	}
-	text := string(b)
-	// 逐段解析：Fcitx5 寫出的 profile 在每個鍵前有註解行。
-	header := regexp.MustCompile(`^\[Groups/0/Items/(\d+)\]$`)
-	next, section := 0, -1
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "[") {
-			section = -1
-			if m := header.FindStringSubmatch(line); m != nil {
-				section, _ = strconv.Atoi(m[1])
-				if section >= next {
-					next = section + 1
-				}
-			}
-			continue
-		}
-		if section >= 0 && strings.TrimSpace(strings.TrimPrefix(line, "Name=")) == "zuin" && strings.HasPrefix(line, "Name=") {
-			return nil
-		}
+	group, next, names := profileGroup(string(b))
+	if slices.ContainsFunc(names, has) {
+		return nil
 	}
 	if err = os.WriteFile(path+".0c-backup", b, 0o644); err != nil {
 		return err
 	}
-	text = strings.TrimRight(text, "\n") + fmt.Sprintf("\n\n[Groups/0/Items/%d]\nName=zuin\nLayout=\n", next)
+	text := strings.TrimRight(string(b), "\n") + fmt.Sprintf("\n\n[Groups/%d/Items/%d]\nName=%s\nLayout=\n", group, next, id)
 	tmp := path + ".0c-new"
 	if err = os.WriteFile(tmp, []byte(text), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+var profileSection = regexp.MustCompile(`^\[Groups/(\d+)(?:/Items/(\d+))?\]$`)
+
+// profileGroup 讀 Fcitx5 profile 目前的群組（GroupOrder 的第一個，找不到時是 Groups/0）：編號、下一個項目的編號
+// 與裡面的輸入法 ID。逐段解析：Fcitx5 寫出的 profile 在每個鍵前有註解行。
+func profileGroup(text string) (group, next int, names []string) {
+	type content struct {
+		next  int
+		names []string
+	}
+	groups := map[int]*content{}
+	numbers := map[string]int{} // 群組名稱 → 編號
+	section, item, order, first := -1, -1, false, ""
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			section, item, order = -1, -1, line == "[GroupOrder]"
+			if m := profileSection.FindStringSubmatch(line); m != nil {
+				section, _ = strconv.Atoi(m[1])
+				if groups[section] == nil {
+					groups[section] = &content{}
+				}
+				if m[2] != "" {
+					item, _ = strconv.Atoi(m[2])
+					groups[section].next = max(groups[section].next, item+1)
+				}
+			}
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		switch value = strings.TrimSpace(value); {
+		case !ok:
+		case order && key == "0":
+			first = value
+		case key != "Name" || section < 0:
+		case item >= 0:
+			groups[section].names = append(groups[section].names, value)
+		default:
+			numbers[value] = section
+		}
+	}
+	group = numbers[first]
+	if g := groups[group]; g != nil {
+		next, names = g.next, g.names
+	}
+	return group, next, names
 }
 
 // keyboardLayout 取系統的 X11 鍵盤配置（localectl），預設 us。

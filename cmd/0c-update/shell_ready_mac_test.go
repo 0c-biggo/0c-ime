@@ -84,6 +84,7 @@ func TestStaleMacShells(t *testing.T) {
 		"  303 " + backup + "/Contents/MacOS/0c\n" +
 		"  404 " + home + "/Input Methods/Zuin.app/Contents/MacOS/Zuin\n" +
 		"  505 /Applications/0c Settings.app/Contents/MacOS/0c-settings\n" +
+		"  606 " + home + "/Input Methods/0c-zigen.app/Contents/MacOS/0c-zigen\n" + // 靈犀字根是另一套
 		"garbage\n"
 	procs := macShellProcesses(ps)
 	if len(procs) != 3 || procs[0].PID != "202" || procs[1].App != backup || procs[2].App != home+"/Input Methods/Zuin.app" {

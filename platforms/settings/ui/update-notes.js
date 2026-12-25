@@ -80,13 +80,14 @@
   }
 
   // 那一塊畫面。h 是 app.js 的節點產生函式，open 是開官網的函式。內容放在高度有上限、可以捲動的框裡，
-  // 版本再多也不會把頁面其他部分推到很遠；框可以用 Tab 取得焦點，再用方向鍵捲動。
+  // 版本再多也不會把頁面其他部分推到很遠；框可以用 Tab 取得焦點，再用方向鍵捲動。open 是 null 時不放官網連結
+  // （靈犀字根在官網還沒有更新紀錄）。
   function build(h, view, open) {
-    const link = h('button', {
+    const link = open && h('button', {
       type: 'button', class: 'link notes-more', 'data-focus': 'update-history', title: MORE_URL,
       'aria-label': '完整更新紀錄（在瀏覽器開啟）', onclick: () => open(MORE_URL),
     }, '完整更新紀錄', h('span', { 'aria-hidden': 'true' }, ' ↗'));
-    if (!view) return h('div', { class: 'notes', 'data-notes': 'none' }, h('p', { class: 'notes-foot' }, link));
+    if (!view) return h('div', { class: 'notes', 'data-notes': 'none' }, link ? h('p', { class: 'notes-foot' }, link) : null);
     const blocks = view.versions.map((version) => h('section', { class: 'notes-version', 'data-version': version.version },
       h('h3', {}, version.version, version.date ? h('span', { class: 'notes-date' }, version.date) : null),
       version.empty ? h('p', { class: 'muted notes-empty' }, '這一版的改動都在其他系統。') : null,

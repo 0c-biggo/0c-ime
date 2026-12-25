@@ -117,6 +117,9 @@ bool zc_host_parse(host *h, int argc, char **argv, unsigned cpus) {
 #undef ARG
     }
     if (explicit_socket && !explicit_legacy) h->legacy="";
+#ifdef ZC_PRODUCT_ZIGEN
+    if (!explicit_legacy) h->legacy=""; // 舊連線是靈犀注音早期版本的，字根版從來沒有
+#endif
     if (h->legacy && h->socket && !strcmp(h->legacy,h->socket)) h->legacy="";
     return h->data && *h->data && (h->check || (h->user && *h->user && h->socket && *h->socket && h->legacy));
 }
@@ -124,8 +127,10 @@ bool zc_host_parse(host *h, int argc, char **argv, unsigned cpus) {
 int zc_host_check(const host *h) {
     const char *error=NULL;
     zc_data *data=zc_data_open(h->data,&error);
-    if (!data) { fprintf(stderr,"0c-server: 資料包無法載入 %s\n",error ? error : ""); return 1; }
+    if (!data) { fprintf(stderr,ZC_PRODUCT_ID "-server: 資料包無法載入 %s\n",error ? error : ""); return 1; }
+    bool roots=zc_data_roots_ok(data);
     zc_data_close(data);
+    if (!roots) { fputs(ZC_PRODUCT_ID "-server: 資料包無法載入 zigen\n",stderr); return 1; }
     puts("資料包可載入");
     return 0;
 }
@@ -137,7 +142,7 @@ static void committed(void *ctx) {
 #endif
 
 static void warning(const char *message) {
-    fprintf(stderr,"0c-server: %s\n",message);
+    fprintf(stderr,ZC_PRODUCT_ID "-server: %s\n",message);
 }
 
 zc_service *zc_host_open(host *h, uint64_t pid, uint64_t (*now)(void *), bool (*serving)(void *), const char **error) {
@@ -156,8 +161,8 @@ zc_service *zc_host_open(host *h, uint64_t pid, uint64_t (*now)(void *), bool (*
     if (!s) return NULL;
     const zc_settings *cfg=zc_service_settings(s);
     if (cfg->state==ZC_SETTINGS_CORRUPT || cfg->state==ZC_SETTINGS_UNREADABLE)
-        fputs("0c-server: 無法讀取設定，使用預設值\n",stderr);
-    else if (cfg->read_only) fputs("0c-server: 設定含有不支援的格式，維持唯讀\n",stderr);
+        fputs(ZC_PRODUCT_ID "-server: 無法讀取設定，使用預設值\n",stderr);
+    else if (cfg->read_only) fputs(ZC_PRODUCT_ID "-server: 設定含有不支援的格式，維持唯讀\n",stderr);
     zc_service_flush(s,time(NULL),false);
     return s;
 }

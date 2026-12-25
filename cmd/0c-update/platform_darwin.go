@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -25,14 +25,17 @@ var (
 	bundleUpdater string
 )
 
-// 與 EngineClient 一致：個人詞庫、settings.json、收據與備份都在 Application Support/0c。
-// 0.1.0-dev.21 以前在 Application Support/Zuin，第一次執行時搬過來並在原位置留下連結。
+// 與 EngineClient 一致：個人詞庫、settings.json、收據與備份都在 Application Support/0c（靈犀字根是 0c-zigen）。
+// 靈犀注音 0.1.0-dev.21 以前在 Application Support/Zuin，第一次執行時搬過來並在原位置留下連結。
 func resolveMacSupport() string {
 	home, _ := os.UserHomeDir()
-	support := filepath.Join(home, "Library/Application Support")
-	current, legacy := filepath.Join(support, "0c"), filepath.Join(support, "Zuin")
+	current := filepath.Join(home, product.MacData)
+	if product.MacLegacyData == "" {
+		return current
+	}
+	legacy := filepath.Join(home, product.MacLegacyData)
 	if _, err := update.MigrateMacSupport(legacy, current); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 無法搬移舊的個人資料目錄：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 無法搬移舊的個人資料目錄：", err)
 		if info, e := os.Lstat(legacy); e == nil && info.IsDir() {
 			if _, e = os.Stat(current); os.IsNotExist(e) {
 				return legacy // 搬不動時照舊使用，不讓個人詞庫消失
@@ -52,7 +55,7 @@ func paths() update.MacPaths {
 func basePath() string    { return paths().Support }
 func receiptPath() string { return filepath.Join(basePath(), "install-receipt.json") }
 
-const restartHint = "完成組字後執行 killall 0c-server，下一個按鍵會以新設定啟動引擎；或登出再登入。"
+const restartHint = "完成組字後執行 killall " + product.ID + "-server，下一個按鍵會以新設定啟動引擎；或登出再登入。"
 
 // activateTimeout：--activate-input-source 最久跑多久。0.2.7 起的工具會依序等使用者在父項與模式的系統詢問按「允許」
 // （各約 60 秒）並自己在約 156 秒時結束（InputSourceApproval.deadline）；更早的工具沒有上限，系統設定卡住時會一直等
@@ -85,7 +88,7 @@ func install(bundle string, release *update.Release) error {
 	app := filepath.Join(bundle, update.MacApp)
 	// 安裝流程裡呼叫的外部程式都有時限（#353）：卡住時安裝照樣結束、回報原因，不讓安裝程式或背景更新一直等。
 	probeCtx, probeCancel := context.WithTimeout(context.Background(), installToolTimeout)
-	probe := exec.CommandContext(probeCtx, filepath.Join(app, "Contents/MacOS/0c-server"), "-check-data", "-data", filepath.Join(app, "Contents/Resources/data"))
+	probe := exec.CommandContext(probeCtx, filepath.Join(app, "Contents/MacOS/"+product.ID+"-server"), "-check-data", "-data", filepath.Join(app, "Contents/Resources/data"))
 	probe.WaitDelay = 5 * time.Second
 	out, err := probe.CombinedOutput()
 	probeCancel()
@@ -103,15 +106,7 @@ func install(bundle string, release *update.Release) error {
 	// 組字是卡住的輸入法程式留下的時候，判斷與結束它另外要一點時間（strandedAllowance，#393）。
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second+strandedAllowance)
 	defer cancel()
-	home, _ := os.UserHomeDir()
-	var dialers []autoupdate.Dialer
-	for _, name := range []string{"0c", "Zuin"} {
-		sock := filepath.Join(home, "Library/Caches", name, "engine.sock")
-		dialers = append(dialers, func(timeout time.Duration) (net.Conn, error) {
-			return net.DialTimeout("unix", sock, timeout)
-		})
-	}
-	if err := prepareMacInstall(ctx, dialers, releaseStrandedComposition(app)); err != nil {
+	if err := prepareMacInstall(ctx, macEngineDialers(), releaseStrandedComposition(app)); err != nil {
 		return err
 	}
 	// 舊 App 只有父項在啟用清單裡時，換掉它之前先以它補上模式（換上模式預設啟用的新 App 之後就補不進去了，#348）。
@@ -141,12 +136,12 @@ func install(bundle string, release *update.Release) error {
 	forgetBackupApps() // 剛移入備份的舊 App 不能再被系統開啟（#77）
 	registerInstalledApp(installed)
 	ensureSettingsEntry() // 不依賴背景排程；pkg、一行安裝與完整 App 更新都經過這裡。
-	fmt.Printf("已安裝靈犀注音至 %s\n個人詞庫保留。\n", installed)
-	tool := filepath.Join(installed, "Contents/MacOS/0c")
+	fmt.Printf("已安裝"+product.Name+"至 %s\n%s保留。\n", installed, macKept)
+	tool := update.MacShell(installed)
 	after := teamID(installed)
 	signatureChanged := before != nil && *before != after
 	if signatureChanged {
-		fmt.Printf("這一版的程式簽章與上一版不同（%s → %s），macOS 會再詢問一次是否允許「靈犀注音」；請在「系統設定」的詢問中按「允許」，否則無法打字。\n",
+		fmt.Printf("這一版的程式簽章與上一版不同（%s → %s），macOS 會再詢問一次是否允許「"+product.Name+"」；請在「系統設定」的詢問中按「允許」，否則無法打字。\n",
 			teamLabel(*before), teamLabel(after))
 	}
 	keepRightShiftAfterUpgrade(basePath()) // 記下這次安裝已判斷過（安裝前已寫好）
@@ -155,27 +150,27 @@ func install(bundle string, release *update.Release) error {
 		// 保留實際失敗原因，再由登入時的排程補做啟用。舊的輸入法程式照常能打字，留到重新登入。
 		markRelogin(basePath())
 		if e := deferInputSource(tool, installed, signatureChanged); e != nil {
-			fmt.Printf("請登出再登入，並在「系統設定 → 鍵盤 → 文字輸入 → 編輯」加入「靈犀注音」（%v）。\n", e)
+			fmt.Printf("請登出再登入，並在「系統設定 → 鍵盤 → 文字輸入 → 編輯」加入"+product.Methods+"（%v）。\n", e)
 			return nil
 		}
 		// 系統設定慢的時候「允許」會在這之後才出現；0.2.15 起模式預設啟用，按一次「允許」系統就把父項與模式一起加入，
 		// 背景排程確認後清掉記號，不必登出（#348）。
-		fmt.Println("如果系統稍後才詢問是否允許「靈犀注音」，按「允許」後就能使用，不必登出。")
-		fmt.Println("沒有出現詢問的話，請登出再登入；登入後會自動啟用「靈犀注音」輸入方式（系統詢問時請允許）。")
+		fmt.Println("如果系統稍後才詢問是否允許「" + product.Name + "」，按「允許」後就能使用，不必登出。")
+		fmt.Println("沒有出現詢問的話，請登出再登入；登入後會自動啟用" + product.Methods + "輸入方式（系統詢問時請允許）。")
 		return nil
 	}
 	if signatureChanged {
 		// 舊程式的核准還在、照常能打字；結束它之後新版要等「允許」才能用，所以留到重新登入。
 		markRelogin(basePath())
-		fmt.Println("已啟用「靈犀注音」輸入方式；按「允許」後，登出再登入即改用新版。")
+		fmt.Println("已啟用" + product.Methods + "輸入方式；按「允許」後，登出再登入即改用新版。")
 		return nil
 	}
 	os.Remove(reloginMarker(basePath()))
 	clearInputSource(basePath()) // 之前的安裝沒啟用成功留下的記號：這次已啟用（#195）
-	fmt.Println("已啟用「靈犀注音」輸入方式（系統詢問時請允許）。")
+	fmt.Println(inputSourceNote(platformInputMethods))
 	// 使用者自己安裝時，若仍選著靈犀就等離開再交接外殼，否則停手後交接。背景自動安裝一律等離開，
 	// 沒交接的由之後的排程在使用者離開時補上（#178）。
-	retired, left := retireMacShells(filepath.Join(installed, "Contents/MacOS/0c"), uiWaitInstall, unattendedInstall)
+	retired, left := retireMacShells(tool, uiWaitInstall, unattendedInstall)
 	switch {
 	case len(left) > 0 && unattendedInstall:
 		fmt.Println("新版會在你鎖定螢幕或離開電腦時換上，不必登出；在那之前照常可以打字。")
@@ -184,7 +179,7 @@ func install(bundle string, release *update.Release) error {
 	case retired > 0:
 		fmt.Println("已換成新版，不必登出。")
 	case before != nil:
-		fmt.Println("下一次切換到「靈犀注音」或開始打字，就是新版；不必登出。")
+		fmt.Println("下一次切換到" + product.Methods + "或開始打字，就是新版；不必登出。")
 	}
 	return nil
 }
@@ -225,7 +220,7 @@ func teamID(app string) string {
 // installedTeam 回傳目前已安裝 App（0c.app 或舊的 Zuin.app）的 Team ID；沒有安裝時為 nil。
 func installedTeam() *string {
 	p := paths()
-	for _, name := range []string{update.MacApp, update.LegacyMacApp} {
+	for _, name := range update.MacApps {
 		app := filepath.Join(p.InputMethods, name)
 		if fileExists(app) {
 			t := teamID(app)
@@ -245,14 +240,11 @@ func teamLabel(t string) string {
 // drainEngines 請仍在執行的舊引擎（含 0.1.0-dev.21 以前 Zuin.app 的）在沒有組字時存檔退出；
 // 下一個按鍵由新版 App 啟動新引擎。舊引擎留著時，新外殼可能連到不相容的舊版本。
 func drainEngines() {
-	home, _ := os.UserHomeDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	for _, name := range []string{"0c", "Zuin"} {
-		sock := filepath.Join(home, "Library/Caches", name, "engine.sock")
-		dial := func(timeout time.Duration) (net.Conn, error) { return net.DialTimeout("unix", sock, timeout) }
+	for _, dial := range macEngineDialers() {
 		if err := autoupdate.Drain(ctx, dial, 15*time.Second); err != nil {
-			fmt.Printf("執行中的引擎正在組字，完成組字後執行 killall 0c-server 即改用新版（%v）。\n", err)
+			fmt.Printf("執行中的引擎正在組字，完成組字後執行 killall "+product.ID+"-server 即改用新版（%v）。\n", err)
 		}
 	}
 }
@@ -261,8 +253,19 @@ func drainEngines() {
 // 移除後引擎留在已刪除的 App 裡繼續跑到登出，所以搬移完成後一律請它交接退出。
 func drainResidentEngine() { drainEngines() }
 
+// macKept 是安裝與回復都不動的使用者資料，macKeptRemoved 是移除後還在的（訊息用）；靈犀字根沒有個人詞庫。
+var macKept, macKeptRemoved = func() (string, string) {
+	if product.Zigen {
+		return "設定", "設定與備份"
+	}
+	return "個人詞庫", "個人詞庫、設定與備份"
+}()
+
 func rollback(_ string, restoreUser bool) error {
 	if restoreUser {
+		if product.Zigen {
+			return errors.New(product.Name + "沒有個人詞庫可以還原")
+		}
 		return fmt.Errorf("macOS 目前的回復不另存個人詞庫；個人詞庫保留不變")
 	}
 	// SMAppService 依 App 目前的位置找排程：App 移入備份後就取消不了，必須在搬移之前處理。
@@ -307,14 +310,14 @@ func rollback(_ string, restoreUser bool) error {
 	// 回復後的 App 可能是舊名稱 Zuin.app（不同的輸入來源）：用剛移入備份的新版工具切換。
 	relogin := false
 	if r.App != "" {
-		if tool := filepath.Join(r.Backup, update.MacApp, "Contents/MacOS/0c"); fileExists(tool) {
+		if tool := update.MacShell(filepath.Join(r.Backup, update.MacApp)); fileExists(tool) {
 			if err = activateInputSource(tool, r.App); err == nil {
 				clearInputSource(basePath())
 			} else {
 				relogin = true
 				markRelogin(basePath())
 				if e := deferInputSource(tool, r.App, false); e != nil {
-					fmt.Printf("登出再登入後，請在系統設定中確認「靈犀注音」已加入（%v）。\n", e)
+					fmt.Printf("登出再登入後，請在系統設定中確認"+product.Methods+"已加入（%v）。\n", e)
 				}
 			}
 		}
@@ -329,21 +332,17 @@ func rollback(_ string, restoreUser bool) error {
 		fmt.Printf("放回的 App 有檔案被改動或缺少（%v），仍照常回復；若無法打字，請重新安裝最新版。\n", r.Restored)
 	}
 	if relogin || r.App == "" {
-		fmt.Println("已回復上一個 App；請登出再登入。個人詞庫保留。")
+		fmt.Println("已回復上一個 App；請登出再登入。" + macKept + "保留。")
 		return nil
 	}
 	// 回復後仍在執行的是剛移入備份的那一版：停手後結束，系統下一次需要時開回復的 App（#170）。
-	fmt.Println("已回復上一個 App，個人詞庫保留。")
-	exe := filepath.Join(r.App, "Contents/MacOS/0c")
-	if filepath.Base(r.App) == update.LegacyMacApp {
-		exe = filepath.Join(r.App, "Contents/MacOS/Zuin")
-	}
-	if retired, left := retireMacShells(exe, uiWaitInstall, false); len(left) > 0 {
+	fmt.Println("已回復上一個 App，" + macKept + "保留。")
+	if retired, left := retireMacShells(update.MacShell(r.App), uiWaitInstall, false); len(left) > 0 {
 		fmt.Println("輸入法正在使用中，回復的版本會在你鎖定螢幕或離開電腦時換上，不必登出。")
 	} else if retired > 0 {
 		fmt.Println("已換成回復的版本，不必登出。")
 	} else {
-		fmt.Println("下一次切換到「靈犀注音」或開始打字，就是回復的版本；不必登出。")
+		fmt.Println("下一次切換到" + product.Methods + "或開始打字，就是回復的版本；不必登出。")
 	}
 	if filepath.Base(r.App) == update.MacApp {
 		ensureEngineService(basePath()) // 回復的引擎先起來：系統開回復的 App 後第一個按鍵不必等引擎冷啟動
@@ -377,7 +376,11 @@ func uninstall() error {
 	// 移入備份的 App 仍在執行：停手後結束，不留在背景跑到登出（#170）。
 	stopUI(uiWaitInstall)
 	os.Remove(reloginMarker(basePath()))
-	fmt.Println("已移除靈犀注音 App（移入備份，可用 rollback 恢復）；請在選單列的輸入方式改用其他輸入法。個人詞庫、設定與備份保留。")
+	fmt.Println("已移除" + product.Name + " App（移入備份，可用 rollback 恢復）；請在選單列的輸入方式改用其他輸入法。" + macKeptRemoved + "保留。")
+	// 選單列一直顯示它啟動時讀到的清單，移除的輸入法還在上面但點了沒反應，登出才消失。
+	if err := reloadInputMenu(); err != nil {
+		fmt.Println("選單列若還列著" + product.Name + "的輸入法，登出再登入就會消失。")
+	}
 	if errors.Is(agentErr, errAgentService) {
 		fmt.Println(agentLeftNotice)
 	}

@@ -9,17 +9,19 @@ use serde_json::json;
 use windows::Win32::Foundation::{E_INVALIDARG, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::Variant::{VariantClear, VT_I4};
+use windows::Win32::UI::Input::KeyboardAndMouse::HKL;
 use windows::Win32::UI::TextServices::{
     IEnumTfDisplayAttributeInfo, ITfCompartment,
     ITfCompartmentEventSink, ITfCompartmentEventSink_Impl, ITfCompartmentMgr, ITfComposition,
     ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfContextView,
     ITfDisplayAttributeInfo, ITfDisplayAttributeProvider, ITfDisplayAttributeProvider_Impl,
-    ITfDocumentMgr, ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItem,
+    ITfDocumentMgr, ITfInputProcessorProfileActivationSink,
+    ITfInputProcessorProfileActivationSink_Impl, ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItem,
     ITfLangBarItemButton, ITfLangBarItemMgr, ITfSource, ITfTextInputProcessor,
     ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl, ITfTextInputProcessor_Impl,
     ITfTextLayoutSink, ITfTextLayoutSink_Impl, ITfThreadMgr, ITfThreadMgrEventSink,
     ITfThreadMgrEventSink_Impl, ITfUIElementMgr, TfLayoutCode, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
-    TF_INVALID_COOKIE, TF_LC_DESTROY, TF_TMAE_COMLESS, TF_TMAE_SECUREMODE, TF_TMAE_UIELEMENTENABLEDONLY,
+    TF_INVALID_COOKIE, TF_IPSINK_FLAG_ACTIVE, TF_LC_DESTROY, TF_TMAE_COMLESS, TF_TMAE_SECUREMODE, TF_TMAE_UIELEMENTENABLEDONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, MB_OK};
 use windows_core::{implement, ComObject, IUnknownImpl, Interface, Ref, BOOL, GUID};
@@ -28,6 +30,7 @@ use zuin_win_common::{has_content, notice_expires, UiCandidate, UiMessage, NOTIC
 use crate::candidate::CandidateWindow;
 use crate::cuas::{Cuas, Win32Cuas};
 use crate::displayattr::{AttributeEnum, InputAttribute, KINDS};
+use crate::kind::Kind;
 use crate::log::{zdebug, zlog};
 use crate::session::{Session, Snapshot};
 use crate::ui::UiClient;
@@ -42,7 +45,8 @@ use crate::{caret, click, context, edit, keys, privacy};
     ITfThreadMgrEventSink,
     ITfDisplayAttributeProvider,
     ITfTextLayoutSink,
-    ITfCompartmentEventSink
+    ITfCompartmentEventSink,
+    ITfInputProcessorProfileActivationSink
 )]
 pub struct TextService {
     state: RefCell<State>,
@@ -118,6 +122,7 @@ struct State {
     thread_mgr: Option<ITfThreadMgr>,
     client_id: u32,
     thread_mgr_cookie: u32,
+    profile_cookie: u32,
     composition: Option<ITfComposition>,
     ending_composition: Rc<Cell<bool>>,
     session: Session,
@@ -368,6 +373,7 @@ impl TextService {
                 thread_mgr: None,
                 client_id: 0,
                 thread_mgr_cookie: TF_INVALID_COOKIE,
+                profile_cookie: TF_INVALID_COOKIE,
                 composition: None,
                 ending_composition: Rc::new(Cell::new(false)),
                 session: Session::new(),
@@ -557,7 +563,13 @@ impl TextService_Impl {
     fn sync_langbar(&self) {
         let st = self.state.borrow();
         if let Some((_, button)) = st.langbar.as_ref() {
-            crate::langbar::set_state(button, st.session.english(), st.session.simplified());
+            crate::langbar::set_state(
+                button,
+                st.session.kind(),
+                st.session.unavailable(),
+                st.session.english(),
+                st.session.simplified(),
+            );
         }
     }
 
@@ -664,6 +676,7 @@ impl TextService_Impl {
             page: snapshot.page + 1,
             pages: snapshot.pages,
             columns: snapshot.columns,
+            auto_listed: snapshot.auto_listed,
             kind: snapshot.candidate_kind.clone(),
             title: snapshot.candidate_title.clone(),
             suggestion: snapshot.suggestion.clone(),
@@ -1210,13 +1223,16 @@ impl TextService_Impl {
             st.session.reset();
             st.selection = None;
             st.ui.hide();
+            if focused {
+                st.session.check_kind();
+            }
             // 全部共用（#115）時別的程式可能已經切換：引擎在執行就重新問，中／英指示跟著換（不為此啟動引擎）。
             // 「輸出簡體字」也可能剛在設定程式或別的程式切換過（#169）：指示器的「简」跟著換。焦點離開文件（focus 為
             // NULL）時不問；SIMPLIFIED_FRESH 之內剛從引擎得知（剛打字、同一次點擊的前一次焦點變化）也不問，
             // 不在宿主的 UI 執行緒上每次多一次同步 IPC。開選單時另外照常確認（recheck_simplified）。
             let mode = st.session.learn_mode(false);
             let simplified = focused && st.session.refresh_simplified_after(SIMPLIFIED_FRESH);
-            mode || simplified
+            mode || simplified || st.session.kind() != Kind::Zhuyin
         };
         if changed {
             self.sync_langbar();
@@ -1571,6 +1587,11 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                 let cookie = source
                     .AdviseSink(&ITfThreadMgrEventSink::IID, &tm_sink)
                     .unwrap_or(TF_INVALID_COOKIE);
+                // 三種輸入法共用一個 CLSID，互相切換時 TSF 不重新啟用這個物件，只從這裡通知（libIME2 也這樣處理）。
+                let profile_sink: ITfInputProcessorProfileActivationSink = self.to_interface();
+                let profile_cookie = source
+                    .AdviseSink(&ITfInputProcessorProfileActivationSink::IID, &profile_sink)
+                    .unwrap_or(TF_INVALID_COOKIE);
                 // 鍵盤開關（Ctrl＋Space，#117）；拿不到就只是沒有這個熱鍵。啟用時先設成開（#257），再註冊通知，
                 // 自己這次設定不會被當成熱鍵。
                 let openclose = tm
@@ -1603,6 +1624,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                 st.thread_mgr = Some(tm);
                 st.client_id = tid;
                 st.thread_mgr_cookie = cookie;
+                st.profile_cookie = profile_cookie;
                 st.attr_atoms = atom;
                 st.openclose = openclose;
                 st.openclose_value = openclose_value;
@@ -1619,6 +1641,12 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                 st.ui.set_elements(elements);
                 // 新開的程式從開始時的中英模式起（#160）：引擎已在執行就先問，中／英指示一開始就對；不為此啟動引擎。
                 st.session.learn_mode(false);
+                if let Some(kind) = Kind::active() {
+                    st.session.set_kind(kind);
+                }
+                st.session.check_kind();
+                let kind = st.session.kind();
+                let unavailable = st.session.unavailable();
                 let english = st.session.english();
                 let simplified = st.session.simplified();
                 drop(st);
@@ -1629,6 +1657,8 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                     let simplify = self.to_object();
                     let recheck = self.to_object();
                     let button = crate::langbar::LangBarButton::create(
+                        kind,
+                        unavailable,
                         english,
                         simplified,
                         Box::new(move || service.toggle_mode()),
@@ -1643,9 +1673,10 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                 }
             }
             zlog!(
-                "activate 完成 exe={} tid={} ui_less={}{}",
+                "activate 完成 exe={} tid={} {} ui_less={}{}",
                 crate::log::exe_name(),
                 tid,
+                self.state.borrow().session.kind().name(),
                 self.state.borrow().ui_less,
                 match opened {
                     Some((before, after)) if before != after => format!(" 鍵盤開關 {} -> {}", before, after),
@@ -1662,7 +1693,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             self.finish_on_blur(ctx.as_ref());
             self.forget_candidates();
             click::forget(self);
-            let (tm, tid, cookie) = {
+            let (tm, tid, cookies) = {
                 let mut st = self.state.borrow_mut();
                 st.click_context = None;
                 st.callback = None;
@@ -1674,7 +1705,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                 st.selection = None;
                 st.ui.hide();
                 st.ui.set_elements(None);
-                (st.thread_mgr.take(), st.client_id, st.thread_mgr_cookie)
+                (st.thread_mgr.take(), st.client_id, [st.thread_mgr_cookie, st.profile_cookie])
             };
             let openclose = self.state.borrow_mut().openclose.take();
             if let Some((compartment, cookie)) = openclose {
@@ -1697,8 +1728,8 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                     if let Ok(keystrokes) = tm.cast::<ITfKeystrokeMgr>() {
                         let _ = keystrokes.UnadviseKeyEventSink(tid);
                     }
-                    if cookie != TF_INVALID_COOKIE {
-                        if let Ok(source) = tm.cast::<ITfSource>() {
+                    if let Ok(source) = tm.cast::<ITfSource>() {
+                        for cookie in cookies.into_iter().filter(|c| *c != TF_INVALID_COOKIE) {
                             let _ = source.UnadviseSink(cookie);
                         }
                     }
@@ -1794,6 +1825,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             };
             zdebug!("OnTestKeyDown vk={} -> {}", wparam.0, wants);
             if !wants {
+                self.sync_langbar(); // 引擎剛回答開不了這種輸入法時換成「無法使用」
                 self.release_to_host(pic.as_ref(), vk);
             }
             self.state.borrow_mut().key_tested.record(vk, wants);
@@ -2113,6 +2145,47 @@ impl ITfTextLayoutSink_Impl for TextService_Impl {
                 return Ok(());
             }
             self.requery(pic.as_ref());
+            Ok(())
+        })
+    }
+}
+
+impl TextService_Impl {
+    /// 使用者在靈犀注音、倉頡、速成之間切換：照換欄位收掉原本的組字，之後的按鍵開新種類的 session。
+    fn switch_kind(&self, kind: Kind) {
+        if self.state.borrow().session.kind() == kind {
+            return;
+        }
+        zlog!("換成{}", kind.name());
+        let ctx = self.focused_context();
+        self.leave_document(ctx.as_ref(), false);
+        {
+            let mut st = self.state.borrow_mut();
+            st.session.set_kind(kind);
+            st.session.check_kind();
+        }
+        self.sync_langbar();
+    }
+}
+
+impl ITfInputProcessorProfileActivationSink_Impl for TextService_Impl {
+    fn OnActivated(
+        &self,
+        _profile_type: u32,
+        _langid: u16,
+        clsid: *const GUID,
+        _catid: *const GUID,
+        profile: *const GUID,
+        _hkl: HKL,
+        flags: u32,
+    ) -> windows_core::Result<()> {
+        crate::guarded("OnProfileActivated", || {
+            if clsid.is_null() || profile.is_null() || flags & TF_IPSINK_FLAG_ACTIVE == 0 {
+                return Ok(());
+            }
+            if let Some(kind) = unsafe { Kind::of_profile(&*clsid, &*profile) } {
+                self.switch_kind(kind);
+            }
             Ok(())
         })
     }

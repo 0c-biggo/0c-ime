@@ -44,7 +44,7 @@ C 執行階段靜態連結（`.cargo/config.toml` 的 `+crt-static`，x64 與 i6
 
 每版 DLL、server、UI 與字典放到 `%LOCALAPPDATA%\Zuin\versions\`，個人詞庫維持 `%LOCALAPPDATA%\Zuin\user.json`。0.1.0-dev.62 起 TSF 註冊固定指向 `%LOCALAPPDATA%\Zuin\tsf\0c_tsf.dll`（32 位元 `tsf\x86\`），是目前版本目錄的複本，防毒軟體的例外只要加一次（#121，換檔流程見下方「固定路徑」）。先驗證新包與字典，再切換 TSF 註冊；既有固定目錄開發版可保留原檔案遷移。安裝／更新不強制結束舊引擎，也不必登出：安裝後立即經登入排程啟動引擎，候選窗程式閒置時換新；已經開著的應用程式仍載入舊 DLL，重新開啟後才換成新版。引擎正在組字、沒有交接時，舊引擎留到閒置時由排程換新；舊 DLL 留在檔案總管這類關不掉的宿主裡不影響打字，`.old-*` 要等它們結束才清得掉。
 
-註冊只在 `HKLM\SOFTWARE\Microsoft\CTF\TIP` 登記 TSF profile，Windows 不會自動把新輸入法加進使用者的語言清單：沒有加入的話 Win＋空白切換不到，「進階鍵盤設定 → 覆寫預設輸入法」也只列清單裡的輸入法（加上目前的覆寫值）。所以安裝後（`afterInstall`）`0c-update` 以 `input.dll` 的 `InstallLayoutOrTip("0404:{CLSID}{profile}", 0)` 把靈犀注音加入這個帳號的清單（#191）：排在「中文（台灣）」原有的鍵盤後面，清單沒有中文（台灣）時一併加入這個語言；不帶 `ILOT_DEFPROFILE`，不改預設輸入法與覆寫。每個帳號只加一次，成功後留下 `Zuin\update\input-list`，之後自己從清單移除的，更新不會再放回去；失敗只提示、下次再試。從 0.2.3 以前背景更新上來時，執行安裝的是舊版的穩定更新器（沒有這一步），由新版的登入工作 `0c-update engine` 與 `0c-ui` 每天的 `schedule repair` 補做。測試安裝（`ZC_NO_SCHEDULE`）不改清單。小狼毫的安裝程式同樣呼叫 `InstallLayoutOrTip`。
+註冊只在 `HKLM\SOFTWARE\Microsoft\CTF\TIP` 登記 TSF profile，Windows 不會自動把新輸入法加進使用者的語言清單：沒有加入的話 Win＋空白切換不到，「進階鍵盤設定 → 覆寫預設輸入法」也只列清單裡的輸入法（加上目前的覆寫值）。所以安裝後（`afterInstall`）`0c-update` 以 `input.dll` 的 `InstallLayoutOrTip("0404:{CLSID}{profile}", 0)` 把靈犀注音加入這個帳號的清單（#191）：排在「中文（台灣）」原有的鍵盤後面，清單沒有中文（台灣）時一併加入這個語言；不帶 `ILOT_DEFPROFILE`，不改預設輸入法與覆寫。每個帳號只加一次，成功後留下 `Zuin\update\input-list`，之後自己從清單移除的，更新不會再放回去；失敗只提示、下次再試。從 0.2.3 以前背景更新上來時，執行安裝的是舊版的穩定更新器（沒有這一步），由新版的登入工作 `0c-update engine` 與 `0c-ui` 每天的 `schedule repair` 補做。測試安裝（`ZC_NO_SCHEDULE`）不改清單。解除安裝時先以 `ILOT_UNINSTALL` 從清單拿掉，再取消註冊（順序相反就拿不掉，會留下「無法使用的輸入法」），並忘掉記號，重新安裝會再加入。小狼毫的安裝程式同樣呼叫 `InstallLayoutOrTip`。
 
 0.1.0-dev.15 以前的版本使用 `zuin_tsf.dll`、`zuin-server.exe`、`zuin-ui.exe`；新版為 `0c_tsf.dll`、`0c-server.exe`、`0c-ui.exe`。從舊版升級要用**新套件內附**的 `0c-update.exe`（`install.ps1` 與 EXE 安裝精靈都是如此）；舊版工具不認得新檔名，會在變更註冊前拒絕。升級時取消舊 DLL 的註冊，舊版目錄保留為回復目標；不再是回復目標的舊版目錄，會在之後的更新或回復時刪除，仍被應用程式載入的檔案則留到登出後的下一次更新。TSF CLSID 與 profile 不變，已加入的輸入法不必重新加入。
 
@@ -85,6 +85,24 @@ C 執行階段靜態連結（`.cargo/config.toml` 的 `+crt-static`，x64 與 i6
 - 除錯紀錄：另外建立空檔 `%LOCALAPPDATA%\Zuin\tsf-debug` 後，同一個檔會多記每個按鍵的虛擬鍵碼與快照摘要。**這等於記下輸入內容，只在排錯時開，用完刪掉那個檔。**
 
 候選窗跟隨 Windows 應用程式亮／暗主題，收到設定變更立即重繪；高對比模式採系統文字、背景與選取色。Emoji 多排及單欄退回都使用 DirectWrite／Direct2D 彩色字型，高對比與繪圖不可用時保留系統色／GDI 退回。DPI 改變後重新排版最新快照，避免舊候選重新出現。
+
+### 靈犀字根（倉頡與速成）
+
+同一份外殼以 cargo feature `zigen` 建成另一套輸入法，有自己的 DLL、CLSID、候選窗、引擎、更新器與安裝檔，可以和靈犀注音裝在同一個帳號（[zigen-product.md](../../docs/zigen-product.md)）。預設建置是靈犀注音，只註冊注音一個 profile，註冊指紋和 0.9.7 相同，更新不需要系統管理員權限。
+
+- 名稱都在 `common/src/product.rs`，GUID 在 `tsf/src/guids.rs`，profile 在 `tsf/src/register.rs` 的 `PROFILES`；`internal/product/windows_test.go` 核對它們和 Go 的同一張表一致。兩份 DLL 會載入同一個應用程式，視窗類別、mutex、管道與登錄機碼同名就會接到另一套的引擎或候選窗，所以不要在別處寫死。
+- 顯示屬性與候選清單的 GUID 也要分開（`guids.rs` 的 `own`）：系統用 GUID 決定向哪一個 CLSID 問組字區的樣式，同一個 GUID 會問到另一套的 DLL。
+- 字根版不服務、也不去連舊名稱 `zuin-*` 的管道。那是靈犀注音 0.1.0-dev.15 以前的安裝。
+- 倉頡與速成是同一個 CLSID 的兩個 profile，共用 DLL 與引擎（`tsf/src/kind.rs`）。啟用時讀目前的 profile，之後由 `ITfInputProcessorProfileActivationSink` 得知切換：在兩者之間切換時 TSF 不會重新呼叫 `Activate`。工作列指示器的中文模式分別顯示「倉」「速」。引擎不支援或資料包缺少詞庫時，按鍵原樣交給應用程式，指示器顯示「！」；引擎換好後不必重開應用程式。
+- cargo 的輸出固定叫 `0c_tsf.dll`、`0c-ui.exe`，打包時才改名，所以兩套要用不同的 `--target-dir`（`scripts/package_windows.py --product zigen` 用 `target/zigen`）。
+
+安裝只註冊，不改使用者的輸入法清單，由使用者在設定程式選。`0c-zigen-update input-methods` 列出倉頡、速成是否已在這個帳號的清單，`input-methods add cangjie|quick` 加入，一般權限即可（`cmd/0c-update/input_methods_windows.go`）。查詢讀使用者的語言清單 `HKCU\Control Panel\International\User Profile`（`Get-WinUserLanguageList` 的那一份）。不用 `EnumEnabledLayoutOrTip`、`ITfInputProcessorProfileMgr::GetProfile` 或 `IsEnabledLanguageProfile`：使用者沒動過清單時，它們把已註冊、還沒加入的 profile 也報成啟用。加入用 `InstallLayoutOrTip`。
+
+測試：
+
+- `cargo test --release` 與 `cargo test --release --features zigen --target-dir target/zigen` 各跑一次。
+- `test\zigen-probe.ps1` 在 WPF 與 EDIT 裡用按鍵走整套規則，並和靈犀注音、微軟注音互相切換；規則和 Linux 的探針相同。兩套都要裝好，三種輸入法都加入測試帳號的清單。
+- `test\products-update-test.ps1` 讓靈犀字根更新一次、再換到故障版，核對自動退回，並核對靈犀注音的收據、DLL、註冊與引擎行程都沒有變。
 
 ## 還沒做（依優先順序）
 

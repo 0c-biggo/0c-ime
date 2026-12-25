@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // UpdaterFiles 是套件裡「只換更新器」（#295 的 updater 種類）會取出的檔案（套件根目錄下的相對路徑）。第一個是更新器
@@ -17,9 +19,9 @@ import (
 func UpdaterFiles(goos string) []string {
 	switch goos {
 	case "windows":
-		return []string{"0c-update.exe", "0c-updatew.exe"}
+		return []string{product.ID + "-update.exe", product.ID + "-updatew.exe"}
 	case "linux":
-		return []string{"bin/0c-update"}
+		return []string{"bin/" + product.ID + "-update"}
 	}
 	return nil
 }
@@ -115,7 +117,7 @@ func ExtractUpdater(archive, expected, goos, arch, version, dest string) (*Relea
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, nil, err
 	}
-	if r.Schema != 1 || r.Product != "0c" || r.Version != version || r.OS != goos || r.Arch != arch ||
+	if r.Schema != 1 || r.Product != product.ID || r.Version != version || r.OS != goos || r.Arch != arch ||
 		(r.Channel != "public-beta" && r.Channel != "internal-preview") {
 		return nil, nil, fmt.Errorf("套件 %s %s/%s 與索引 %s %s/%s 不符", r.Version, r.OS, r.Arch, version, goos, arch)
 	}

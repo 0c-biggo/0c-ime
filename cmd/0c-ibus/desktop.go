@@ -12,12 +12,16 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 const (
@@ -25,8 +29,8 @@ const (
 	cinnamonSources = "org.cinnamon.desktop.input-sources"
 
 	sessionRC    = ".xsessionrc"
-	sessionBegin = "# >>> 0c-ibus：靈犀注音的 IBus 元件路徑（0c-ibus unregister 會移除這一段）"
-	sessionEnd   = "# <<< 0c-ibus"
+	sessionBegin = "# >>> " + product.ID + "-ibus：" + product.Name + "的 IBus 元件路徑（" + product.ID + "-ibus unregister 會移除這一段）"
+	sessionEnd   = "# <<< " + product.ID + "-ibus"
 	// sessionBody 只把使用者元件目錄接在原本的路徑後面；已經有了就不動。用 case 寫，結束狀態一定是 0：
 	// Xsession 本身以 set -e 執行，現在的 Debian Xsession 與 lightdm-session 讀 Xsession.d 時雖然不中斷，
 	// 也不依賴這一點（[ -d … ] && export 在條件不成立時結束狀態不是 0）。
@@ -59,13 +63,13 @@ func sourceSchema() string {
 	return ""
 }
 
-func gsettingsSources(schema string) (string, error) {
-	out, err := exec.Command("gsettings", "get", schema, "sources").Output()
+func gsettingsGet(schema, key string) (string, error) {
+	out, err := exec.Command("gsettings", "get", schema, key).Output()
 	return strings.TrimSpace(string(out)), err
 }
 
 func setSources(schema string, edit func(string) string) error {
-	cur, err := gsettingsSources(schema)
+	cur, err := gsettingsGet(schema, "sources")
 	if err != nil {
 		return err
 	}
@@ -79,14 +83,71 @@ func setSources(schema string, edit func(string) string) error {
 func addSource() {
 	switch schema := sourceSchema(); {
 	case schema == "":
-		fmt.Println("請在「IBus 偏好設定」（ibus-setup）的「輸入法」加入「中文 → 靈犀注音」，之後以 IBus 的切換鍵（預設 Super+空白鍵）切換。")
+		fmt.Println("請在「IBus 偏好設定」（ibus-setup）的「輸入法」加入「中文 → " + product.Name + "」，之後以 IBus 的切換鍵（預設 Super+空白鍵）切換。")
 	case setSources(schema, func(cur string) string { return withSource(cur, systemLayout()) }) != nil:
 		if schema == cinnamonSources {
-			fmt.Println("無法加入輸入來源，請在「系統設定 → 鍵盤 → 輸入法」加入「靈犀注音」。")
+			fmt.Println("無法加入輸入來源，請在「系統設定 → 鍵盤 → 輸入法」加入「" + product.Name + "」。")
 		} else {
-			fmt.Println("無法加入 GNOME 輸入來源，請在「設定 → 鍵盤 → 輸入來源」加入「中文（靈犀注音）」。")
+			fmt.Println("無法加入 GNOME 輸入來源，請在「設定 → 鍵盤 → 輸入來源」加入「中文（" + product.Name + "）」。")
 		}
 	}
+}
+
+// preloadSchema、preloadKey 是 IBus 自己的輸入法清單（ibus-setup 編輯的那一份），沒有桌面輸入來源清單的桌面使用。
+const preloadSchema, preloadKey = "org.freedesktop.ibus.general", "preload-engines"
+
+// addedEngines 是目前桌面的清單裡靈犀的 engine；讀不到清單時回傳錯誤。
+func addedEngines() ([]string, error) {
+	schema, key := sourceSchema(), "sources"
+	quote := inputSource
+	if schema == "" {
+		schema, key = preloadSchema, preloadKey
+		quote = func(engine string) string { return "'" + engine + "'" }
+	}
+	cur, err := gsettingsGet(schema, key)
+	if err != nil {
+		return nil, fmt.Errorf("讀不到輸入來源清單（%s %s）：%w", schema, key, err)
+	}
+	var added []string
+	for _, m := range product.InputMethods {
+		if strings.Contains(cur, quote(m.IBus)) {
+			added = append(added, m.IBus)
+		}
+	}
+	return added, nil
+}
+
+// sourceCommand 是 0c-ibus sources 與 0c-ibus add-source <engine>。
+func sourceCommand(args []string, w io.Writer) error {
+	added, err := addedEngines()
+	if len(args) == 1 && args[0] == "sources" {
+		for _, name := range added {
+			fmt.Fprintln(w, name)
+		}
+		return err
+	}
+	if len(args) != 2 || args[0] != "add-source" {
+		return errors.New("用法：" + product.ID + "-ibus sources，或 " + product.ID + "-ibus add-source <engine>")
+	}
+	title := ""
+	for _, m := range product.InputMethods {
+		if m.IBus == args[1] {
+			title = m.Name
+		}
+	}
+	schema := sourceSchema()
+	switch {
+	case title == "":
+		return fmt.Errorf("不認得的 engine %q", args[1])
+	case err == nil && slices.Contains(added, args[1]):
+	case schema == "":
+		fmt.Fprintf(w, "請在「IBus 偏好設定」的「輸入法」加入「中文 → %s」。\n", title)
+	default:
+		if err := setSources(schema, func(cur string) string { return withEngine(cur, systemLayout(), args[1]) }); err != nil {
+			return fmt.Errorf("無法加入輸入來源：%w", err)
+		}
+	}
+	return nil
 }
 
 // removeSource 從所有認得的輸入來源清單移除靈犀注音（不只目前的桌面：同一個帳號可能也登入別的桌面）。
@@ -164,6 +225,7 @@ func withoutSessionBlock(s string) (string, bool) {
 // systemd 使用者管理員只在啟動時讀 environment.d，已在執行（例如 linger）時要另外更新。
 func restartIBus(home string, registered bool) []string {
 	var notes []string
+	registered = registered || otherRegistered(home) // 另一套還登錄著：共用的元件目錄要繼續讀
 	args := []string{"--user", "unset-environment", "IBUS_COMPONENT_PATH"}
 	if registered {
 		args = []string{"--user", "set-environment", "IBUS_COMPONENT_PATH=" + componentPath(home)}
@@ -187,6 +249,14 @@ func restartIBus(home string, registered bool) []string {
 		notes = append(notes, "無法重新啟動 IBus（"+err.Error()+"）；重新登入後生效。")
 	}
 	return notes
+}
+
+// otherRegistered：這位使用者也把同一份原始碼的另一套輸入法（靈犀注音或靈犀字根）登錄到 IBus。
+func otherRegistered(home string) bool {
+	return slices.ContainsFunc(product.Others(), func(id string) bool {
+		_, err := os.Stat(filepath.Join(home, ".local/share/ibus/component", id+".xml"))
+		return err == nil
+	})
 }
 
 // replaceDaemon 以執行中 ibus-daemon 原本的參數與環境（只改 IBUS_COMPONENT_PATH）啟動新的 daemon 取代它。

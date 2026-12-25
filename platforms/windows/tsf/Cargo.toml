@@ -9,6 +9,9 @@ description = "靈犀注音的 Windows TSF text service（薄殼：只接 TSF �
 name = "0c_tsf"
 crate-type = ["cdylib"]
 
+[features]
+zigen = ["zuin-win-common/zigen", "zuin-ui/zigen"]
+
 [dependencies]
 zuin-win-common = { path = "../common" }
 # 沙箱與沉浸式宿主（Windows 搜尋框）在宿主行程內畫候選窗，與 0c-ui 共用繪製。

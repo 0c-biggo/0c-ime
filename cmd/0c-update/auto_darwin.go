@@ -19,20 +19,39 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
-// 與 EngineClient.swift 相同的 socket；升級後重新登入前，執行中的仍是 Zuin.app 的引擎。
-func dialEngine(timeout time.Duration) (net.Conn, error) {
+// macEngineDialers 是這套產品的引擎連線，與 EngineClient.swift 相同的 socket。靈犀注音 0.1.0-dev.21 以前的 Zuin.app 是另一個
+// socket，升級後重新登入前執行中的可能仍是它；靈犀字根不連，那是靈犀注音的引擎。
+func macEngineDialers() []autoupdate.Dialer {
 	home, _ := os.UserHomeDir()
-	conn, err := net.DialTimeout("unix", filepath.Join(home, "Library/Caches/0c/engine.sock"), timeout)
-	if err == nil {
-		return conn, nil
+	var dialers []autoupdate.Dialer
+	for _, caches := range []string{product.MacCaches, product.MacLegacyCaches} {
+		if caches == "" {
+			continue
+		}
+		sock := filepath.Join(home, caches, "engine.sock")
+		dialers = append(dialers, func(timeout time.Duration) (net.Conn, error) {
+			return net.DialTimeout("unix", sock, timeout)
+		})
 	}
-	if legacy, e := net.DialTimeout("unix", filepath.Join(home, "Library/Caches/Zuin/engine.sock"), timeout); e == nil {
-		return legacy, nil
+	return dialers
+}
+
+func dialEngine(timeout time.Duration) (net.Conn, error) {
+	var first error
+	for _, dial := range macEngineDialers() {
+		conn, err := dial(timeout)
+		if err == nil {
+			return conn, nil
+		}
+		if first == nil {
+			first = err
+		}
 	}
-	return nil, err
+	return nil, first
 }
 
 // macOS 的引擎與字典在 App 內，外殼明確指定 -data，因此一律整個 App 更新（安裝後結束舊的輸入法程式，#170）。
@@ -80,12 +99,12 @@ func notify(n autoupdate.Notice) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(installedApp(), "Contents/MacOS/0c"), "--update-notice")
+	cmd := exec.CommandContext(ctx, update.MacShell(installedApp()), "--update-notice")
 	cmd.Stdin = bytes.NewReader(data)
 	return cmd.Run()
 }
 
-const agentLabel = "com.biggo.0c.update"
+const agentLabel = product.MacAgent
 
 // agentPath 是 0.1.0-dev.38 以前的排程位置：使用者 LaunchAgents 下的 plist，執行 Application Support 內的穩定副本。
 // 系統設定的背景項目只能顯示簽章的公司名稱（#25）。新版 App 內附 plist，改以 SMAppService 註冊。
@@ -107,7 +126,7 @@ var agentTimeout = 20 * time.Second
 var errAgentService = errors.New("系統的背景項目服務沒有回應")
 
 // agentLeftNotice：解除安裝時排程沒能取消（背景項目服務沒有回應），其餘已照常移除。
-const agentLeftNotice = "自動更新排程沒能取消：系統的背景項目服務沒有回應。App 已移除；「系統設定 → 一般 → 登入項目與延伸功能」裡可能還留著「靈犀注音」。重新開機後再執行一次 0c-update uninstall 就會清掉。"
+const agentLeftNotice = "自動更新排程沒能取消：系統的背景項目服務沒有回應。App 已移除；「系統設定 → 一般 → 登入項目與延伸功能」裡可能還留著「" + product.Name + "」。重新開機後再執行一次 " + product.ID + "-update uninstall 就會清掉。"
 
 // agentServiceStuck：這次執行已經有一次排程查詢逾時。之後的查詢直接回 errAgentService，不再每次等 agentTimeout：
 // 解除安裝原本要先取消、搬移後再重試取消十次，服務卡住時要等三分多鐘（#393）。
@@ -122,7 +141,7 @@ func agentState(app, action string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(app, "Contents/MacOS/0c"), "--update-agent", action)
+	cmd := exec.CommandContext(ctx, update.MacShell(app), "--update-agent", action)
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -259,9 +278,9 @@ func installLegacyAgent(stable, base string) error {
 func agentStatusText(state string) string {
 	switch state {
 	case "enabled":
-		return "排程：已啟用（系統設定的背景項目顯示為「靈犀注音」）"
+		return "排程：已啟用（系統設定的背景項目顯示為「" + product.Name + "」）"
 	case "requires-approval":
-		return "排程：已在系統設定關閉，不會自動更新。要恢復請到「系統設定 → 一般 → 登入項目與延伸功能」，在「允許在背景執行」開啟「靈犀注音」（或執行 0c-update schedule open-settings）"
+		return "排程：已在系統設定關閉，不會自動更新。要恢復請到「系統設定 → 一般 → 登入項目與延伸功能」，在「允許在背景執行」開啟「" + product.Name + "」（或執行 " + product.ID + "-update schedule open-settings）"
 	case "not-registered":
 		return "排程：未建立"
 	default:

@@ -56,7 +56,7 @@ static int serve(host *h) {
     if (h->check) return zc_host_check(h);
     if (serving(h)) return 0;
     if (!zc_make_parents(h->user) || !zc_make_parents(h->socket) || (*h->legacy && !zc_make_parents(h->legacy))) {
-        fputs("0c-server: 無法建立個人資料或連線目錄\n",stderr);
+        fputs(ZC_PRODUCT_ID "-server: 無法建立個人資料或連線目錄\n",stderr);
         return 1;
     }
     struct sigaction action={0};
@@ -68,7 +68,7 @@ static int serve(host *h) {
     zc_service *s=zc_host_open(h,(uint64_t)getpid(),now,serving,&error);
     if (!s) {
         if (!error) return 0;
-        fprintf(stderr,"0c-server: 載入失敗 %s\n",error);
+        fprintf(stderr,ZC_PRODUCT_ID "-server: 載入失敗 %s\n",error);
         return 1;
     }
 #ifdef ZC_E2E_TEST
@@ -82,7 +82,7 @@ static int serve(host *h) {
     if (!u) {
         zc_service_free(s);
         if (serving(h)) return 0;
-        fputs("0c-server: 無法建立輸入法連線\n",stderr);
+        fputs(ZC_PRODUCT_ID "-server: 無法建立輸入法連線\n",stderr);
         return 1;
     }
     if (zc_ipc_api_enabled(zc_service_server(s)))
@@ -121,7 +121,7 @@ static int serve(host *h) {
     zc_api_stop(&h->api);
     if (state==ZC_UNIX_RUNNING) saved=zc_service_flush(s,time(NULL),true);
     zc_service_free(s);
-    if (saved!=ZC_STORE_OK) fputs("0c-server: 個人資料存檔失敗\n",stderr);
+    if (saved!=ZC_STORE_OK) fputs(ZC_PRODUCT_ID "-server: 個人資料存檔失敗\n",stderr);
     return saved!=ZC_STORE_OK || state==ZC_UNIX_ERROR;
 }
 
@@ -131,8 +131,8 @@ int main(int argc, char **argv) {
     const char *home=getenv("HOME"), *runtime=getenv("XDG_RUNTIME_DIR");
     if (!runtime || !*runtime) runtime=getenv("TMPDIR");
     if (!runtime || !*runtime) runtime="/tmp";
-    char *data=zc_pack_path(home,".local/share/zuin/data"), *user=zc_pack_path(home,".local/share/zuin/user.json");
-    char *sock=zc_pack_path(runtime,"0c/0c.sock"), *old=zc_pack_path(runtime,"zuin/zuin.sock");
+    char *data=zc_pack_path(home,ZC_PRODUCT_LINUX_DATA "/data"), *user=zc_pack_path(home,ZC_PRODUCT_LINUX_DATA "/user.json");
+    char *sock=zc_pack_path(runtime,ZC_PRODUCT_LINUX_RUNTIME), *old=zc_pack_path(runtime,"zuin/zuin.sock");
     host h={.socket=sock,.legacy=old,.data=data,.user=user};
     h.executable=executable_path();
     zc_redirect_engine(home,h.executable,argc,argv);
@@ -148,7 +148,7 @@ int main(int argc, char **argv) {
         status=serve(&h);
     } else {
         if (h.help) status=0;
-        fputs("用法：0c-server [-data 目錄] [-user 檔案] [-socket 路徑] [-legacy-socket 路徑] [-idle-exit 時間] [-lock-wait 時間] [-install-watch auto|on|off] [-check-data]\n",stderr);
+        fputs("用法：" ZC_PRODUCT_ID "-server [-data 目錄] [-user 檔案] [-socket 路徑] [-legacy-socket 路徑] [-idle-exit 時間] [-lock-wait 時間] [-install-watch auto|on|off] [-check-data]\n",stderr);
     }
     zc_models_close(&h.models);
     if (h.restart && zc_watch_verified(h.watch)) {
@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
         if (signal(SIGTERM,SIG_DFL)!=SIG_ERR && signal(SIGHUP,SIG_DFL)!=SIG_ERR &&
             signal(SIGINT,SIG_DFL)!=SIG_ERR && !stop) {
             execv(h.executable,argv);
-            perror("0c-server: 無法交接到新版");
+            perror(ZC_PRODUCT_ID "-server: 無法交接到新版");
             status=1;
         }
     }

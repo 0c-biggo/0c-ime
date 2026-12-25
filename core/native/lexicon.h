@@ -31,6 +31,7 @@ size_t zc_lex_longest(const zc_lexicon *lex);
 // 詞庫檔 v2 記錄的配對語言模型 CRC32（v1 為 0）。以 zc_lex_pair 告知實際載入的語言模型，不符就不提供 lm_hint。
 uint32_t zc_lex_lm_crc(const zc_lexicon *lex);
 void zc_lex_pair(zc_lexicon *lex, uint32_t lm_crc, size_t lm_words);
+bool zc_lex_roots(const zc_lexicon *lex); // 讀音欄是字根碼
 
 // 查詢結果依原本的儲存順序，可直接用 zc_lex_entry 走訪，沒有每鍵配置。
 zc_range zc_lex_find(const zc_lexicon *lex, const zc_syllable *reading, size_t n, bool prefix);

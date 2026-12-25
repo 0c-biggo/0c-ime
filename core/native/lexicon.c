@@ -1,6 +1,7 @@
 #include "system_lex.h"
 
 #include "binfmt.h"
+#include "roots.h"
 
 #include <stdlib.h>
 
@@ -18,6 +19,7 @@ struct zc_lexicon {
     zc_syllable *syl;
     particle *particles;
     size_t count;
+    bool roots; // 讀音是字根碼
 };
 
 static bool columns(zc_lexicon *l, const uint8_t *p, size_t n) {
@@ -58,7 +60,8 @@ static bool index_syllables(zc_lexicon *l) {
         size_t len = (size_t)(end - p);
         if (!len || len >= sizeof(l->syl[i].text) || memchr(p, 0, len)) return false;
         memcpy(l->syl[i].text, p, len);
-        if (!zc_valid(&l->syl[i])) return false;
+        if (!i) l->roots = zc_root_code(&l->syl[i]);
+        if (!(l->roots ? zc_root_code(&l->syl[i]) : zc_valid(&l->syl[i]))) return false;
         if (i && strcmp(l->syl[i-1].text, l->syl[i].text) >= 0) return false;
         n -= len + 1;
         p = end + 1;
@@ -113,6 +116,7 @@ void zc_lex_pair(zc_lexicon *l, uint32_t lm_crc, size_t lm_words) {
     l->paired = l->lm_crc.count && u32(l->lm_crc.data) == lm_crc;
     l->lm_words = lm_words;
 }
+bool zc_lex_roots(const zc_lexicon *l) { return l->roots; }
 
 bool zc_lex_entry(const zc_lexicon *l, size_t i, zc_entry *out) {
     if (i >= zc_lex_count(l) || !out) return false;
@@ -253,6 +257,7 @@ static int particle_order(const void *a, const void *b) {
 // 對應 lexicon.NeutralParticles。只在該輕聲沒有任何詞或詞頭時補讀音。
 static bool build_particles(zc_lexicon *l) {
     static const char list[]="喔呃唉欸啊呀哇嗯哈嘿吼齁喲唷耶啦囉嘍嗎呢吧嘛哪哦噢誒哎嗷呦咦咧嘞吶咩哩哼噯唄呵嗚喂";
+    if (l->roots) return true;
     size_t capacity=0;
     for (const char *w=list; *w; w+=3) {
         zc_entry word={.surface=w,.bytes=3}, e;

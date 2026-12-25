@@ -2,6 +2,7 @@
 use std::ffi::c_void;
 
 pub mod menu;
+pub mod product;
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
@@ -52,27 +53,28 @@ fn user_pipe(prefix: &str) -> String {
 
 /// 0c-server 的管道。
 pub fn server_pipe() -> String {
-    user_pipe("0c")
+    user_pipe(product::ID)
 }
 
 /// 舊版 zuin-server 的管道。升級過渡期舊 server 仍在執行時，它是個人詞庫唯一的寫入者，新 DLL 先接上它。
-pub fn legacy_server_pipe() -> String {
-    user_pipe("zuin")
+/// 那是靈犀注音早期的版本，靈犀字根沒有。
+pub fn legacy_server_pipe() -> Option<String> {
+    (!product::ZIGEN).then(|| user_pipe("zuin"))
 }
 
 /// 0c-ui（候選窗）的管道。
 pub fn ui_pipe() -> String {
-    user_pipe("0c-ui")
+    user_pipe(&format!("{}-ui", product::ID))
 }
 
 /// 輸入法選單的雙向管道（DLL 問狀態、請 0c-ui 執行 0c-update）。
 pub fn menu_pipe() -> String {
-    user_pipe("0c-menu")
+    user_pipe(&format!("{}-menu", product::ID))
 }
 
-/// 舊版 DLL 連的候選窗管道；0c-ui 在過渡期一併服務。
-pub fn legacy_ui_pipe() -> String {
-    user_pipe("zuin-ui")
+/// 舊版 DLL 連的候選窗管道；0c-ui 在過渡期一併服務。靈犀字根沒有。
+pub fn legacy_ui_pipe() -> Option<String> {
+    (!product::ZIGEN).then(|| user_pipe("zuin-ui"))
 }
 
 /// 管道的存取控制（與 0c-server 相同）：本人完全存取；ALL APPLICATION PACKAGES 與
@@ -130,13 +132,16 @@ pub struct UiMessage {
     pub w: i32,
     pub h: i32,
     pub candidates: Vec<UiCandidate>,
-    /// 反白的候選在 candidates 裡的索引。
+    /// 反白的候選在 candidates 裡的索引，-1 是沒有。
     pub highlight: i64,
     /// 1 起算的頁碼與總頁數。
     pub page: i64,
     pub pages: i64,
     #[serde(default)]
     pub columns: usize,
+    /// 速成打完字自動列出的候選：空白鍵翻頁，方向鍵不選字。
+    #[serde(default)]
+    pub auto_listed: bool,
     #[serde(default)]
     pub kind: String,
     #[serde(default)]

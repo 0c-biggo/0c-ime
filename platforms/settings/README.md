@@ -1,6 +1,22 @@
-# 靈犀注音設定（Tauri）
+# 設定程式（Tauri）
 
 獨立的設定程式（#47）：Rust 外殼＋系統 WebView，畫面是純 HTML／CSS／JS，沒有 npm、沒有打包器。設定邏輯與更新驗證都在 Go；這個程式只呼叫 `0c-update` 的 JSON 契約（[JSON 契約實作](../../cmd/0c-update/contract.go)），沒有網路、登入或機密。
+
+## 兩套輸入法（#433）
+
+同一份原始碼建出「靈犀注音設定」（`0c-settings`）與「靈犀字根設定」（`0c-zigen-settings`，倉頡與速成，見 [docs/zigen-product.md](../../docs/zigen-product.md)）。建置腳本加 `--product zigen`，也就是 cargo feature `zigen`：
+
+| 哪裡 | 做什麼 |
+|---|---|
+| `src/product.rs` | 名稱、更新器與資料目錄；值與 `internal/product` 相同，`internal/settingsapp` 的測試核對 |
+| `tauri.zigen.conf.json` | 視窗程式的名稱、identifier 與圖示；`build.rs` 看到 feature 就疊在 `tauri.conf.json`（與 `tauri.linux.conf.json`）上面。單一實例的鎖與 WebView 資料目錄都由 identifier 決定，兩套不共用 |
+| `ui/product.js` | 畫面上的名稱、頁首說明、預覽字與命令列範例。產品來自契約的 `product`；第一格畫面用 Rust 放進頁面的 `window.ZC_PRODUCT` |
+| `features` | 頁面有沒有：靈犀字根沒有「輸入習慣」「我的詞彙」「模型」，總覽最上面多一段「倉頡與速成」 |
+| `icons/zigen/`、`ui/icon-zigen.png` | `scripts/make_zigen_icons.py` 由靈犀注音的圖示換底色產生（深赭紅 `#8f3d22`），畫面的主色也換成同一色（`ui/app.css`） |
+
+官網的設定說明與更新紀錄都是靈犀注音的，所以靈犀字根不顯示「說明」與「完整更新紀錄」連結（`product.js` 的 `guide`）。
+
+不同產品的畫面由 `test/product_page_test.py` 驗證（Chromium 與 WebKit，資料來自兩套真的更新器）；真的 WebView 用 `python3 scripts/test_settings_ui.py --product zigen --settings <輸出>/0c-zigen-settings --out <目錄>`，跑 `test/zigen.sh`。
 
 ## 結構
 
@@ -9,8 +25,8 @@
 | `src/updater.rs` | 找出並啟動 `0c-update`、逾時、解析 JSON、匯出摘要；附單元測試 |
 | `src/main.rs` | 指令白名單、視窗、單一實例 |
 | `src/watch.rs` | 「我的詞彙」的即時同步：常駐 `0c-update vocab watch`、轉成 `vocab-changed` 事件、意外結束時重新連上 |
-| `ui/` | `index.html`、`app.css`、`app.js`；設定項目依契約動態產生。`input-controls.js` 與 `input-controls.css` 負責四個輸入設定頁的選項、滑桿和預覽。`vocab.js` 是「我的詞彙」頁，`models.js` 是「模型」頁，`personal-reset.js` 是「我的詞彙」頁「靈犀學到的」底下的「清除學習紀錄」，`input-styles.js` 是「輸入習慣」頁，`update-mode.js` 是更新方式的顯示名稱、下拉選單的選項與說明（#244、#340），`item-help.js` 是設定項目的選項提示與「說明」連結的判斷（#362），`search.js` 是設定搜尋的比對、分組與標示（#363；畫面與鍵盤操作在 `app.js`） |
-| `test/` | `smoke.sh`（容器 Xvfb 冒煙測試）、`vocab.sh`（我的詞彙）、`models.sh`（模型）、`styles.sh`（輸入習慣）、`scroll.sh`（背景更新保留捲動位置，#268）、`personal.sh`（清除學習紀錄，#301）、`update-mode.sh`（更新頁的更新方式下拉選單，#340）、`help.sh`（選項提示與「說明」連結，#362）、`search.sh`（設定搜尋，#363）、`fake-update.py`（測試用的 0c-update 替身，只模擬 vocab、api 與 models）、`*_test.js`（`node --test`，不碰畫面的判斷）、`scroll_position_test.py`、`item_help_page_test.py`、`search_page_test.py`（Playwright 在 Chromium 與 WebKit 跑真的頁面，各缺一個就跳過） |
+| `ui/` | `index.html`、`app.css`、`app.js`；設定項目依契約動態產生。`input-controls.js` 與 `input-controls.css` 負責四個輸入設定頁的選項、滑桿和預覽。`vocab.js` 是「我的詞彙」頁，`models.js` 是「模型」頁，`personal-reset.js` 是「我的詞彙」頁「靈犀學到的」底下的「清除學習紀錄」，`product.js` 是兩套輸入法不同的文字（#433），`input-methods.js` 是靈犀字根總覽的「倉頡與速成」，`input-styles.js` 是「輸入習慣」頁，`update-mode.js` 是更新方式的顯示名稱、下拉選單的選項與說明（#244、#340），`update-notes.js` 是更新頁的「新版內容」（#410），`item-help.js` 是設定項目的選項提示與「說明」連結的判斷（#362），`search.js` 是設定搜尋的比對、分組與標示（#363；畫面與鍵盤操作在 `app.js`） |
+| `test/` | `smoke.sh`（容器 Xvfb 冒煙測試）、`vocab.sh`（我的詞彙）、`models.sh`（模型）、`styles.sh`（輸入習慣）、`scroll.sh`（背景更新保留捲動位置，#268）、`personal.sh`（清除學習紀錄，#301）、`update-mode.sh`（更新頁的更新方式下拉選單，#340）、`update-notes.sh`（更新頁的「新版內容」，#410）、`help.sh`（選項提示與「說明」連結，#362）、`search.sh`（設定搜尋，#363）、`zigen.sh`（靈犀字根，#433）、`input-methods.sh`（倉頡與速成，由 `zigen.sh` 載入）、`fake-update.py`（測試用的 0c-update 替身，只模擬 vocab、api、models 與 input-methods）、`*_test.js`（`node --test`，不碰畫面的判斷）、`scroll_position_test.py`、`item_help_page_test.py`、`search_page_test.py`、`update_notes_page_test.py`（Playwright 在 Chromium 與 WebKit 跑真的頁面，各缺一個就跳過） |
 | `build.rs`、`capabilities/main.json` | 只有 `build.rs` 列出的指令能被前端呼叫，capability 只授權這些指令與事件監聽 |
 | `tauri.linux.conf.json` | Linux 的 identifier 改為 `com.biggo.zc.settings`：外掛用它組 D-Bus 服務名，而服務名的每一段不能以數字開頭，`com.biggo.0c.settings` 會讓程式一啟動就 panic。macOS 與 Windows 維持 `com.biggo.0c.settings` |
 | `tauri.conf.json` | CSP：`default-src 'none'; script-src 'self'; style-src 'self'`；不載入任何遠端內容 |
@@ -112,6 +128,18 @@ UI 測試：`python3 scripts/test_settings_ui.py --settings <輸出>/0c-settings
 
 UI 測試：`python3 scripts/test_settings_ui.py --settings <輸出>/0c-settings --only personal`，用真的 `0c-update` 與 `0c-server`（`testdata/toy`），設定程式呼叫的 `0c-update` 外面包一層記錄參數：「選字」頁沒有這張卡；取消不動作；引擎沒在跑時刪掉 `user.json` 與 Linux／Windows 形式的備份、`vocab.json` 保留；引擎在跑時 `user.json` 立刻變成空白的個人資料、引擎不結束，之後 SIGTERM 結束也不寫回；清除後畫面重讀 `learned`，學到的詞與「不再學的詞（1）」入口消失（分頁標籤的下一個控制項就是「清除…」，再清一次不會按到任何一列）。`test/personal_reset_test.js` 驗證確認文案、結果提示，以及只有成功時才通知「靈犀學到的」重讀。
 
+## 倉頡與速成（#433）
+
+只有靈犀字根。總覽最上面的一小段：靈犀倉頡、靈犀速成各一列，沒加入的有「加入」按鈕，已加入的顯示「已加入」，下面才是「狀態」。裝好之後第一件事就是加入其中一種，安裝完也直接打開這一頁。沒有移除、排序或別的設定，移除在系統自己的輸入法設定。
+
+畫面與判斷在 `ui/input-methods.js`，Rust 的 `input_methods(add)` 只允許查詢與加入 `cangjie`、`quick`，對應 `0c-zigen-update input-methods [add <kind>]`（契約見 [JSON 契約](../../docs/settings-contract.md)的「input-methods」）：
+
+- `features.input_methods` 為真才呼叫。查不到清單時（例如系統沒有 Fcitx5 或 IBus）在這一段說明原因、不給按鈕，其他設定照常。搜尋「倉頡」「速成」找得到總覽。
+- 加入後一律重新查詢，以查到的為準。加入失敗在上方提示原因，按鈕留著可以再按；`note` 寫在那一列下面，之後查到已加入就收掉。
+- 開啟時、回到總覽、視窗重新取得焦點時重查，每 15 秒的背景更新不查。
+
+UI 測試：`test/input-methods.sh`，隨 `test_settings_ui.py --product zigen` 執行；`fake-update.py` 依契約模擬還沒加入、要按允許、加入失敗、查不到清單、系統套件安裝。判斷與重查的順序由 `test/input_methods_test.js` 驗證。
+
 ## 建置
 
 Linux（容器）與 macOS（在 Apple Silicon 的 Mac 上）各有建置腳本，打包機不需要 Rust：
@@ -122,7 +150,7 @@ Linux（容器）與 macOS（在 Apple Silicon 的 Mac 上）各有建置腳本�
 python3 scripts/build_settings_linux.py --version <版本> --test
 ```
 
-輸出在 `build/settings/linux-<arch>/`：`0c-settings`（約 3–4 MB）與 `NOTICES.txt`。macOS：
+輸出在 `build/settings/linux-<arch>/`：`0c-settings`（約 3–4 MB）與 `NOTICES.txt`。三個平台的腳本加 `--product zigen` 都是建靈犀字根，輸出在同一個目錄，檔名是 `0c-zigen-settings`（macOS `.app`、Windows `.exe`）。macOS：
 
 ```sh
 python3 scripts/build_settings_macos.py --version <版本> --test    # 在 Apple Silicon 的 Mac 上

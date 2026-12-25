@@ -6,14 +6,14 @@ use windows::Win32::UI::TextServices::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{implement, w, ComObject, IUnknownImpl};
-use zuin_win_common::WM_SELECT_CANDIDATE;
+use zuin_win_common::{product::CALLBACK_WINDOW, WM_SELECT_CANDIDATE};
 
 pub struct CandidateWindow(HWND);
 impl CandidateWindow {
     pub fn new(service: &TextService_Impl) -> windows_core::Result<Self> {
         unsafe {
             let instance = crate::dll_instance().into();
-            let class = w!("0cCandidateCallback");
+            let class = CALLBACK_WINDOW;
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(callback),
                 hInstance: instance,
@@ -63,7 +63,7 @@ impl Drop for CandidateWindow {
             SetWindowLongPtrW(self.0, GWLP_USERDATA, 0);
             let _ = DestroyWindow(self.0);
             // 多個 service 共用 class 時，仍有視窗會使此呼叫失敗；最後一個離開才移除。
-            let _ = UnregisterClassW(w!("0cCandidateCallback"), Some(crate::dll_instance().into()));
+            let _ = UnregisterClassW(CALLBACK_WINDOW, Some(crate::dll_instance().into()));
         }
     }
 }

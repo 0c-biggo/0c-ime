@@ -1,4 +1,4 @@
-// 靈犀注音設定的畫面。資料全部來自 0c-update 的 JSON 契約（docs/settings-contract.md）：
+// 設定程式的畫面（靈犀注音與靈犀字根共用，見 product.js）。資料全部來自 0c-update 的 JSON 契約（docs/settings-contract.md）：
 // 設定項目依契約動態產生，所以日後新增設定不必改這裡；所有文字都以 textContent 組成，不使用 innerHTML。
 (function () {
   'use strict';
@@ -8,7 +8,7 @@
   const PAGES = ['overview', 'styles', 'mode', 'candidates', 'keyboard', 'output', 'vocab', 'models', 'update', 'troubleshoot', 'about'];
   // 0.2.5 以前的「輸入設定」（#207 拆成三頁）：舊的 0c-update、捷徑與說明寫的 --page input 導到側欄的第一頁「中英切換」。
   const PAGE_ALIAS = { input: 'mode' };
-  const pageName = (name) => PAGE_ALIAS[name] || (PAGES.includes(name) ? name : 'overview');
+  const pageName = (name) => PAGE_ALIAS[name] || (PAGES.includes(name) && !pageGone(name) ? name : 'overview');
 
   const state = {
     info: null, status: null, settings: null, error: null,
@@ -16,14 +16,20 @@
   };
   let page = 'overview';
   let toastTimer = null;
+  let product = window.ZcProduct(window.ZC_PRODUCT);
   // 「我的詞彙」只在 features.vocab 為 true 時出現（0.2.0 起恆為 true；舊版 0c-update 沒有這個欄位時藏起來）；
   // null 表示還不知道（狀態還沒讀到）。
   const vocabEnabled = () => (state.settings || state.status
     ? !!((state.settings && state.settings.features && state.settings.features.vocab) || (state.status && state.status.features && state.status.features.vocab))
     : null);
+  // 靈犀字根沒有「輸入習慣」與「模型」（#433）：features 明確是 false 才藏，舊版 0c-update 沒有這兩個欄位時照舊顯示。
+  const feature = (name) => ((state.settings || state.status) ? (state.settings || state.status).features || {} : product.features)[name];
+  const pageGone = (name) => (name === 'styles' && feature('profiles') === false) || (name === 'models' && feature('models') === false);
+  const pageHidden = (name) => (name === 'vocab' && !vocabEnabled()) || pageGone(name);
   let vocab = null;
   let styles = null;
   let models = null; // 「模型」頁（#180，models.js）
+  let inputMethods = null; // 總覽的「倉頡與速成」（#433，input-methods.js）
 
   // ---- DOM ----
   function h(tag, attrs, ...kids) {
@@ -96,7 +102,7 @@
       case 'disabled_by_setting': return '依設定關閉';
       case 'not_installed': return '未附模型，使用' + fallback;
       // 找到模型卻沒有推論程式 0c-neural（隨套件出貨，不見了只能重新安裝）。
-      case 'runtime_missing': return '缺少推論程式（請重新安裝靈犀注音），使用' + fallback;
+      case 'runtime_missing': return '缺少推論程式（請重新安裝' + product.name + '），使用' + fallback;
       case 'closed': return '已停止，使用' + fallback;
       default: return '未知（引擎未提供即時狀態）';
     }
@@ -132,13 +138,13 @@
   const SHELL_RETIRING_NOTE = '不必登出，在那之前照常可以打字。';
   const OLD_SHELL_HELP = '新版已安裝，但系統仍開著更新前留下的舊版輸入法。請先儲存工作，登出再登入一次就會改用新版；如果之後仍看到這則訊息，請到「問題排解」匯出狀態摘要回報。';
   const VALUE = { neural: '神經選字', statistical: '統計引擎', off: '關閉', select: '僅供選字', auto: '自動修正（實驗）', vertical: '直排', grid: '多排', before: '游標前方', after: '游標後方', standard: '標準', eten: '倚天 41 鍵', hsu: '許氏', pinyin: '漢語拼音', xiaohe: '小鶴雙拼' };
+  const readOnlyText = () => '設定檔來自較新版本的' + product.name + '，這個版本只能查看，不能修改。';
   const ERROR = {
-    read_only: '設定檔來自較新版本的靈犀注音，這個版本只能查看，不能修改。',
     corrupt: '設定檔無法解析。可到「總覽」修復。',
     busy: '另一個程序正在修改設定，請稍後再試。',
     in_progress: '更新正在進行，完成後可再檢查。',
   };
-  const errorText = (error) => (error && (ERROR[error.code] || error.message)) || '發生未知的錯誤。';
+  const errorText = (error) => (error && (error.code === 'read_only' ? readOnlyText() : ERROR[error.code] || error.message)) || '發生未知的錯誤。';
 
   const bytesText = (bytes) => (Math.max(0, bytes || 0) / (1024 * 1024)).toLocaleString('zh-TW', { maximumFractionDigits: 1 }) + ' MB';
   const percentOf = (op) => op.total > 0 ? Math.min(100, Math.max(0, Math.floor(op.received * 100 / op.total))) : null;
@@ -202,6 +208,8 @@
       state.status = status;
       state.settings = settings;
       state.error = null;
+      applyProduct(settings.product || status.product || window.ZC_PRODUCT);
+      if (pageGone(page)) page = 'overview';
     } catch (error) {
       state.error = String(error);
     }
@@ -245,7 +253,7 @@
   async function repair() {
     state.repairAsk = false;
     try {
-      const result = await invoke('set_settings', { pairs: [['selection', 'neural']], apply: true, repair: true });
+      const result = await invoke('set_settings', { pairs: [product.repair], apply: true, repair: true });
       if (!result.ok) toast(errorText(result.error), 'error');
       else toast('設定檔已修復，原檔已改名保留。', 'ok');
     } catch (error) {
@@ -327,7 +335,7 @@
   const notes = { key: null, busy: false, again: false, shown: undefined, node: null };
   const expectedVersion = () => (state.status ? window.ZcEngineState(state.status, state.info?.platform).expected : '') || '';
   function notesNode() {
-    if (!notes.node) notes.node = window.ZcUpdateNotes.build(h, null, openHelp);
+    if (!notes.node) notes.node = window.ZcUpdateNotes.build(h, null, product.guide ? openHelp : null);
     return notes.node;
   }
   function showNotes(view) {
@@ -335,7 +343,7 @@
     if (shown === notes.shown) return;
     notes.shown = shown;
     const old = notes.node;
-    notes.node = window.ZcUpdateNotes.build(h, view, openHelp);
+    notes.node = window.ZcUpdateNotes.build(h, view, product.guide ? openHelp : null);
     if (old && old.parentNode) old.parentNode.replaceChild(notes.node, old);
   }
   async function loadNotes(force) {
@@ -383,7 +391,7 @@
   function problem(root) {
     if (state.error) {
       root.append(
-        h('div', { class: 'notice error' }, h('p', {}, '無法讀取靈犀注音的狀態：' + state.error)),
+        h('div', { class: 'notice error' }, h('p', {}, '無法讀取' + product.name + '的狀態：' + state.error)),
         h('button', { type: 'button', class: 'secondary', onclick: refresh }, '重試'));
     }
     if (state.status && state.settings) return false;
@@ -399,7 +407,7 @@
       out.push(h('div', { class: 'notice error' },
         h('p', {}, '設定檔無法解析，目前顯示的是預設值。'),
         state.repairAsk
-          ? [h('p', {}, '修復會把原檔改名保留（settings.json.corrupt-…），再從預設值重新開始；你的個人詞庫不受影響。'),
+          ? [h('p', {}, '修復會把原檔改名保留（settings.json.corrupt-…），再從預設值重新開始' + (product.personal ? '；你的個人詞庫不受影響。' : '。')),
             h('div', { class: 'actions' },
               h('button', { type: 'button', class: 'primary', onclick: repair }, '確認修復'),
               h('button', { type: 'button', class: 'secondary', onclick: () => { state.repairAsk = false; render(); } }, '取消'))]
@@ -407,7 +415,7 @@
             h('button', { type: 'button', class: 'primary', 'data-focus': 'repair', onclick: () => { state.repairAsk = true; render(); } }, '修復設定檔'))));
     }
     if (file.read_only) {
-      out.push(h('div', { class: 'notice' }, h('p', {}, '設定檔來自較新版本的靈犀注音，這個版本只能查看，不能修改。')));
+      out.push(h('div', { class: 'notice' }, h('p', {}, readOnlyText())));
     }
     return out;
   }
@@ -421,6 +429,8 @@
     const engine = window.ZcEngineState(status, state.info?.platform);
     root.append(h('p', { class: 'lead' }, '已安裝版本 ' + (engine.expected || '（尚無版本收據）')));
     root.append(...fileNotices(settings));
+    // 靈犀字根裝好之後的第一件事是加入倉頡或速成，所以排在狀態前面（#433）。
+    if (feature('input_methods')) root.append(...inputMethods.section(), h('h2', {}, '狀態'));
     if (settings.pending_restart) {
       // 帶到第一個尚未套用的項目所在的那一頁（#207）。
       const pending = (settings.items || []).find((item) => item.pending);
@@ -450,7 +460,7 @@
     const rows = [
       row(labelBlock('目前執行的輸入引擎'), h('div', { class: 'value' }, (ENGINE[runtime.state] || '未知') + (runtime.version ? '（' + runtime.version + '）' : ''))),
     ];
-    if (runtime.state === 'running') {
+    if (runtime.state === 'running' && feature('models') !== false) {
       rows.push(
         row(labelBlock('神經選字'), h('div', { class: 'value' }, modelLabel(runtime.selection_state, '統計引擎') + (MODEL_REASON[runtime.selection_reason] || ''), ' ',
           h('button', { type: 'button', class: 'secondary', 'data-focus': 'models-card', onclick: () => show('models') }, '查看'))),
@@ -477,7 +487,7 @@
 
   let inputRefreshPending = false;
   const inputControls = window.ZcInputControls({
-    h, labels: VALUE,
+    h, labels: VALUE, candidates: () => product.candidates,
     resume: () => {
       if (inputRefreshPending) setTimeout(() => { if (inputRefreshPending) render(); });
     },
@@ -589,37 +599,39 @@
   // 頁首的「說明」連結：只有輸入習慣、更新、我的詞彙三頁有（ZcItemHelp.pageUrl），接在頁首那一句後面，
   // 樣式與行為同逐項的連結。data-help 是設定說明頁的錨點。
   function pageHelpLink(name, title) {
-    const url = window.ZcItemHelp.pageUrl(name);
+    const url = product.guide ? window.ZcItemHelp.pageUrl(name) : null;
     return helpLink(url, title, url ? url.slice(url.indexOf('#') + 1) : '');
   }
 
   // ---- 中英切換、選字、鍵盤與符號（#207：原本的「輸入設定」一頁 19 項，拆成三頁、不摺疊） ----
   // 各頁依這裡的順序畫（也是 Tab 順序）。不在任何一頁的新項目（較新的 0c-update 才有的設定）放在「選字」最後，
   // 所以契約新增設定時畫面不必先改；要放別頁再加進 keys。輸出設定的兩項在 output()。
-  const SAVE_NOTE = '改動會立即儲存。';
-  function inputPage(title, lead, groups) {
-    return { title, lead, groups, keys: groups.flatMap((group) => group.keys) };
+  const SAVE_NOTE = '改動會立即儲存。'; // 接在頁首那一句（product.js 的 leads）後面
+  function inputPage(title, groups) {
+    return { title, groups, keys: groups.flatMap((group) => group.keys) };
   }
-  const INPUT_PAGES = {
-    mode: inputPage('中英切換', '用哪個鍵切換注音和英文，以及在注音中直接打英文。', [
+  // 「打錯…時提示」：靈犀注音跟聲調的設定放在一起，靈犀字根沒有聲調，跟選字的設定放在一起（#433）。
+  const inputPages = () => ({
+    mode: inputPage('中英切換', [
       { keys: ['toggle-key', 'shift-tap-ms'] },
       { title: '輸入模式', keys: ['start-mode', 'mode-memory'] },
       { title: '英文輸入', keys: ['mixed-input', 'english-autocomplete', 'caps-lock-english', 'mode-switch-hint'] },
       { title: '組合鍵', keys: ['style-shift-letter', 'style-caps-letter'] },
     ]),
-    candidates: inputPage('選字', '候選字怎麼排、怎麼選，以及要不要列出近音的字（模糊音）。', [
+    candidates: inputPage('選字', [
       { title: '候選窗', keys: ['candidate-layout', 'candidate-size', 'selection-keys', 'style-page-size'] },
-      { title: '選字與修改', keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'chinese-completion', 'right-accepts-rewrite', 'esc-clear'] },
-      { title: '聲調與學習', keys: ['toneless', 'zhuyin-error-hint', 'personal-learning'] },
+      { title: '選字與修改', keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', ...(product.tones ? [] : ['zhuyin-error-hint']), 'chinese-completion', 'right-accepts-rewrite', 'esc-clear'] },
+      { title: '聲調與學習', keys: ['toneless', ...(product.tones ? ['zhuyin-error-hint'] : []), 'personal-learning'] },
       { title: '按鍵操作', keys: ['style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-candidate-navigation'] },
     ]),
-    keyboard: inputPage('鍵盤與符號', '注音的鍵盤排列，以及標點符號和 Emoji 怎麼打。', [
+    keyboard: inputPage('鍵盤與符號', [
       { keys: ['keyboard-layout'] },
       { title: '標點與空格', keys: ['ctrl-punctuation', 'shift-symbol-halfwidth', 'cjk-latin-space', 'punctuation'] },
       { title: '表情符號', keys: ['emoji-shortcut', 'emoji-equals-first'] },
       { title: '按鍵操作', keys: ['style-punctuation', 'style-shift-space', 'style-shift-delete'] },
     ]),
-  };
+  });
+  let INPUT_PAGES = inputPages();
   const OUTPUT_KEYS = ['output-simplified', 'simplified-hotkey'];
   const OUTPUT_LEAD = '送出的文字要不要轉成簡體字；也可以從輸入法選單的「輸出簡體字」切換。';
   // 四組模糊音合成一個開關時的說明（設定頁與搜尋結果共用）。
@@ -678,7 +690,7 @@
       header.append(h('button', { type: 'button', class: 'secondary small', 'data-focus': 'style-settings',
         title: '選用風格／複製成自訂', onclick: () => show('styles') }, '輸入習慣　', active?.name || '選用風格', ' ›'));
       root.append(h('p', { class: 'lead' }, SAVE_NOTE + '修改風格指定的項目時，會先複製成自訂習慣。'));
-    } else root.append(h('p', { class: 'lead' }, spec.lead + SAVE_NOTE));
+    } else root.append(h('p', { class: 'lead' }, product.leads[name] + SAVE_NOTE));
     root.append(...fileNotices(settings));
     const emoji = items.find((item) => item.key === 'emoji-shortcut');
     const equalsFirst = items.find((item) => item.key === 'emoji-equals-first');
@@ -735,7 +747,7 @@
       root.append(h('p', { class: 'lead' }, '目前版本 ' + (status.installed || '未知'), pageHelpLink('update', '更新')),
         h('div', { class: 'notice info' },
           h('p', {}, PACKAGE_MANAGED + '。'),
-          h('p', {}, '這份靈犀注音是用系統的套件管理員（例如 apt）安裝的，更新與移除也請用套件管理員；這裡不會檢查、下載或安裝更新。')));
+          h('p', {}, '這份' + product.name + '是用系統的套件管理員（例如 apt）安裝的，更新與移除也請用套件管理員；這裡不會檢查、下載或安裝更新。')));
       clear(section).append(head);
       return;
     }
@@ -816,7 +828,7 @@
     root.append(h('h1', {}, '問題排解'),
       h('p', { class: 'lead' }, '遇到問題，寫信到 ', email(), '，描述發生了什麼（在哪個程式、打了什麼、結果怎樣），並附上這裡匯出的檔案。'));
     root.append(h('div', { class: 'card' }, h('div', { class: 'row' },
-      labelBlock('匯出狀態摘要', '內容是版本、平台、設定與更新狀態；不含你打的字、個人詞庫和使用者名稱。'),
+      labelBlock('匯出狀態摘要', '內容是版本、平台、設定與更新狀態；不含你打的字' + (product.personal ? '、個人詞庫' : '') + '和使用者名稱。'),
       h('button', { type: 'button', class: 'primary', disabled: state.exporting, 'data-focus': 'export', onclick: exportSummary }, state.exporting ? '匯出中…' : '匯出')),
       // 網頁信箱的人點 mailto 會開出沒設定過的郵件程式，所以給複製，貼到自己的信箱用。
       row(h('div', {}, h('div', { class: 'label' }, '回報信箱'), h('div', { class: 'desc' }, email())),
@@ -836,10 +848,10 @@
         h('div', { class: 'value' }, h('span', { class: item.active ? 'status-ok' : 'muted' }, item.active ? '使用中' : '未使用（官網安裝優先）'))))));
     }
     // 系統套件的 0c-update 不在 PATH 上，命令列範例寫完整路徑。
-    const cli = active?.kind === 'system' && active.updater ? active.updater : '0c-update';
+    const cli = active?.kind === 'system' && active.updater ? active.updater : product.updater;
     root.append(h('h2', {}, '命令列'),
       h('p', { class: 'muted' }, '設定程式打不開、或你偏好終端機時，同樣的設定可以這樣查看與修改：'),
-      h('pre', { class: 'cmd' }, cli + ' settings\n' + cli + ' set punctuation off -apply'));
+      h('pre', { class: 'cmd' }, cli + ' settings\n' + cli + ' ' + product.command));
   }
 
   function about(root) {
@@ -856,7 +868,7 @@
       ['設定檔', settings.file ? settings.file.path : '未知'],
       ['契約版本', String(settings.schema || status.schema || '未知')],
     ];
-    root.append(h('p', { class: 'lead' }, '靈犀注音設定'),
+    root.append(h('p', { class: 'lead' }, product.settings),
       h('div', { class: 'card' }, h('dl', { class: 'facts' }, ...facts.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))));
   }
 
@@ -885,7 +897,6 @@
   //   index：選取的是第幾個結果；fresh：查詢剛變，下一次畫結果時重新挑預設選取的那一筆（第一筆沒有停用的）。
   //   hit：跳過去之後要標出的那一項。focus：進搜尋框之前焦點在哪裡（Esc 還回去）。
   const find = { query: '', open: false, back: false, index: 0, fresh: false, results: [], scroll: 0, focus: null, hit: null, hitTimer: null, heading: null, composing: false, dom: null, titles: {} };
-  const SEARCH_SUGGESTIONS = ['候選', '標點', 'Shift', '聲調', '簡體', '英文', '更新'];
   const SEARCH_GUIDE = 'https://0c.biggo.com/guide/settings/';
   const HIT_MS = 2500; // 標出那一項多久
   const HIT_FADE_MS = 600; // 淡掉的時間（app.css 的 .row.search-hit 的 transition）
@@ -902,7 +913,7 @@
   };
   // 四個設定頁（中英切換、選字、鍵盤與符號、輸出設定）本身也是一筆結果，排在那一頁的分組最前面，前往就是切到那一頁。
   // 只比對頁名：頁首那一句（note）只顯示、不比對，不然搜「標點」「候選」這類的字每次都多出一筆。
-  const SETTINGS_PAGE_NOTES = { mode: INPUT_PAGES.mode.lead, candidates: INPUT_PAGES.candidates.lead, keyboard: INPUT_PAGES.keyboard.lead, output: OUTPUT_LEAD };
+  const pageNote = (name) => product.leads[name] || (name === 'output' ? OUTPUT_LEAD : '');
   const isMac = () => (state.info ? /^macos\//.test(state.info.platform || '') : /Mac/i.test(navigator.platform || ''));
   const searchInput = () => document.getElementById('search-input');
   const mainPane = () => document.querySelector('main');
@@ -913,12 +924,14 @@
     const items = state.settings?.items || [];
     const out = [];
     for (const name of PAGES) {
-      if (name === 'vocab' && !vocabEnabled()) continue;
+      if (pageHidden(name)) continue;
       const spec = PAGE_ENTRIES[name];
-      const note = SETTINGS_PAGE_NOTES[name];
+      const note = pageNote(name);
       if (spec || note) {
-        const entry = { id: 'page:' + name, kind: 'page', page: name, label: find.titles[name] || name, description: spec ? spec.description : '', note: note || '',
+        const entry = { id: 'page:' + name, kind: 'page', page: name, label: find.titles[name] || name, description: spec ? spec.description : '', note,
           keywords: spec ? spec.keywords : [], options: [], value: '' };
+        // 「倉頡與速成」（#433）在總覽，有顯示時才搜得到。
+        if (name === 'overview' && feature('input_methods')) entry.keywords = [...entry.keywords, '倉頡', '速成'];
         // 輸入習慣：有哪些風格、目前選用哪一個也搜得到。
         const profiles = name === 'styles' ? state.settings?.profiles : null;
         if (profiles) {
@@ -961,14 +974,14 @@
       list: h('div', { id: 'search-results', role: 'listbox', 'aria-labelledby': 'search-title' }),
       empty: h('div', { class: 'card search-empty', hidden: true },
         h('div', {}, h('div', { class: 'search-empty-title' }, '換個說法試試'),
-          h('div', { class: 'search-chips' }, ...SEARCH_SUGGESTIONS.map((word) => h('button', {
+          h('div', { class: 'search-chips' }, ...product.suggestions.map((word) => h('button', {
             type: 'button', class: 'search-chip', 'data-suggest': word, onclick: () => setQuery(word),
           }, word)))),
         h('div', { class: 'search-more' }, h('div', { class: 'search-empty-title' }, '還是找不到？'),
-          h('p', {}, '靈犀注音可能還沒有這個設定。每一項設定的例子和細節都在官網：', h('button', {
+          h('p', {}, product.name + '可能還沒有這個設定。', product.guide ? ['每一項設定的例子和細節都在官網：', h('button', {
             type: 'button', class: 'link', 'data-focus': 'search-guide', title: SEARCH_GUIDE, 'aria-label': '設定說明（在瀏覽器開啟）',
             onclick: () => openHelp(SEARCH_GUIDE),
-          }, '設定說明', h('span', { 'aria-hidden': 'true' }, ' ↗'))))),
+          }, '設定說明', h('span', { 'aria-hidden': 'true' }, ' ↗'))] : null))),
       keys: h('div', { class: 'search-keys' }),
       keysFull: [h('span', {}, kbd('↑'), ' ', kbd('↓'), ' 選擇'), h('span', {}, kbd('Enter'), ' 前往'), h('span', {}, kbd('Esc'), ' 清除，回到原本那一頁')],
       keysEmpty: [h('span', {}, kbd('Esc'), ' 清除，回到原本那一頁')],
@@ -1209,6 +1222,7 @@
     find.heading = entry.kind === 'page' ? entry.page : null;
     find.hit = entry.kind === 'item' ? { kind: 'item', page: entry.page, key: entry.key, fading: false } : null;
     page = entry.page;
+    if (page === 'overview') refreshInputMethods();
     if (page === 'overview' && vocabEnabled()) vocab.refreshOverview().then(() => { if (page === 'overview') render(); });
     if (page === 'models') models.refresh().then(() => { if (page === 'models') render(); });
     const main = mainPane();
@@ -1286,10 +1300,20 @@
   // 離開選單（blur）時補畫。改方式時（modeBusy）照常畫。
   let renderLater = false;
   const holdingUpdateMode = () => page === 'update' && !state.modeBusy && document.activeElement?.dataset?.focus === 'update-mode';
+  // 滑鼠或空白鍵按著時重畫會換掉那個按鈕，放開就不算點到；一樣先不畫，放開後補畫。
+  let pressed = false;
+  function trackPress() {
+    const press = (event) => { if (event.target.closest('button, label, input:not([type=text], [type=search])')) pressed = true; };
+    const release = () => setTimeout(() => { pressed = false; if (renderLater) render(); });
+    window.addEventListener('pointerdown', press);
+    window.addEventListener('keydown', (event) => { if (event.key === ' ') press(event); });
+    for (const name of ['pointerup', 'pointercancel', 'keyup', 'blur']) window.addEventListener(name, release);
+    window.addEventListener('click', () => { pressed = false; }, true); // 點到之後的處理要馬上畫
+  }
   function render() {
     // 名稱輸入仍在組字時保留原欄位；背景 refresh 的結果等 compositionend 再畫。
     if (!find.open && page === 'styles' && styles?.composing()) return;
-    if (holdingUpdateMode()) { renderLater = true; return; }
+    if (pressed || holdingUpdateMode()) { renderLater = true; return; }
     renderLater = false;
     inputRefreshPending = false;
     const main = document.querySelector('main');
@@ -1301,7 +1325,7 @@
     const vocabOn = vocabEnabled();
     if (page === 'vocab' && vocabOn === false) { page = 'overview'; vocab.setActive(false); }
     document.querySelectorAll('.nav').forEach((button) => {
-      if (button.dataset.page === 'vocab') button.hidden = !vocabOn;
+      button.hidden = pageHidden(button.dataset.page);
       if (!found && button.dataset.page === page) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
       navBadge(button, found ? found.counts[button.dataset.page] || 0 : null);
@@ -1349,13 +1373,29 @@
     clearHit();
     if (next !== page) document.querySelector('main').scrollTop = 0;
     page = next;
+    if (page === 'overview') refreshInputMethods();
     if (page === 'overview' && vocabEnabled()) vocab.refreshOverview().then(() => { if (page === 'overview') render(); });
     if (page === 'models') models.refresh().then(() => { if (page === 'models') render(); });
     render();
     if (page === 'update') loadNotes(true); // 開更新頁：快取沒有要列的版本時 0c-update 取一次（#410）
   }
 
+  // 名稱、圖示與主色依產品換；資料說的和視窗開啟時的一樣就不動。
+  function applyProduct(data) {
+    const next = window.ZcProduct(data);
+    if (JSON.stringify(next) === JSON.stringify(product) && document.title === next.settings) return;
+    product = next;
+    INPUT_PAGES = inputPages();
+    document.title = product.settings;
+    document.documentElement.dataset.product = product.id;
+    document.querySelector('.brand img').src = product.icon;
+    document.querySelector('.brand span').textContent = product.name;
+  }
+
+  const refreshInputMethods = () => { if (feature('input_methods')) inputMethods.refresh(); };
+
   async function init() {
+    applyProduct(window.ZC_PRODUCT);
     // 「清除學習紀錄」（#301）在「我的詞彙」的「靈犀學到的」清單底下，由 vocab.js 決定何時顯示：
     // 0.2.12 起的 0c-update 才有（settings -json 的 features.personal_reset）。「我的詞彙」不顯示時（features.vocab 為假的舊版）就不出現。
     const personalReset = window.ZcPersonalReset({ h, clear, invoke, toast, onDone: () => vocab.afterReset() });
@@ -1388,12 +1428,14 @@
       h, invoke, toast, copyText, modelLabel, render,
       visible: () => page === 'models' && !document.hidden,
     });
+    inputMethods = window.ZcInputMethods({ h, row, invoke, toast, errorText, isMac, render });
+    trackPress();
     document.querySelectorAll('.nav').forEach((button) => button.addEventListener('click', () => show(button.dataset.page)));
     initSearch();
     // 頁首有「說明」連結的頁面（#362），F1 開那一頁的說明；焦點在某一項上時那一項自己處理了（preventDefault），這裡不再開一次。
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'F1' || event.defaultPrevented || find.open) return;
-      const help = window.ZcItemHelp.pageUrl(page);
+      const help = product.guide ? window.ZcItemHelp.pageUrl(page) : null;
       if (help) { event.preventDefault(); openHelp(help); }
     });
     try { state.info = await invoke('app_info'); } catch (_) { /* 關於頁顯示未知 */ }
@@ -1407,10 +1449,11 @@
     }
     render();
     refresh();
+    refreshInputMethods();
     setInterval(() => models.poll(), 1000);
     setInterval(() => { if (!document.hidden) refresh(); }, 15000);
     setInterval(pollUpdate, 1000);
-    window.addEventListener('focus', () => { refresh(); vocab.focus(); });
+    window.addEventListener('focus', () => { refresh(); vocab.focus(); if (page === 'overview') refreshInputMethods(); });
     // 視窗隱藏時結束 watch，再出現時重新抓並恢復。
     document.addEventListener('visibilitychange', () => vocab.visibility());
   }

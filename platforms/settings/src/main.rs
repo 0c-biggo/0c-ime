@@ -1,9 +1,10 @@
-// 靈犀注音設定（#47）。畫面是純 HTML／CSS／JS（ui/），這裡的 Rust 只做兩件事：把前端的幾個固定動作轉成
+// 設定程式（#47；靈犀注音與靈犀字根共用，見 product.rs）。畫面是純 HTML／CSS／JS（ui/），這裡的 Rust 只做兩件事：把前端的幾個固定動作轉成
 // 0c-update 的 JSON 契約呼叫，以及管視窗。設定與更新驗證全在 Go；網路、登入與機密都不在這個程式裡。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(target_os = "macos")]
 mod navigate_mac;
+mod product;
 mod updater;
 mod watch;
 
@@ -19,7 +20,8 @@ static WINDOWS: AtomicU32 = AtomicU32::new(0);
 fn open_window(app: &AppHandle, page: &'static str) -> tauri::Result<()> {
     let label = format!("main-{}", WINDOWS.fetch_add(1, Ordering::Relaxed));
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html?page={page}").into()))
-        .title("靈犀注音設定")
+        .title(product::SETTINGS)
+        .initialization_script(product::script())
         .inner_size(960.0, 680.0)
         .min_inner_size(640.0, 480.0)
         .center()
@@ -27,7 +29,7 @@ fn open_window(app: &AppHandle, page: &'static str) -> tauri::Result<()> {
     // WebView2 的使用者資料夾放在個人資料目錄內，不另外在 LOCALAPPDATA 留一個以 identifier 命名的目錄。
     #[cfg(windows)]
     let builder = match std::env::var_os("LOCALAPPDATA") {
-        Some(base) => builder.data_directory(PathBuf::from(base).join("Zuin").join("settings-webview")),
+        Some(base) => builder.data_directory(PathBuf::from(base).join(product::WINDOWS_DATA).join("settings-webview")),
         None => builder,
     };
     builder.build().map(|_| ())
@@ -59,7 +61,7 @@ fn system_dir(dir: &'static str) -> Option<&'static Path> {
 }
 
 fn system_libexec() -> Option<&'static Path> {
-    system_dir(option_env!("ZC_SYSTEM_LIBEXECDIR").unwrap_or("/usr/libexec/0c"))
+    system_dir(option_env!("ZC_SYSTEM_LIBEXECDIR").unwrap_or(if cfg!(feature = "zigen") { "/usr/libexec/0c-zigen" } else { "/usr/libexec/0c" }))
 }
 
 fn system_bin() -> Option<&'static Path> {
@@ -220,6 +222,14 @@ async fn update_notes() -> Result<Value, String> {
     call(command, timeout).await
 }
 
+/// 靈犀字根總覽的「倉頡與速成」（#433）：不帶 add 時查詢，帶 add（cangjie／quick）時加入。結果或契約錯誤原樣交給前端；
+/// 靈犀注音的 0c-update 沒有這個命令，前端也不呼叫。
+#[tauri::command]
+async fn input_methods(add: Option<String>) -> Result<Value, String> {
+    let (command, timeout) = updater::input_methods_args(add.as_deref())?;
+    call(command, timeout).await
+}
+
 /// 用系統瀏覽器開外部網址：「模型」頁的 Hugging Face 連結、設定項目的「說明」連結（官網的設定說明頁，#362）、
 /// 更新頁的「完整更新紀錄」（官網的更新紀錄，#410）。
 /// 設定視窗本身不離開本機頁面；放行的網址見 updater::browser_url。
@@ -271,7 +281,7 @@ async fn export_summary() -> Result<Value, String> {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let text = updater::build_summary(&status, &settings, option_env!("ZC_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")), secs, &home.to_string_lossy());
     let dir = download_dir(&home);
-    let path = dir.join(format!("0c-status-{}.json", updater::file_stamp(secs)));
+    let path = dir.join(format!("{}-{}.json", product::program("status"), updater::file_stamp(secs)));
     updater::write_private(&path, text.as_bytes()).map_err(|e| format!("無法寫入 {}：{e}", path.display()))?;
     Ok(json!({ "path": path.display().to_string() }))
 }
@@ -298,7 +308,7 @@ async fn export_vocab(text: String) -> Result<Value, String> {
         let home = home().ok_or("找不到家目錄")?;
         let dir = download_dir(&home);
         let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let path = updater::write_new_file(&dir, &format!("0c-vocab-{}", updater::file_stamp(secs)), "txt", text.as_bytes())
+        let path = updater::write_new_file(&dir, &format!("{}-{}", product::program("vocab"), updater::file_stamp(secs)), "txt", text.as_bytes())
             .map_err(|e| format!("無法寫入 {}：{e}", dir.display()))?;
         Ok(json!({ "path": path.display().to_string() }))
     })
@@ -348,7 +358,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info, get_status, get_settings, set_settings, check_update, download_update, install_update, export_summary,
             profile_command, vocab_request, export_vocab, api_command, vocab_watch, vocab_unwatch, models_command, open_url,
-            personal_command, set_update_mode, update_notes
+            personal_command, set_update_mode, update_notes, input_methods
         ])
         .setup(move |app| {
             open_window(app.handle(), page)?;
@@ -361,7 +371,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("靈犀注音設定無法啟動")
+        .unwrap_or_else(|error| panic!("{}無法啟動: {error:?}", product::SETTINGS))
         .run(|app, event| {
             // 程式結束時一併結束 watch，不留下常駐的 0c-update。
             if let RunEvent::Exit = event {

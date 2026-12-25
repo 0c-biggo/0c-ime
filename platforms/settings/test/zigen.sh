@@ -1,0 +1,61 @@
+# 靈犀字根的設定程式（#433）的冒煙測試，由 smoke.sh 載入（共用 launch、check、new_home、tabs 等函式）。
+# 側欄 8 頁：總覽、中英切換、選字、鍵盤與符號、輸出設定、更新、問題排解、關於；NAV 是搜尋框加上它們。
+# 截圖只截設定視窗（zigen-<頁面>.png），共用畫面的操作由靈犀注音的測試涵蓋，這裡只驗產品不同的地方。
+NAV=9
+
+# ---- 全新安裝，引擎在執行：八頁都開得起來 ----
+new_home zigen
+rm "$(base_of zigen)/settings.json"
+state_json zigen idle ',"last_check":"2026-12-25T01:00:00Z","last_success":"2026-12-25T01:00:00Z","next_check":"2026-12-25T07:00:00Z","latest":{"version":"'"$ENGINE_VERSION"'","eligible":true}'
+printf '{"version":"%s","active":true}\n' "$ENGINE_VERSION" > "$(base_of zigen)/install-receipt.json"
+engine() { # 啟動引擎，等它可以連線
+  mkdir -p -m 700 "$XDG_RUNTIME_DIR/${ENGINE_SOCKET%/*}"
+  HOME=$(home_of zigen) "$SERVER_BIN" -data "$DATA" -user "$(base_of zigen)/user.json" -socket "$XDG_RUNTIME_DIR/$ENGINE_SOCKET" >/tmp/server.log 2>&1 &
+  SERVER_PID=$!
+  wait_for 10 test -S "$XDG_RUNTIME_DIR/$ENGINE_SOCKET"
+}
+engine
+# 裝了 Fcitx5 但還沒執行的電腦：更新器讀寫這個帳號的 Fcitx5 profile（還沒有 profile，兩種都沒加入）。
+mkdir -p /tmp/fcitx-bin; printf '#!/bin/sh\n' > /tmp/fcitx-bin/fcitx5; chmod +x /tmp/fcitx-bin/fcitx5
+PATH=/tmp/fcitx-bin:$PATH
+PROFILE=$(home_of zigen)/.config/fcitx5/profile
+item() { # 鍵 欄位 → settings -json 裡那一項的值
+  run_update zigen settings -json | python3 -c "import json,sys; it=next(x for x in json.load(sys.stdin)['items'] if x['key']==sys.argv[1]); print(str(it.get(sys.argv[2])).lower())" "$1" "$2"
+}
+check "更新器看得到執行中的引擎" test "$(item document-context running)" = on
+for page in overview mode candidates keyboard output update troubleshoot about; do
+  launch zigen "$page"
+  if window_up; then ready; sleep .5; window_shot "zigen-$page"; ok "$page 視窗出現並截圖"
+  else bad "$page 視窗沒有出現"; cat "/tmp/app-zigen-$page.log"; fi
+  stop_app
+done
+
+# ---- 總覽第二顆「加入」：真的更新器把速成寫進 Fcitx5 的輸入法清單 ----
+launch zigen overview
+if window_up; then
+  ready; sleep .5
+  check "打開總覽不會自己加入" test ! -e "$PROFILE"
+  tabs $((NAV + 2)); xdotool key space
+  check "速成加進輸入法清單" wait_for 10 grep -qx "Name=0c-quick" "$PROFILE"
+  check "沒有加入倉頡，也沒有加入靈犀注音" bash -c "! grep -qxE 'Name=(0c-cangjie|zuin)' '$PROFILE'"
+  sleep .5; window_shot zigen-overview-added
+else bad "overview 視窗沒有出現"; cat /tmp/app-zigen-overview.log; fi
+stop_app
+
+# ---- 用鍵盤改設定：寫進靈犀字根自己的 settings.json，引擎交接後以新設定執行 ----
+launch zigen candidates
+if window_up; then
+  ready
+  tabs $((NAV + 5)); press space # 選字排列、看整頁、選字鍵、每頁候選數、依前文選字
+  check "依前文選字可關閉" grep -q '"document_context": false' "$(settings_of zigen)"
+  check "套用後引擎已交接退出" wait_for 10 bash -c "! kill -0 $SERVER_PID 2>/dev/null"
+  engine
+  check "重新啟動的引擎用新的設定" test "$(item document-context running),$(item document-context pending)" = off,false
+  second=$(HOME=$(home_of zigen) ZC_UPDATER=$UPDATE_BIN timeout 10 "$SETTINGS_BIN" --page update >/tmp/second.log 2>&1; echo $?)
+  check "第二個實例很快結束（單一實例）" test "$second,$(app_windows | wc -l)" = 0,1
+else bad "candidates 視窗沒有出現"; cat /tmp/app-zigen-candidates.log; fi
+stop_app
+kill "$SERVER_PID" 2>/dev/null
+
+# ---- 總覽的「倉頡與速成」 ----
+. "$(dirname "$0")/input-methods.sh"

@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // SignedFeedSchema 是自動更新使用的已簽章索引。索引位元組以發行金鑰（ed25519）簽章，
@@ -157,7 +159,7 @@ func VerifySignedFeed(body, sig []byte, keys []ed25519.PublicKey, now time.Time,
 }
 
 func (f *SignedFeed) check() error {
-	if f.Schema != SignedFeedSchema || f.Product != "0c" || f.Serial == 0 || !ValidVersion(f.Version) {
+	if f.Schema != SignedFeedSchema || f.Product != product.ID || f.Serial == 0 || !ValidVersion(f.Version) {
 		return fmt.Errorf("unsupported signed feed")
 	}
 	if f.Channel != "public-beta" && f.Channel != "internal-preview" {

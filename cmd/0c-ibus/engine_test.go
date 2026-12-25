@@ -78,7 +78,7 @@ func newTestEngine(t *testing.T) (*engine, *recorder, string) {
 	rec := &recorder{}
 	c := &client{socket: sock, server: filepath.Join(dir, "missing-server"), startWait: 100 * time.Millisecond}
 	svc := &service{signal: rec.emit, client: c, engines: map[dbus.ObjectPath]*engine{}}
-	e := &engine{svc: svc, path: enginePrefix + "1", session: newSession(c, false)}
+	e := &engine{svc: svc, path: enginePrefix + "1", session: newSession(c, false, "")}
 	svc.focused = e
 	return e, rec, sock
 }
@@ -1110,7 +1110,7 @@ func TestSystemComponentTemplateMatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.NewReplacer("@LIBEXECDIR@", "/usr/libexec/0c", "@DATAROOTDIR@", "/usr/share").Replace(string(b))
-	want := componentXML("/usr/libexec/0c/0c-ibus", "/usr/share/icons/hicolor/scalable/status/0c-zhuyin.svg", "/usr/libexec/0c/0c-update")
+	want := componentXML("/usr/libexec/0c/0c-ibus", "/usr/share/icons/hicolor/scalable/status", "/usr/libexec/0c/0c-update")
 	if got != want {
 		t.Fatalf("範本與 componentXML 不同：\n%s\n---\n%s", got, want)
 	}

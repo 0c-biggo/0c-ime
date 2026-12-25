@@ -5,6 +5,7 @@
 #include "api_config.h"
 #include "files.h"
 #include "win_path.h"
+#include "product.h"
 #include <string.h>
 
 static bool zc_e2e_pause(const char *user, const char *point) {
@@ -65,7 +66,7 @@ static bool zc_e2e_pause(const char *user, const char *point) {
         Sleep(2);
     }
 done:
-    if (!ok) fprintf(stderr,"0c-server: E2E %s 同步失敗\n",point);
+    if (!ok) fprintf(stderr,ZC_PRODUCT_ID "-server: E2E %s 同步失敗\n",point);
     yyjson_doc_free(doc);
     free(control);
     free(dir);

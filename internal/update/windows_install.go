@@ -15,6 +15,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/atomicfile"
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
@@ -99,7 +100,7 @@ func copyFile(src, dst string) error {
 	return closeErr
 }
 func receiptDirectory(base string, r *Receipt) (string, error) {
-	if r.Schema != 1 || r.Product != "0c" || r.Directory == "" {
+	if r.Schema != 1 || r.Product != product.ID || r.Directory == "" {
 		return "", fmt.Errorf("invalid installation receipt")
 	}
 	if r.Directory != "." && (!SafeName(r.Directory) || !strings.HasPrefix(r.Directory, "versions/")) {
@@ -167,7 +168,7 @@ func notePreviousChanged(r *Receipt, bad error) {
 var ErrForeignRegistration = errors.New("輸入法註冊屬於其他安裝，未變更")
 
 // ErrWindowsInstallConflict 讓安裝精靈在寫入捷徑和解除安裝資訊之前辨認註冊衝突（#413）。
-var ErrWindowsInstallConflict = errors.New("這台電腦已註冊靈犀注音")
+var ErrWindowsInstallConflict = errors.New("這台電腦已註冊" + product.Name)
 
 func foreignInstallError(current string) error {
 	return fmt.Errorf("%w，可能是由其他 Windows 帳號安裝的。請用原來的帳號更新，或在該帳號解除安裝後再試。\n\n目前的註冊位置：%s", ErrWindowsInstallConflict, current)
@@ -235,11 +236,11 @@ func installed(base string, reg Registrar, foreignOK ...bool) (*Receipt, error) 
 	// That layout predates the 0c program names.
 	if !strings.EqualFold(filepath.Clean(current), filepath.Join(base, windowsLegacy.DLL)) {
 		if withinBase(base, current) {
-			return nil, fmt.Errorf("%w，但找不到這個帳號的安裝紀錄。為避免覆蓋原有安裝，已停止操作。請將這個畫面提供給靈犀注音協助處理。\n\n目前的註冊位置：%s", ErrWindowsInstallConflict, current)
+			return nil, fmt.Errorf("%w，但找不到這個帳號的安裝紀錄。為避免覆蓋原有安裝，已停止操作。請將這個畫面提供給"+product.Name+"協助處理。\n\n目前的註冊位置：%s", ErrWindowsInstallConflict, current)
 		}
 		return nil, foreignInstallError(current)
 	}
-	r := &Receipt{Schema: 1, Product: "0c", Version: "legacy", Directory: ".", Active: true, Files: map[string]string{}}
+	r := &Receipt{Schema: 1, Product: product.ID, Version: "legacy", Directory: ".", Active: true, Files: map[string]string{}}
 	for _, name := range windowsLegacy.names() {
 		p, err := regular(base, name)
 		if err != nil {
@@ -460,7 +461,7 @@ func installWindows(bundle, base, arch string, reg Registrar, keep *keepMode) (s
 			notePreviousChanged(previous, bad)
 		}
 	}
-	next := &Receipt{Schema: 1, Product: "0c", Version: release.Version, Directory: directory, Files: release.Files, Active: true}
+	next := &Receipt{Schema: 1, Product: product.ID, Version: release.Version, Directory: directory, Files: release.Files, Active: true}
 	destination := filepath.Join(base, filepath.FromSlash(directory))
 	if err = noLinks(destination); err != nil {
 		return "", nil, err

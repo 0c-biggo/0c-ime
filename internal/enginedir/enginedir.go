@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
@@ -99,9 +100,9 @@ func Remove(base string) error {
 // Executable 是版本目錄中的引擎檔名。
 func Executable() string {
 	if runtime.GOOS == "windows" {
-		return "0c-server.exe"
+		return product.ID + "-server.exe"
 	}
-	return "0c-server"
+	return product.ID + "-server"
 }
 
 // Resolve 回傳指標所指的引擎與配對字典目錄；指標不存在、無效或檔案不齊全時 ok 為 false。
@@ -162,9 +163,9 @@ func ReadFiles(dir string) (map[string]string, error) {
 // SettingsExecutable 是版本目錄中設定程式的檔名。
 func SettingsExecutable() string {
 	if runtime.GOOS == "windows" {
-		return "0c-settings.exe"
+		return product.ID + "-settings.exe"
 	}
-	return "0c-settings"
+	return product.ID + "-settings"
 }
 
 // Dir 回傳目前引擎指標所指的版本目錄的實際路徑；沒有有效指標時 ok 為 false。

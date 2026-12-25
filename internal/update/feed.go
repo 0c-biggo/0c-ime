@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
@@ -46,7 +47,7 @@ var UserAgent string
 
 // UpdaterUserAgent 是 0c-update 的 User-Agent：`0c-update/<版本> (<GOOS>; <GOARCH>)`。
 func UpdaterUserAgent(version, goos, goarch string) string {
-	return fmt.Sprintf("0c-update/%s (%s; %s)", version, goos, goarch)
+	return fmt.Sprintf(product.ID+"-update/%s (%s; %s)", version, goos, goarch)
 }
 
 func setUserAgent(request *http.Request) {
@@ -115,7 +116,7 @@ func ReadFeed(ctx context.Context, client *http.Client, address, channel string)
 	if err = json.Unmarshal(b, &feed); err != nil {
 		return nil, err
 	}
-	if feed.Schema != 1 || feed.Product != "0c" || !ValidVersion(feed.Version) || feed.Channel != channel {
+	if feed.Schema != 1 || feed.Product != product.ID || !ValidVersion(feed.Version) || feed.Channel != channel {
 		return nil, fmt.Errorf("unsupported feed or channel mismatch")
 	}
 	if channel != "public-beta" && channel != "internal-preview" {

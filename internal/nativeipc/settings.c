@@ -2,6 +2,7 @@
 #include "settings.h"
 #include "digest.h"
 #include "files.h"
+#include "product.h"
 #include "scalar.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -9,6 +10,13 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include "win_path.h"
+#endif
+
+// 還沒有設定檔時選用的輸入習慣，跟 Go 的 freshSettings 相同。字根版沒有輸入習慣，用不鎖住各項操作的那一份。
+#ifdef ZC_PRODUCT_ZIGEN
+#define FRESH_PROFILE "legacy"
+#else
+#define FRESH_PROFILE "0c"
 #endif
 
 typedef yyjson_val json;
@@ -201,7 +209,7 @@ static bool profiles(zc_settings *cfg, values *v, json *store) {
     zc_options *o=&cfg->engine.session;
     o->style.version=1;
     o->candidate_page_size=10;
-    strcpy(cfg->profile,cfg->state==ZC_SETTINGS_MISSING ? "0c" : "legacy");
+    strcpy(cfg->profile,cfg->state==ZC_SETTINGS_MISSING ? FRESH_PROFILE : "legacy");
     if (!store) return fingerprint(cfg,*v,NULL);
     static const char *const keys[]={"active","items",NULL};
     json *active=yyjson_obj_get(store,"active"), *items=yyjson_obj_get(store,"items"), *selected=NULL;
@@ -450,13 +458,13 @@ done:
 static bool add_profile(yyjson_mut_doc *d, yyjson_mut_val *root, json *obj, const zc_settings *cfg) {
     values v;
     if (!read_values(obj,true,&v)) return false;
-    bool fresh=cfg->state==ZC_SETTINGS_MISSING;
+    bool fresh=strcmp(cfg->profile,"legacy")!=0;
     yyjson_mut_val *profile=yyjson_mut_obj_add_obj(d,root,"input_profile");
     yyjson_mut_val *items=yyjson_mut_obj_add_arr(d,profile,"items");
     yyjson_mut_val *p=yyjson_mut_arr_add_obj(d,items);
     return p && yyjson_mut_obj_add_str(d,profile,"active",cfg->profile) &&
         yyjson_mut_obj_add_str(d,p,"id",cfg->profile) &&
-        yyjson_mut_obj_add_str(d,p,"name",fresh ? "靈犀注音" : "我的原有設定") &&
+        yyjson_mut_obj_add_str(d,p,"name",fresh ? ZC_PRODUCT_NAME : "我的原有設定") &&
         yyjson_mut_obj_add_bool(d,p,"builtin",fresh) &&
         yyjson_mut_obj_add_str(d,p,"source",cfg->profile) &&
         yyjson_mut_obj_add_int(d,p,"version",1) && write_profile(d,p,v,NULL,true);

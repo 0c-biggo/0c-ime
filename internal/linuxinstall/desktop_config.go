@@ -380,6 +380,9 @@ func addonEnvCleanup(content, home string) string {
 
 // addonEnvChange：舊版的 90-0c.conf 要怎麼處理。不必改時回傳 nil；只剩空行與註解時 content 為 nil（移除）。
 func addonEnvChange(home string) (*change, error) {
+	if addonEnv == "" {
+		return nil, nil
+	}
 	path, err := destination(home, addonEnv)
 	if err != nil {
 		return nil, err

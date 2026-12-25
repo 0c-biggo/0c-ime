@@ -1,4 +1,5 @@
 #include "trace.h"
+#include "product.h"
 
 #include <cerrno>
 #include <cstdio>
@@ -32,10 +33,10 @@ std::string defaultTraceDirectory() {
         return dir;
     }
     if (const char *state = std::getenv("XDG_STATE_HOME"); state && *state == '/') {
-        return std::string(state) + "/zuin/trace";
+        return std::string(state) + "/" ZC_PRODUCT_LINUX_STATE "/trace";
     }
     if (const char *home = std::getenv("HOME"); home && *home) {
-        return std::string(home) + "/.local/state/zuin/trace";
+        return std::string(home) + "/.local/state/" ZC_PRODUCT_LINUX_STATE "/trace";
     }
     return {};
 }

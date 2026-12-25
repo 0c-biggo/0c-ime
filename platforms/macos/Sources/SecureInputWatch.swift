@@ -79,14 +79,14 @@ struct SecureInputWatch {
         return Clue(name: String(name.prefix(60)), browser: browser, chromiumLeak: leak)
     }
 
-    static let title = "靈犀注音暫時不能用"
+    static let title = Product.name + "暫時不能用"
 
     static func message(_ clue: Clue?) -> String {
         let lock = "鎖定螢幕（⌃⌘Q），再用密碼解鎖，不要用 Touch ID；再不行就登出再登入。"
         let steps: [String]
         let opening: String
         if let clue {
-            opening = "macOS 的「安全輸入」被開著沒放掉（開啟時在用的是 \(clue.name)），靈犀注音會變灰、打字變成英文。可以照順序試："
+            opening = "macOS 的「安全輸入」被開著沒放掉（開啟時在用的是 \(clue.name)），\(Product.name)會變灰、打字變成英文。可以照順序試："
             if let major = clue.chromiumLeak {
                 // 修正的版本跟著 chromiumLeak 的範圍走。Edge、Brave 的穩定版可能還沒到這一版（2026-12：Edge 158、Brave 用 158），
                 // 所以寫「更新到 Chromium N 以上的版本」，不說更新就好。
@@ -105,7 +105,7 @@ struct SecureInputWatch {
                          "還是不行就" + lock]
             }
         } else {
-            opening = "macOS 的「安全輸入」被開著沒放掉，靈犀注音會變灰、打字變成英文。可以照順序試："
+            opening = "macOS 的「安全輸入」被開著沒放掉，\(Product.name)會變灰、打字變成英文。可以照順序試："
             steps = ["結束密碼管理程式（例如 1Password）或瀏覽器的自動填密碼擴充功能。",
                      "結束剛才輸入過密碼的 App。",
                      "還是不行就" + lock]

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // errOtherAccount：安裝會裝到另一個帳號，沒有安裝（#199）。0c-update 以 otherAccountExit 結束，安裝程式
@@ -44,7 +46,7 @@ func (e otherAccountError) Error() string {
 		current, you = "目前登入的「"+desktop+"」", "「"+desktop+"」"
 	}
 	return fmt.Sprintf("沒有安裝：這次確認系統管理員權限的是%s，不是%s。\n\n"+
-		"靈犀注音會裝給確認權限的那個帳號使用，照這樣裝下去，%s用不到。\n\n"+
+		product.Name+"會裝給確認權限的那個帳號使用，照這樣裝下去，%s用不到。\n\n"+
 		"請重新執行安裝程式，並用%s自己的帳號確認系統管理員權限。如果%s不是系統管理員，請先請這台電腦的管理者把它設為系統管理員，再重新安裝。",
 		who, current, you, you, you)
 }

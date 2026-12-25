@@ -19,7 +19,8 @@ from package_release import ROOT
 # Python，把 dev.21 的程式標成新版本）。
 if ROOT != Path(__file__).resolve().parents[1]:
     raise SystemExit(f"打包模組來自另一份原始碼：{ROOT}；請檢查 Python 的 ._pth 或 PYTHONPATH")
-from package_windows import PUBLISHER, TIMESTAMP_URL, authenticode_sign, check_pe, file_version, signer
+from package_windows import PUBLISHER, TIMESTAMP_URL, authenticode_sign, check_pe, dll32, file_version, own, signer
+from products import PRODUCTS
 from release_feed import metadata
 from site_manifest import release_stage
 
@@ -33,7 +34,8 @@ def read_bundle(archive):
     release = metadata(archive)
     if (release['os'], release['arch']) != ('windows', 'amd64'):
         raise ValueError('安裝精靈需要 Windows amd64 ZIP')
-    required = {'0c-update.exe', '0c-server.exe', '0c-ui.exe', '0c_tsf.dll', 'x86/0c_tsf.dll',
+    product = next(p for p in PRODUCTS.values() if p.id == release['product'])
+    required = {*(own(name, product) for name in ('0c-update.exe', '0c-server.exe', '0c-ui.exe', '0c_tsf.dll')), dll32(product),
                 'data/manifest.json', 'data/lexicon.bin', 'data/lm.bin', 'data/NOTICE.txt', 'data/report.txt'}
     required |= {'TERMS.md', 'LICENSE', 'legal/README.md', 'THIRD_PARTY_NOTICES.txt'}
     files = release.get('files', {})
@@ -70,9 +72,14 @@ def read_bundle(archive):
         for name in files:
             if (root + name).casefold() not in seen:
                 raise ValueError(f'套件缺少檔案：{name}')
-        updater = package.read(root + '0c-update.exe')
+        updater = package.read(root + own('0c-update.exe', product))
         terms = package.read(root + 'TERMS.md').decode('utf-8')
-    return release, updater, terms
+    return release, product, updater, terms
+
+
+def terms_page(text):
+    """安裝精靈的條款頁：含 BOM 的 UTF-8、CRLF 換行。用位元組寫檔：在 Windows 以文字寫入會再換一次，頁面上的換行就不見了。"""
+    return '\r\n'.join(text.splitlines()).encode('utf-8-sig') + b'\r\n'
 
 
 def hash_stream(stream):
@@ -86,7 +93,7 @@ def build(args):
     archive = args.archive.resolve()
     if archive.stat().st_size > 1 << 30:
         raise ValueError('壓縮包大小超過 1 GiB')
-    release, updater, terms = read_bundle(archive)
+    release, product, updater, terms = read_bundle(archive)
     version = release['version']
     if any(int(n) > 65535 for n in version.split('-')[0].split('.')):
         raise ValueError('Windows 檔案版本各段須在 65535 以內')
@@ -94,7 +101,7 @@ def build(args):
     preview = release['channel'] == 'internal-preview'
     if not preview and not args.sign:
         raise ValueError('公開版安裝精靈必須簽章：請指定 --signtool、--sign-dlib、--sign-metadata')
-    name = f'0c-{version}-windows-amd64' + ('-preview' if preview else '') + '-setup.exe'
+    name = f'{product.id}-{version}-windows-amd64' + ('-preview' if preview else '') + '-setup.exe'
     args.out.mkdir(parents=True, exist_ok=True)
     output = args.out / name
     checksum = output.with_suffix('.exe.sha256')
@@ -102,22 +109,24 @@ def build(args):
         raise ValueError('輸出已存在，請使用新版本或新目錄')
     with tempfile.TemporaryDirectory(prefix='0c-setup-') as temp:
         stage = Path(temp)
-        (stage / '0c-update.exe').write_bytes(updater)
-        check_pe(stage / '0c-update.exe')
-        if args.sign and signer(stage / '0c-update.exe', args) != PUBLISHER:
-            raise ValueError(f'套件內的 0c-update.exe 沒有 {PUBLISHER} 的簽章；請用已簽章的 ZIP')
+        program = stage / own('0c-update.exe', product)
+        program.write_bytes(updater)
+        check_pe(program)
+        if args.sign and signer(program, args) != PUBLISHER:
+            raise ValueError(f'套件內的更新工具沒有 {PUBLISHER} 的簽章；請用已簽章的 ZIP')
         shutil.copyfile(archive, stage / 'payload.zip')
         shutil.copyfile(ROOT / 'platforms/windows/installer/setup.nsi', stage / 'setup.nsi')
-        shutil.copyfile(ROOT / 'platforms/windows/installer/README.txt', stage / 'README.txt')
+        readme = 'README-zigen.txt' if product.key else 'README.txt'
+        shutil.copyfile(ROOT / 'platforms/windows/installer' / readme, stage / 'README.txt')
         # 安裝前顯示的使用條款與套件內 TERMS.md 同一份；NSIS 需要含 BOM 的 UTF-8 文字檔。
-        (stage / 'terms.txt').write_text(terms.replace('\n', '\r\n'), encoding='utf-8-sig')
+        (stage / 'terms.txt').write_bytes(terms_page(terms))
         # Definitions are derived from validated version/channel/hash, never arbitrary script text.
         (stage / 'bundle.nsh').write_text(
             f'!define VERSION "{version}"\n!define FILE_VERSION "{".".join(map(str, file_version(version)))}"\n'
             f'!define PUBLISHER "{PUBLISHER}"\n!define CHANNEL "{release["channel"]}"\n!define ARCHIVE_SHA256 "{sha}"\n'
             f'!define SETUP_ID "{version}-{sha[:12]}"\n'
             f'!define CHANNEL_LABEL "{installer_label(version, release["channel"])}"\n'
-            + ('!define SIGN_UNINSTALLER\n' if args.sign else ''), encoding='utf-8-sig')
+            + ('!define ZIGEN\n' if product.key else '') + ('!define SIGN_UNINSTALLER\n' if args.sign else ''), encoding='utf-8-sig')
         if args.sign:
             # NSIS 在產生 uninstall.exe 時呼叫（!uninstfinalize），傳入的 %1 已含引號。
             (stage / 'sign.cmd').write_text(

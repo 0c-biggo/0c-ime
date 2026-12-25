@@ -11,13 +11,18 @@ typedef struct zc_engine zc_engine;
 typedef struct {
     zc_options session;
     bool shared_mode, start_english;
+    // 開啟該種類的第一個輸入框時才呼叫，借用到 engine 釋放為止。沒有資料時回傳 NULL。
+    const zc_lexicon *(*root_lexicon)(void *host, zc_input_kind kind);
+    void *host;
 } zc_engine_options;
 
 zc_engine *zc_engine_new(zc_personal *model, const zc_lm *lm, zc_engine_options options);
 void zc_engine_free(zc_engine *e);
 bool zc_engine_initial_english(const zc_engine *e);
 const zc_options *zc_engine_settings(const zc_engine *e); // 由引擎持有，供宿主回報目前設定
-uint64_t zc_engine_open(zc_engine *e); // 失敗回傳 0，關閉後不重用 ID
+// 失敗回傳 0，關閉後不重用 ID。每個輸入框各有種類，中英共用模式和簡體輸出不分種類。
+uint64_t zc_engine_open(zc_engine *e, zc_input_kind kind);
+zc_input_kind zc_engine_kind(const zc_engine *e, uint64_t id);
 bool zc_engine_close(zc_engine *e, uint64_t id);
 size_t zc_engine_sessions(const zc_engine *e, size_t *composing);
 // 未知或已關閉的 ID 回傳 false。快照和 zc_handle 一樣借用該輸入框的空間。

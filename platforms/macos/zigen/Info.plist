@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleDevelopmentRegion</key><string>zh_TW</string>
+    <key>CFBundleDisplayName</key><string>0c-zigen</string>
+    <key>CFBundleName</key><string>靈犀字根</string>
+    <key>CFBundleExecutable</key><string>0c-zigen</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>LSHasLocalizedDisplayName</key><true/>
+    <key>CFBundleIdentifier</key><string>com.biggo.inputmethod.zigen</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSUIElement</key><true/>
+    <key>LSBackgroundOnly</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>InputMethodConnectionName</key><string>com.biggo.inputmethod.zigen_Connection</string>
+    <key>InputMethodServerControllerClass</key><string>LingxiInputController</string>
+    <key>tsInputMethodCharacterRepertoireKey</key><array><string>Hant</string></array>
+    <key>TISInputSourceID</key><string>com.biggo.inputmethod.zigen</string>
+    <key>TISIntendedLanguage</key><string>zh-Hant</string>
+    <!-- #67：宣告後系統的「使用大寫鎖定鍵切換 ABC」才作用在靈犀（短按切換、按住開大寫鎖定）；小麥注音、威注音、鼠鬚管同樣宣告。放最外層，字元集維持 Hant。 -->
+    <key>TICapsLockLanguageSwitchCapable</key><true/>
+    <key>tsInputMethodIconFileKey</key><string>0c-cangjie.tiff</string>
+    <key>TISIconIsTemplate</key><true/>
+    <!-- 輸入模式：靈犀倉頡與靈犀速成，名稱在 InfoPlist.strings。都不預設啟用（tsInputModeDefaultStateKey）：安裝只登記，由使用者在設定程式
+         或系統設定加入要用的那一種（#433）；預設啟用的話，加入其中一種時系統會把兩種一起寫進啟用清單。 -->
+    <key>ComponentInputModeDict</key><dict>
+        <key>tsInputModeListKey</key><dict>
+            <key>com.biggo.inputmethod.zigen.Cangjie</key><dict>
+                <key>TISInputSourceID</key><string>com.biggo.inputmethod.zigen.Cangjie</string>
+                <key>TISIntendedLanguage</key><string>zh-Hant</string>
+                <key>tsInputModeCharacterRepertoireKey</key><array><string>Hant</string><string>Han</string></array>
+                <key>tsInputModeScriptKey</key><string>smTradChinese</string>
+                <key>tsInputModePrimaryInScriptKey</key><true/>
+                <key>tsInputModeDefaultStateKey</key><false/>
+                <key>tsInputModeIsVisibleKey</key><true/>
+                <key>tsInputModeMenuIconFileKey</key><string>0c-cangjie.tiff</string>
+                <key>tsInputModeAlternateMenuIconFileKey</key><string>0c-cangjie.tiff</string>
+                <key>tsInputModePaletteIconFileKey</key><string>0c-cangjie.tiff</string>
+                <key>TISIconIsTemplate</key><true/>
+            </dict>
+            <key>com.biggo.inputmethod.zigen.Quick</key><dict>
+                <key>TISInputSourceID</key><string>com.biggo.inputmethod.zigen.Quick</string>
+                <key>TISIntendedLanguage</key><string>zh-Hant</string>
+                <key>tsInputModeCharacterRepertoireKey</key><array><string>Hant</string><string>Han</string></array>
+                <key>tsInputModeScriptKey</key><string>smTradChinese</string>
+                <key>tsInputModePrimaryInScriptKey</key><false/>
+                <key>tsInputModeDefaultStateKey</key><false/>
+                <key>tsInputModeIsVisibleKey</key><true/>
+                <key>tsInputModeMenuIconFileKey</key><string>0c-quick.tiff</string>
+                <key>tsInputModeAlternateMenuIconFileKey</key><string>0c-quick.tiff</string>
+                <key>tsInputModePaletteIconFileKey</key><string>0c-quick.tiff</string>
+                <key>TISIconIsTemplate</key><true/>
+            </dict>
+        </dict>
+        <key>tsVisibleInputModeOrderedArrayKey</key><array>
+            <string>com.biggo.inputmethod.zigen.Cangjie</string>
+            <string>com.biggo.inputmethod.zigen.Quick</string>
+        </array>
+    </dict>
+</dict></plist>

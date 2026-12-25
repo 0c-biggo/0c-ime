@@ -9,12 +9,16 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // withoutIBusSource 把靈犀注音從 GNOME 輸入來源清單（gsettings 的文字形式）拿掉；其他來源與順序不動。
 func withoutIBusSource(sources string) string {
-	for _, old := range []string{", " + ibusSource, ibusSource + ", ", ibusSource} {
-		sources = strings.ReplaceAll(sources, old, "")
+	for _, source := range ibusSources {
+		for _, old := range []string{", " + source, source + ", ", source} {
+			sources = strings.ReplaceAll(sources, old, "")
+		}
 	}
 	return sources
 }
@@ -115,11 +119,11 @@ func removeSessionBlock(home string) error {
 // removeCacheDropIns 移除 0c-ibus 讓 IBus 略過系統登錄快取的 systemd 設定（cmd/0c-ibus/cache.go），只動帶標記的檔案。
 func removeCacheDropIns(home string) error {
 	for _, unit := range ibusUnits {
-		d, err := destination(home, ".config/systemd/user/"+unit+".d/0c-ibus.conf")
+		d, err := destination(home, ".config/systemd/user/"+unit+".d/"+product.ID+"-ibus.conf")
 		if err != nil {
 			return err
 		}
-		if b, err := os.ReadFile(d); err != nil || !strings.HasPrefix(string(b), "# 0c-ibus：") {
+		if b, err := os.ReadFile(d); err != nil || !strings.HasPrefix(string(b), "# "+product.ID+"-ibus：") {
 			continue
 		}
 		if err = os.Remove(d); err != nil && !os.IsNotExist(err) {
@@ -193,18 +197,19 @@ func ibusUnregister(home string) (bool, error) {
 				if err != nil {
 					return
 				}
-				if current.Code == 0 && strings.Contains(current.Stdout, ibusSource) {
-					if _, err := run(10*time.Second, "gsettings", "set", schema, "sources", withoutIBusSource(pyStrip(current.Stdout))); err != nil {
+				before := pyStrip(current.Stdout)
+				if after := withoutIBusSource(before); current.Code == 0 && after != before {
+					if _, err := run(10*time.Second, "gsettings", "set", schema, "sources", after); err != nil {
 						return
 					}
 				}
 			}
-			if _, err := run(10*time.Second, "systemctl", "--user", "unset-environment", "IBUS_COMPONENT_PATH"); err != nil {
-				return
-			}
-			for _, name := range ours {
-				if _, err := run(10*time.Second, "systemctl", "--user", "unset-environment", name); err != nil {
-					return
+			// 另一套（靈犀注音或靈犀字根）還登錄在 IBus 時共用同一個元件目錄與輸入模組設定，環境變數留著。
+			if !otherIBusRegistered(home) {
+				for _, name := range append([]string{"IBUS_COMPONENT_PATH"}, ours...) {
+					if _, err := run(10*time.Second, "systemctl", "--user", "unset-environment", name); err != nil {
+						return
+					}
 				}
 			}
 			if _, err := run(10*time.Second, "systemctl", "--user", "daemon-reload"); err != nil {
@@ -221,7 +226,17 @@ func ibusUnregister(home string) (bool, error) {
 	return true, nil
 }
 
+// otherIBusRegistered：這位使用者也把同一份原始碼的另一套輸入法登錄到 IBus。
+func otherIBusRegistered(home string) bool {
+	for _, id := range product.Others() {
+		if isFile(filepath.Join(home, ".local/share/ibus/component", id+".xml")) {
+			return true
+		}
+	}
+	return false
+}
+
 // ibusOrphaned：IBus 登錄還在，但外殼程式已不在（回復到沒有 IBus 外殼的版本）。
 func ibusOrphaned(home string) bool {
-	return isFile(filepath.Join(home, ibusComponent)) && !isFile(filepath.Join(home, optionalDst("bin/0c-ibus")))
+	return isFile(filepath.Join(home, ibusComponent)) && !isFile(filepath.Join(home, optionalDst("bin/"+product.ID+"-ibus")))
 }

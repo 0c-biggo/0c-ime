@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // kv／ordered：依加入順序寫出的 JSON 物件（收據與 transaction.json 的欄位順序與舊版 install.py 相同）。
@@ -64,13 +67,14 @@ func rel(home, p string) string {
 
 // firstInstall：沒有更早的 0c 或 zuin 安裝，換不到任何正在使用的檔案，桌面可以繼續執行。
 func firstInstall(home string) bool {
-	for _, p := range []string{receiptPath, ".local/bin/0c-server", ".local/bin/zuin-server", ".local/lib/fcitx5/lib0c.so",
-		".local/lib/fcitx5/libzuin.so"} {
-		if exists(filepath.Join(home, p)) {
-			return false
-		}
+	paths := []string{receiptPath}
+	for _, name := range product.LinuxServers {
+		paths = append(paths, ".local/bin/"+name)
 	}
-	return true
+	for _, name := range product.LinuxShells {
+		paths = append(paths, ".local/lib/fcitx5/"+name)
+	}
+	return !slices.ContainsFunc(paths, func(p string) bool { return exists(filepath.Join(home, p)) })
 }
 
 // readReceipt 讀安裝收據（保留所有欄位）；沒有收據時回傳 nil。
@@ -593,7 +597,7 @@ func updaterSelftest(updater string) (bool, string) {
 func refreshStableUpdater(bundle, home string) bool {
 	stable, err := destination(realpath(home), StableUpdater)
 	if err == nil {
-		newUpdater := filepath.Join(bundle, "bin/0c-update")
+		newUpdater := filepath.Join(bundle, "bin/"+product.ID+"-update")
 		if !isFile(stable) {
 			return false
 		}
@@ -605,7 +609,7 @@ func refreshStableUpdater(bundle, home string) bool {
 		}
 		if err == nil {
 			if passed, detail := updaterSelftest(newUpdater); !passed {
-				fmt.Fprintf(stderr, "警告：新版 0c-update 沒有通過自我測試（%s），排程用的 0c-update 保留原本的；之後的背景更新會再試。\n", detail)
+				fmt.Fprintf(stderr, "警告：新版 "+product.ID+"-update 沒有通過自我測試（%s），排程用的 "+product.ID+"-update 保留原本的；之後的背景更新會再試。\n", detail)
 				return false
 			}
 			if err = atomicCopy(newUpdater, stable); err == nil {
@@ -616,7 +620,7 @@ func refreshStableUpdater(bundle, home string) bool {
 			return true
 		}
 	}
-	fmt.Fprintf(stderr, "警告：排程用的 0c-update 沒有換成新版（%v）。可執行 ~/.local/bin/0c-update schedule install 補上。\n", err)
+	fmt.Fprintf(stderr, "警告：排程用的 "+product.ID+"-update 沒有換成新版（%v）。可執行 ~/.local/bin/"+product.ID+"-update schedule install 補上。\n", err)
 	return false
 }
 
@@ -632,7 +636,7 @@ func afterInstall(home string) bool {
 	if !sameHome(home) {
 		return false
 	}
-	updater := filepath.Join(home, lookup(payload, "bin/0c-update"))
+	updater := filepath.Join(home, lookup(payload, "bin/"+product.ID+"-update"))
 	if !isFile(updater) {
 		return false
 	}

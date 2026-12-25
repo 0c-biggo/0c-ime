@@ -79,6 +79,22 @@ go test ./cmd/0c-ibus
 
 排錯時以 `systemctl --user set-environment ZC_IBUS_DEBUG=1` 後重新啟動 IBus，engine 把收到的方法名稱與欄位類型（不含按鍵與文字）寫到 `$XDG_RUNTIME_DIR/0c/ibus-debug.log`；ibus-daemon 把元件的 stderr 接到 /dev/null。
 
+### 靈犀字根（倉頡與速成）
+
+`go build -tags zigen -o 0c-zigen-ibus ./cmd/0c-ibus` 建出靈犀字根的外殼，元件是 `org.biggo.zigen.IBus`，engine 是 `0c-cangjie` 與 `0c-quick`，名稱同 Fcitx5 的登記檔。引擎不支援或資料包缺少詞庫時，按鍵原樣交給應用程式，頂列顯示「！」、選單寫「倉頡無法使用」，不會改用注音代打；引擎換好後下一個按鍵就恢復。
+
+和 Fcitx5 的差別只有一項：倉頡碼還沒選字就換輸入法或切換視窗時，碼會清掉、不送出字。IBus 在這時只能把組字區原樣送出或清掉，而組字區是碼（竹手戈）；未打完的注音也是這樣處理（#322）。速成的組字區已經是字，照常送出。
+
+`test/zigen_test.sh` 在私有的 ibus-daemon 裡登錄兩套外殼，用按鍵走整套規則，規則清單和 Fcitx5 共用。不要在日常桌面的 session bus 上執行：
+
+```sh
+go run scripts/native_toy.go <資料目錄>
+docker run --rm -v "$PWD":/w:ro … <有 ibus 與 python3-gi 的映像> dbus-run-session -- \
+  sh /w/platforms/linux-ibus/test/zigen_test.sh <0c-ibus> <0c-server> <0c-zigen-ibus> <0c-zigen-server> <資料目錄>
+```
+
+最後加上 `unavailable`、並從資料目錄拿掉 `zigen/`，測缺少詞庫的情形。
+
 ## 安裝、更新與移除
 
 發行版的系統安裝（`make install PREFIX=/usr`）把 `0c-ibus` 放在 `/usr/libexec/0c/`、元件檔放在 `/usr/share/ibus/component/0c.xml`（由 `0c.xml.in` 產生，內容與 `0c-ibus -component` 相同，測試核對），不必 `register`；由套件管理員更新時選單沒有更新列。見 [Linux 系統安裝](../linux-system/README.md)。

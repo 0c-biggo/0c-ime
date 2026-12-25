@@ -103,6 +103,23 @@ fn host_ending_the_composition_keeps_only_the_composed_text() {
 }
 
 #[test]
+fn rewriting_keeps_the_caret_after_the_committed_text() {
+    // WPF：打到一半按 Win＋Space 換輸入法，接著打的字要在送出的字後面。使用者點到別處時插入點不動。
+    for clicked in [None, Some(0), Some(1)] {
+        let Some(h) = open(0) else { return };
+        h.doc.wpf_caret.set(true);
+        h.keys("su3cl3g");
+        let composed = composed_before_pending(&h);
+        if let Some(at) = clicked {
+            h.doc.move_caret(at);
+        }
+        h.host_terminates();
+        assert_eq!(h.doc.committed(), format!("前{composed}"));
+        assert_eq!(h.doc.caret(), clicked.unwrap_or(1 + composed.encode_utf16().count()));
+    }
+}
+
+#[test]
 fn host_ending_a_lone_unfinished_syllable_leaves_nothing() {
     // #322：只打了 ㄕ 就按 Win＋Space 換輸入法（系統先終止組字才 Deactivate）：文件不留 ㄕ。
     let Some(h) = open(0) else { return };

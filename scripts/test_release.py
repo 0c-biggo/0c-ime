@@ -6,6 +6,7 @@ Linux 套件的安裝、更新、回復與移除改由 0c-update 處理（#412�
 import io
 import json
 import os
+import re
 import shutil
 import plistlib
 from pathlib import Path
@@ -23,6 +24,7 @@ import package_macos_pkg
 import package_release as packager
 import package_windows
 import package_windows_installer
+from products import PRODUCTS
 import release_feed
 import site_manifest
 import make_installer
@@ -325,7 +327,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("0c-settings".encode("utf-16-le"), info)
         # 0c-mcp（#126）同樣寫入版本資訊並簽章；說明出現在檔案內容與 SmartScreen 報告。
         info = package_windows.version_info("0c-mcp.exe", "0.2.0-dev.1", False)
-        self.assertIn(package_windows.DESCRIPTIONS["0c-mcp.exe"].encode("utf-16-le"), info)
+        self.assertIn("靈犀注音 AI 工具轉接（MCP）".encode("utf-16-le"), info)
         # 0c-updatew（#289）：排程與通知按鈕執行的啟動器必須是 GUI 子系統（2），主控台程式（3）會閃出視窗。
         self.assertIn("0c-updatew.exe", package_windows.DESCRIPTIONS)
 
@@ -374,8 +376,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_macos_settings_app_metadata_matches_what_the_packager_and_updater_expect(self):
         plist = build_settings_macos.info_plist("0.1.0-dev.43")
-        self.assertEqual(plist["CFBundleExecutable"], package_macos.SETTINGS_EXECUTABLE)
-        self.assertEqual(build_settings_macos.APP_NAME, package_macos.SETTINGS_BUNDLE)
+        self.assertEqual(plist["CFBundleExecutable"], "0c-settings")
         self.assertEqual(plist["CFBundleShortVersionString"], "0.1.0")
         self.assertEqual(plist["CFBundleVersion"], "100.1.3043000")
         self.assertEqual(plist["CFBundleIdentifier"], "com.biggo.0c.settings")
@@ -413,10 +414,46 @@ class ReleaseTests(unittest.TestCase):
 
     def test_macos_pkg_pages_do_not_ask_upgraders_to_log_out(self):
         # #170：安裝時已結束舊的輸入法程式，升級不必登出；第一次安裝找不到輸入來源時才請使用者重新登入。
-        self.assertIn("不必登出", package_macos_pkg.WELCOME)
-        self.assertIn("從舊版升級時不必登出", package_macos_pkg.CONCLUSION)
-        self.assertNotIn("登出再登入後全面生效", package_macos_pkg.CONCLUSION)
-        self.assertIn("登出目前帳號再重新登入", package_macos_pkg.CONCLUSION)
+        self.assertIn("不必登出", package_macos_pkg.welcome("0.2.0"))
+        self.assertIn("從舊版升級時不必登出", package_macos_pkg.conclusion())
+        self.assertNotIn("登出再登入後全面生效", package_macos_pkg.conclusion())
+        self.assertIn("登出目前帳號再重新登入", package_macos_pkg.conclusion())
+
+    def test_macos_zigen_packages_name_only_themselves(self):
+        # #433 兩套可以裝在同一台：安裝檔的識別碼、檢查的 App、更新工具與說明都不能指到靈犀注音。
+        import xml.dom.minidom
+        from products import PRODUCTS
+        zigen = PRODUCTS["zigen"]
+        for arch in ("arm64", "amd64"):
+            text = package_macos_pkg.distribution("0.1.0", arch, zigen)
+            doc = xml.dom.minidom.parseString(text.encode("utf-8"))
+            self.assertEqual({e.getAttribute("id") for e in doc.getElementsByTagName("pkg-ref")}, {"com.biggo.inputmethod.zigen.pkg"})
+            self.assertIn('/Library/Input Methods/0c-zigen.app"', text)
+            self.assertIn('/Library/Application Support/0c-zigen/bin/0c-zigen-update\\" rollback', text)
+            self.assertNotIn("個人學習", text)
+            self.assertNotIn("靈犀注音", text)
+        pages = package_macos_pkg.welcome("0.1.0", zigen) + package_macos_pkg.conclusion(zigen)
+        for word in ("靈犀注音", "/0c/", "右 Shift", "個人學習"):
+            self.assertNotIn(word, pages)
+        self.assertIn("加入「靈犀倉頡」或「靈犀速成」", pages)  # 安裝只登記，要說明怎麼加入
+        for product in PRODUCTS.values():
+            info = plistlib.loads((packager.ROOT / "platforms/macos" / product.key / "Info.plist").read_bytes())
+            self.assertEqual(package_macos_pkg.BUNDLES[product.id], info["CFBundleIdentifier"])
+        self.assertEqual(package_macos.settings_launcher(zigen), "Contents/Helpers/0c-zigen-settings-launcher.app")
+
+    def test_macos_zigen_takes_only_its_own_settings_app_and_no_model(self):
+        from products import PRODUCTS
+        from types import SimpleNamespace
+        contents = self.root / "0c-settings.app/Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "Info.plist").write_text("<plist/>")
+        (contents / "MacOS/0c-settings").write_bytes(package_macos.MACHO_ARM64 + bytes(40))
+        (self.root / "NOTICES.txt").write_text("授權文字")
+        package_macos.check_settings(self.root)
+        with self.assertRaisesRegex(ValueError, "找不到設定程式"):
+            package_macos.check_settings(self.root, product=PRODUCTS["zigen"])
+        with self.assertRaisesRegex(ValueError, "不附模型"):
+            package_macos.build(SimpleNamespace(product="zigen", neural=self.root))
 
     def test_macos_bundle_version_increases_with_every_release(self):
         # 舊版一律寫 1；新版號必須都比 1 新，且依 semver 順序遞增，LaunchServices 才會選最新的 App（#77）。
@@ -436,14 +473,14 @@ class ReleaseTests(unittest.TestCase):
         files = ["Contents/MacOS/0c", "Contents/MacOS/0c-update", "Contents/MacOS/0c-mcp", "Contents/Resources/data/lexicon.bin",
                  "Contents/Helpers/0c-settings.app/Contents/MacOS/0c-settings",
                  "Contents/Helpers/0c-settings.app/Contents/Info.plist",
-                 package_macos.SETTINGS_LAUNCHER + "/Contents/MacOS/0c-settings-launcher",
-                 package_macos.SETTINGS_LAUNCHER + "/Contents/Info.plist"]
+                 package_macos.settings_launcher() + "/Contents/MacOS/0c-settings-launcher",
+                 package_macos.settings_launcher() + "/Contents/Info.plist"]
         for name in files:
             path = outer / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"x")
         nested = outer / "Contents/Helpers/0c-settings.app"
-        launcher = outer / package_macos.SETTINGS_LAUNCHER
+        launcher = outer / package_macos.settings_launcher()
         machos = {outer / "Contents/MacOS/0c", outer / "Contents/MacOS/0c-update", outer / "Contents/MacOS/0c-mcp", nested / "Contents/MacOS/0c-settings",
                   launcher / "Contents/MacOS/0c-settings-launcher"}
         order = package_macos.signing_order(outer, lambda p: p in machos)
@@ -458,7 +495,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(package_macos.signing_order(single, lambda p: True), [single])
 
     def test_macos_launcher_has_independent_identity_and_searchable_names(self):
-        self.assertEqual(package_macos.SETTINGS_LAUNCHER, "Contents/Helpers/0c-settings-launcher.app", "must use a standard nested-code location so stapling does not break the outer seal")
+        self.assertEqual(package_macos.settings_launcher(), "Contents/Helpers/0c-settings-launcher.app", "must use a standard nested-code location so stapling does not break the outer seal")
         info = plistlib.loads((packager.ROOT / "platforms/macos/SettingsLauncher/Info.plist").read_bytes())
         self.assertEqual(info["CFBundleIdentifier"], "com.biggo.0c.settings-launcher")
         self.assertNotEqual(info["CFBundleIdentifier"], build_settings_macos.info_plist("0.1.0-dev.55")["CFBundleIdentifier"])
@@ -471,7 +508,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_macos_notarization_staples_and_assesses_the_launcher_and_outer_app(self):
         stage, temp = self.root / "stage", self.root / "notary"
-        (stage / "0c.app" / package_macos.SETTINGS_LAUNCHER).mkdir(parents=True)
+        (stage / "0c.app" / package_macos.settings_launcher()).mkdir(parents=True)
         def run(args, **kwargs):
             if "submit" in args:
                 return subprocess.CompletedProcess(args, 0, '{"id":"test-ticket","status":"Accepted"}', "")
@@ -479,7 +516,7 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(package_macos.subprocess, "run", side_effect=run) as mocked:
             package_macos.notarize(stage, temp, "test-profile")
         calls = [c.args[0] for c in mocked.call_args_list]
-        for app in (stage / "0c.app" / package_macos.SETTINGS_LAUNCHER, stage / "0c.app"):
+        for app in (stage / "0c.app" / package_macos.settings_launcher(), stage / "0c.app"):
             for action in ("staple", "validate"):
                 self.assertIn(["xcrun", "stapler", action, str(app)], calls)
             self.assertIn(["spctl", "--assess", "--type", "execute", "-vv", str(app)], calls)
@@ -498,7 +535,7 @@ class ReleaseTests(unittest.TestCase):
         file.write_bytes(file.read_bytes()[:-2] + b"\x64\x86")
         with self.assertRaisesRegex(ValueError, "x86"):
             package_windows.check_pe(file, "x86")
-        self.assertEqual(package_windows.DLL32, "x86/0c_tsf.dll")
+        self.assertEqual([package_windows.dll32(p) for p in PRODUCTS.values()], ["x86/0c_tsf.dll", "x86/0c-zigen_tsf.dll"])
 
     def test_windows_registration_fingerprint(self):
         # #294：release.json 的 tsf_registration 是 DLL 註冊內容加上有沒有 32 位元 DLL 的 SHA-256；相同時外殼更新不跳 UAC。
@@ -512,9 +549,36 @@ class ReleaseTests(unittest.TestCase):
         for bad in ("", "something else\n", spec.rstrip("\n")):
             with self.assertRaisesRegex(ValueError, "註冊內容"):
                 package_windows.registration_fingerprint(bad, True)
-        source = (packager.ROOT / "scripts/package_windows.py").read_text(encoding="utf-8")
-        self.assertIn('"tsf_registration": registration_fingerprint(registration_spec(stage / "0c_tsf.dll")', source)
         self.assertIn("ZcRegistrationSpec", (packager.ROOT / "platforms/windows/tsf/src/lib.rs").read_text(encoding="utf-8"))
+
+    def test_windows_zhuyin_registration_is_unchanged_since_0_9_7(self):
+        # 0.9.7 正式套件的 tsf_registration。變了，已安裝的電腦更新時就要系統管理員權限（#433：加倉頡、速成時差點變）。
+        # 前幾行由 register.rs 的 registration_spec_lists_everything_registered 核對與 DLL 相同。
+        spec = """0c-tsf-registration 1
+clsid {138C35D0-7F08-4CEF-BA90-C34C16301528} 靈犀注音
+inproc64 tsf\\0c_tsf.dll Apartment
+inproc32-if-present tsf\\x86\\0c_tsf.dll Apartment
+profile 0x0404 {EF62F743-9855-4C94-A658-1F0F98B7B840} 靈犀注音
+icon tsf\\0c_tsf.dll 0
+category {34745C63-B2F0-4784-8B67-5E12C8701A31}
+category {13A016DF-560B-46CD-947A-4C3AF1E0E35D}
+category {25504FB4-7BAB-4BC1-9C69-CF81890F0EF5}
+category {49D2F9CF-1F5E-11D7-A6D3-00065B84435C}
+category {364215D9-75BC-11D7-A6EF-00065B84435C}
+category {046B8C80-1647-40F7-9B21-B93B81AABC1B}
+"""
+        self.assertEqual(package_windows.registration_fingerprint(spec, True), "191ba1d93869e35e0dcb5b9b18715825b1e08ff38764fde2aef6ec81f95ca33c")
+
+    def test_windows_products_share_no_file_name(self):
+        zhuyin, zigen = PRODUCTS["zhuyin"], PRODUCTS["zigen"]
+        for name, what in package_windows.DESCRIPTIONS.items():
+            self.assertEqual(package_windows.own(name), name)
+            self.assertTrue(package_windows.own(name, zigen).startswith("0c-zigen"), name)
+            info = package_windows.version_info(package_windows.own(name, zigen), "1.0.0", False, zigen)
+            self.assertIn(("靈犀字根" + what).encode("utf-16-le"), info)
+            self.assertNotIn("靈犀注音".encode("utf-16-le"), info)
+        spec = "0c-tsf-registration 1\n"
+        self.assertNotEqual(package_windows.registration_fingerprint(spec, True, zhuyin), package_windows.registration_fingerprint(spec, True, zigen))
 
     def test_windows_neural_packaging(self):
         # copy_neural 會先讀取套件內的字典 manifest，worker 也要能在簽章前寫入版本資訊。
@@ -609,7 +673,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(strings["CompanyName"], "FUNMULA PTE. LTD.")
         self.assertEqual(strings["FileVersion"], "0.1.0-dev.37")
         self.assertEqual(strings["OriginalFilename"], "0c_tsf.dll")
-        self.assertEqual(strings["FileDescription"], package_windows.DESCRIPTIONS["0c_tsf.dll"])
+        self.assertEqual((strings["FileDescription"], strings["ProductName"]), ("靈犀注音輸入法（TSF 文字服務）", "靈犀注音（0c）"))
         self.assertEqual(translation[2], struct.pack("<HH", 0x0404, 1200))
         exe = struct.unpack("<13I", parse(package_windows.version_info("0c-update.exe", "1.2.3", dll=False))[0][2])
         self.assertEqual((exe[2], exe[3], exe[9]), (1 << 16 | 2, 3 << 16 | 0, 1))
@@ -654,9 +718,13 @@ Successfully verified: 0c-update.exe
                 for name, data in payload.items():
                     package.writestr('bundle/' + name, data)
         save()
-        _, updater, terms = package_windows_installer.read_bundle(archive)
+        _, product, updater, terms = package_windows_installer.read_bundle(archive)
+        self.assertEqual(product.id, '0c')
         self.assertEqual(updater, payload['0c-update.exe'])
         self.assertEqual(terms, 'TERMS.md')
+        # 條款頁不論在哪個系統打包、原檔用哪種換行，都是一行一個 CRLF
+        for text in ('條款\n\n內容\n', '條款\r\n\r\n內容\r\n'):
+            self.assertEqual(package_windows_installer.terms_page(text), '\ufeff條款\r\n\r\n內容\r\n'.encode())
         payload['0c-update.exe'] = b'tampered'
         save()
         with self.assertRaisesRegex(ValueError, '雜湊'):
@@ -680,6 +748,11 @@ Successfully verified: 0c-update.exe
                 with self.assertRaisesRegex(ValueError, '缺少必要檔案'):
                     package_windows_installer.read_bundle(archive)
                 payload[name], release['files'][name] = saved
+        # 內容是靈犀注音、product 寫成靈犀字根的套件不收。
+        release['product'] = '0c-zigen'
+        save()
+        with self.assertRaisesRegex(ValueError, '缺少必要檔案'):
+            package_windows_installer.read_bundle(archive)
 
     def test_bundle_keeps_license_texts_and_terms_together(self):
         stage = self.root / "licensed-bundle"
@@ -935,9 +1008,11 @@ Successfully verified: 0c-update.exe
             site_manifest.lint_notes([{"version": "0.2.19", "items": ["字" * 601]}])  # 超過設定程式每項顯示的上限
 
     def test_repository_changelog_passes_notes_lint(self):
-        text = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
-        entries = site_manifest.parse_changelog(text)
-        site_manifest.lint_notes(entries + [{"version": "未發布", "items": site_manifest.unreleased_summary(text)}])
+        for name in ("CHANGELOG.md", "CHANGELOG-zigen.md"):
+            with self.subTest(name):
+                text = (Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8")
+                entries = site_manifest.parse_changelog(text)
+                site_manifest.lint_notes(entries + [{"version": "未發布", "items": site_manifest.unreleased_summary(text)}])
 
     def test_release_docs_are_explicit_and_copied_without_rewriting(self):
         with self.assertRaisesRegex(ValueError, "--release-docs"):
@@ -966,7 +1041,7 @@ Successfully verified: 0c-update.exe
         from types import SimpleNamespace
         data, _, _, _ = self.write_paired_data(self.root / "external-docs-gate", public=True)
         out = self.root / "output"
-        args = SimpleNamespace(version="0.2.0", preview=False, data=data, out=out, release_docs=None, arch="arm64")
+        args = SimpleNamespace(product="zhuyin", version="0.2.0", preview=False, data=data, out=out, release_docs=None, arch="arm64")
         for module, system, machine in ((packager, "linux", "x86_64"),
                                          (package_windows, "win32", "AMD64"),
                                          (package_macos, "darwin", "arm64")):
@@ -1076,7 +1151,7 @@ Successfully verified: 0c-update.exe
         (data / "manifest.json").write_bytes(packager.json_bytes(manifest))
         before = self.data_snapshot(data)
         out = self.root / "output"
-        args = SimpleNamespace(version="0.2.0", preview=False, data=data, out=out, arch="arm64")
+        args = SimpleNamespace(product="zhuyin", version="0.2.0", preview=False, data=data, out=out, arch="arm64")
         for module, system, machine in ((packager, "linux", "x86_64"),
                                          (package_windows, "win32", "AMD64"),
                                          (package_macos, "darwin", "arm64")):
@@ -1133,7 +1208,7 @@ Successfully verified: 0c-update.exe
         node = shutil.which("node")
         if not node:
             self.skipTest("沒有 node")
-        for name in ("app.js", "models.js", "vocab.js", "vocab-text.js", "personal-reset.js", "search.js", "update-notes.js"):
+        for name in ("app.js", "models.js", "vocab.js", "vocab-text.js", "personal-reset.js", "search.js", "update-notes.js", "input-methods.js", "product.js"):
             app = Path(__file__).resolve().parents[1] / "platforms/settings/ui" / name
             result = subprocess.run([node, "--check", str(app)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, name + "：" + result.stderr)
@@ -1220,6 +1295,52 @@ Successfully verified: 0c-update.exe
         if not node:
             self.skipTest("沒有 node")
         test = Path(__file__).resolve().parents[1] / "platforms/settings/test/search_test.js"
+        result = subprocess.run([node, "--test", str(test)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_products_never_share_published_paths(self):
+        """兩套放在同一個 bucket：索引、套件、一行安裝都不能寫到對方的位置。"""
+        zhuyin, zigen = PRODUCTS["zhuyin"], PRODUCTS["zigen"]
+        self.assertEqual((zhuyin.feed, zhuyin.releases, zhuyin.installer), ("public-beta", "releases/", "install"))
+        self.assertEqual((zigen.feed, zigen.releases, zigen.installer), ("zigen-public-beta", "releases/zigen/", "zigen-install"))
+        self.assertIn(f"/feeds/{zigen.feed}.json", (packager.ROOT / "internal/product/zigen.go").read_text(encoding="utf-8"))
+        name = "0c-zigen-0.1.0-linux-amd64.tar.gz"
+        self.assertEqual(site_manifest.classify(name, "0.1.0", "zigen"), ("linux-amd64", "installer"))
+        for version in ("0.1.0", "zigen-0.1.0"):
+            self.assertIsNone(site_manifest.classify(name, version))
+        self.assertIsNone(site_manifest.classify("0c-0.1.0-linux-amd64.tar.gz", "0.1.0", "zigen"))
+        boot = self.root / "0c-zigen-update"
+        boot.write_bytes(b"bootstrap")
+        out = make_installer.generate(self.root / "out", "https://example.test/feeds", "https://example.test/feeds/zigen-public-beta.json",
+                                      "public-beta", {"linux_amd64": (boot, "https://example.test/0c-zigen-update")}, product="zigen")
+        self.assertEqual(set(out), {"zigen-install.sh", "zigen-install.ps1", "zigen-install.cmd"})
+        for path in out.values():
+            self.assertNotIn("靈犀注音", path.read_text(encoding="utf-8"))
+
+    def test_products_match_go(self):
+        for product in PRODUCTS.values():
+            source = (Path(__file__).resolve().parents[1] / "internal/product" / ((product.key or "zhuyin") + ".go")).read_text(encoding="utf-8")
+            go = dict(re.findall(r'^\t(ID|Name|Settings|SettingsID)\s*= "(.*?)"', source, re.M))
+            self.assertEqual((go["ID"], go["Name"], go["Settings"], go["SettingsID"]), (product.id, product.name, product.settings, product.settings_id))
+        plist = build_settings_macos.info_plist("0.1.0", PRODUCTS["zigen"])
+        self.assertEqual((plist["CFBundleIdentifier"], plist["CFBundleExecutable"], plist["CFBundleName"]),
+                         ("com.biggo.zigen.settings", "0c-zigen-settings", "靈犀字根設定"))
+
+    def test_settings_ui_product(self):
+        # #433 兩套輸入法共用一份畫面：沒有 product 的舊版 0c-update 是靈犀注音；靈犀字根的名稱、圖示與範例不提注音。
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("沒有 node")
+        test = Path(__file__).resolve().parents[1] / "platforms/settings/test/product_test.js"
+        result = subprocess.run([node, "--test", str(test)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_settings_ui_input_methods(self):
+        # #433 靈犀字根總覽的「倉頡與速成」：查不到清單時說明原因；加入後以重查的結果為準。
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("沒有 node")
+        test = Path(__file__).resolve().parents[1] / "platforms/settings/test/input_methods_test.js"
         result = subprocess.run([node, "--test", str(test)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

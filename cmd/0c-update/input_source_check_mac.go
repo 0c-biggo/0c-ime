@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -25,6 +26,8 @@ import (
 //  2. 不正常就重新登記並啟用（0c --activate-input-source，與安裝時相同；已核准的來源不會再跳詢問），等一下再查。
 //  3. 還不正常就重啟 TextInputMenuAgent（launchd 會自己帶起來），再查。
 //  4. 仍不正常時記下來，交給登入後的補做（deferInputSource，#195）。
+// 另外，App 多了輸入法時（加入倉頡與速成那一版，#433）重啟 TextInputMenuAgent 一次：它登入時就載入各輸入法的名稱與圖示，
+// 更新後不重讀，使用者加入的倉頡在選單裡是一列空白，到登出再登入才好（macOS 27.2.1）。見 reloadMenu。
 // 每一步的結果寫在 update/input-source-check.json，匯出狀態摘要時附上（shell.input_source_check）。
 
 // inputSourceState 是 0c --inspect-input-source 對一個來源的回報。Enabled 是 TIS 顯示已啟用、而且在系統的啟用清單
@@ -39,9 +42,11 @@ type inputSourceState struct {
 	Selected      bool   `json:"selected"`
 }
 
-// inputSourceHealth：sources 依啟用順序，父項在前、可選取的來源在最後。
+// inputSourceHealth：sources 依啟用順序，父項在前、可選取的來源在最後。AwaitingChoice：靈犀字根只登記了，使用者還沒加入
+// 倉頡或速成（安裝不替使用者加入，見 inputSourceNote），這時沒有啟用是正常的。
 type inputSourceHealth struct {
-	Sources []inputSourceState `json:"sources"`
+	Sources        []inputSourceState `json:"sources"`
+	AwaitingChoice bool               `json:"awaiting_choice,omitempty"`
 }
 
 func parseInputSourceHealth(out []byte) (inputSourceHealth, error) {
@@ -55,7 +60,8 @@ func parseInputSourceHealth(out []byte) (inputSourceHealth, error) {
 	return h, nil
 }
 
-// problem 回報哪裡不正常；正常時為空字串。每個來源都要登記著、已啟用，最後一個（可選取的模式）還要能選取。
+// problem 回報哪裡不正常；正常時為空字串。每個來源都要登記著、已啟用，最後一個（可選取的模式）還要能選取；
+// 等使用者選擇時只看登記。
 func (h inputSourceHealth) problem() string {
 	if len(h.Sources) == 0 {
 		return "no input source"
@@ -65,6 +71,7 @@ func (h inputSourceHealth) problem() string {
 		switch {
 		case !s.Present:
 			bad = append(bad, s.ID+" missing")
+		case h.AwaitingChoice:
 		case !s.Enabled && s.Listed != nil && !*s.Listed:
 			bad = append(bad, s.ID+" not-listed")
 		case !s.Enabled:
@@ -92,6 +99,18 @@ type inputSourceCheck struct {
 	Outcome string                 `json:"outcome"` // ok、repaired_register、repaired_menu_agent、failed、query_failed
 	Steps   []inputSourceCheckStep `json:"steps"`
 	Retried bool                   `json:"retried,omitempty"`
+	Methods int                    `json:"methods,omitempty"` // 輸入法選單已載入幾種輸入法；0 是只有注音的版本
+}
+
+// reloadMenu 記下這一版 App 有幾種輸入法，回傳要不要重啟 TextInputMenuAgent：多了輸入法、而且這次檢查還沒重啟過它。
+func (c *inputSourceCheck) reloadMenu(last *inputSourceCheck, methods int) bool {
+	c.Methods = methods
+	for _, step := range c.Steps {
+		if step.Step == "restart_menu_agent" {
+			return false
+		}
+	}
+	return methods > 0 && (last == nil || last.Methods != methods)
 }
 
 // inputSourceRepair 是檢查用到的系統操作，測試時替換。
@@ -152,7 +171,7 @@ func (r inputSourceRepair) run(previous []inputSourceCheckStep) (string, []input
 }
 
 // inspectSince：App 內附的 0c 從這一版起有 --inspect-input-source。更早的 0c 不認得的參數會當成輸入法程式啟動，不能呼叫。
-const inspectSince = "0.2.15-0"
+var inspectSince = product.Since("0.2.15-0")
 
 func inspectInputSourceSupported(v string) bool {
 	order, err := update.CompareVersion(v, inspectSince)
@@ -231,4 +250,23 @@ func (g inputSourceCheckGate) wait() string {
 		return "secure_input"
 	}
 	return ""
+}
+
+// inputSourceNote 是安裝處理完輸入來源之後的說明；methods 查詢各種輸入法加入了沒有。靈犀字根第一次安裝只登記，由使用者自己
+// 加入倉頡、速成或兩種都加：兩種都啟用會多出不要的那一種，只啟用一種又不一定是他要的。更新照使用者原本的選擇，不多問。
+func inputSourceNote(methods func() (map[string]bool, error)) string {
+	if !product.Zigen {
+		return "已啟用" + product.Methods + "輸入方式（系統詢問時請允許）。"
+	}
+	added, err := methods()
+	var names []string
+	for _, m := range product.InputMethods {
+		if added[m.Kind] {
+			names = append(names, "「"+m.Name+"」")
+		}
+	}
+	if err == nil && len(names) > 0 {
+		return "已加入的輸入方式：" + strings.Join(names, "、") + "。"
+	}
+	return "請在「" + product.Settings + "」的總覽，或「系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文」加入" + product.Methods + "。"
 }

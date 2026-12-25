@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -19,12 +20,12 @@ func noticeActionURL(action, version, hash string) (string, error) {
 	if !update.ValidVersion(version) || len(hash) != 64 || err != nil || strings.ToLower(hash) != hash {
 		return "", fmt.Errorf("通知更新目標無效")
 	}
-	return "zc-update:" + action + "?" + url.Values{"version": {version}, "sha256": {hash}}.Encode(), nil
+	return product.WindowsProtocol + ":" + action + "?" + url.Values{"version": {version}, "sha256": {hash}}.Encode(), nil
 }
 
 func noticeProtocolCommand(raw string) (string, []string, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "zc-update" || u.Host != "" || u.User != nil || u.Path != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != product.WindowsProtocol || u.Host != "" || u.User != nil || u.Path != "" || u.Fragment != "" {
 		return "", nil, fmt.Errorf("不支援的通知網址")
 	}
 	q, err := url.ParseQuery(u.RawQuery)

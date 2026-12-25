@@ -141,7 +141,7 @@ func agentBackup(backups, agent string, version func(app string) string) string 
 		if !e.IsDir() || !macBackupDir.MatchString(e.Name()) {
 			continue
 		}
-		for _, name := range []string{update.MacApp, update.LegacyMacApp} {
+		for _, name := range update.MacApps {
 			if v := version(filepath.Join(backups, e.Name(), name)); v != "" && v == agent {
 				return e.Name()
 			}

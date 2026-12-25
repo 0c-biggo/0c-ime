@@ -44,9 +44,12 @@ struct Snapshot: Decodable {
         var title: String? = nil
         /// 改字的候選，j／k 換前後一個字（#193）；由核心判斷（選字鍵含 j、k、Emoji、混打按鍵、注音打到一半等都不算）。舊引擎缺欄位。
         var stepKeys: Bool? = nil
+        /// 速成打完字自動列出、還沒在選字：空白鍵翻頁，方向鍵照舊移動游標；highlight 是 -1 時不反白。
+        var autoListed: Bool? = nil
         enum CodingKeys: String, CodingKey {
             case items, page, pages, highlight, columns, kind, title
             case stepKeys = "step_keys"
+            case autoListed = "auto_listed"
         }
     }
     let handled: Bool
@@ -108,6 +111,8 @@ struct Envelope: Encodable {
     var session: UInt64? = nil
     var req: Request? = nil
     var version: Int? = nil
+    /// open：這個輸入框的種類（ipc.Envelope.Kind）；nil 是注音。
+    var kind: String? = nil
 }
 
 struct Reply: Decodable {
@@ -120,4 +125,5 @@ struct Reply: Decodable {
 
 // starting：引擎剛被啟動、還沒開始服務；呼叫端可暫存請求稍後重送（請求尚未送出，重送安全）。
 // disconnected：這個欄位已經連著的引擎結束了（更新交接、套用設定重啟、當掉），請求沒有被新引擎處理過（#119）。
-enum EngineError: Error { case unavailable, starting, disconnected, secureInput, invalidFrame, rejected(String) }
+// kindUnavailable：這個引擎開不了要用的種類（資料包沒有字根詞庫，或引擎太舊）。
+enum EngineError: Error { case unavailable, starting, disconnected, secureInput, invalidFrame, kindUnavailable, rejected(String) }

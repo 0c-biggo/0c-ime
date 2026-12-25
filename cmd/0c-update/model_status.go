@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // modelStatus 只查詢已執行的引擎，不為了查看狀態啟動引擎或模型。
@@ -17,6 +18,9 @@ func modelStatus(dial autoupdate.Dialer) map[string]any {
 		return map[string]any{"state": "not_running"}
 	}
 	state := map[string]any{"state": "running", "version": info["version"]}
+	if product.Zigen {
+		return withSimplified(state, info) // 沒有模型
+	}
 	for _, key := range []string{"selection_state", "punctuation_state"} {
 		value := info[key]
 		if value == "" {
@@ -29,6 +33,10 @@ func modelStatus(dial autoupdate.Dialer) map[string]any {
 			state[key] = info[key]
 		}
 	}
+	return withSimplified(state, info)
+}
+
+func withSimplified(state map[string]any, info map[string]string) map[string]any {
 	// #169：引擎可以即時切換「輸出簡體字」時附上它目前的值；外殼的選單據此打勾（比設定檔新：剛從別處切換過）。
 	// 舊引擎沒有這兩項，外殼看 settings.output_simplified。
 	if info["output_simplified_live"] == "true" {
@@ -41,10 +49,22 @@ func modelStatus(dial autoupdate.Dialer) map[string]any {
 func printModelStatus(w io.Writer, state map[string]any) {
 	switch state["state"] {
 	case "not_running":
+		if product.Zigen {
+			fmt.Fprintln(w, "引擎目前未執行。")
+			return
+		}
 		fmt.Fprintln(w, "引擎目前未執行；模型運作狀態尚無法確認。")
 	case "unavailable":
+		if product.Zigen {
+			fmt.Fprintln(w, "暫時無法查詢引擎的狀態。")
+			return
+		}
 		fmt.Fprintln(w, "暫時無法查詢模型運作狀態。")
 	default:
+		if product.Zigen {
+			fmt.Fprintf(w, "引擎 %s 執行中。\n", state["version"])
+			return
+		}
 		fmt.Fprintf(w, "模型運作狀態（引擎 %s）：\n神經選字：%s\n補標點：%s\n",
 			state["version"], modelStateLabel(state["selection_state"], "統計引擎")+reasonLabel(state["selection_reason"])+sourceLabel(state["selection_source"]),
 			modelStateLabel(state["punctuation_state"], "原文提交")+reasonLabel(state["punctuation_reason"])+sourceLabel(state["punctuation_source"]))
@@ -64,7 +84,7 @@ func modelStateLabel(value any, fallback string) string {
 	case "not_installed":
 		return "未附模型，使用" + fallback
 	case "runtime_missing": // 找到模型，但安裝裡沒有推論程式 0c-neural（隨套件出貨，不見了只能重新安裝）
-		return "缺少推論程式（請重新安裝靈犀注音），使用" + fallback
+		return "缺少推論程式（請重新安裝" + product.Name + "），使用" + fallback
 	case "closed":
 		return "已停止，使用" + fallback
 	default:

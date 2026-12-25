@@ -6,6 +6,7 @@
 #include "api_unix.h"
 #include "api_config.h"
 #include "files.h"
+#include "product.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -21,7 +22,7 @@
 
 // 開發版只安裝 API 助手，不覆寫正式安裝的更新工具。
 #ifndef ZC_API_HELPER
-#define ZC_API_HELPER "0c-update"
+#define ZC_API_HELPER ZC_PRODUCT_ID "-update"
 #endif
 
 extern char **environ;

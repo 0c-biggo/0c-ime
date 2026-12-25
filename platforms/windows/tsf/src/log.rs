@@ -1,5 +1,5 @@
 //! 診斷紀錄：只記事件與錯誤，不記任何輸入的文字（隱私）。
-//! 檔案：%LOCALAPPDATA%\Zuin\tsf.log；目錄不存在時改送 OutputDebugString。
+//! 檔案：%LOCALAPPDATA%\Zuin\tsf.log（靈犀字根在 0c-Zigen）；目錄不存在時改送 OutputDebugString。
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Win32::System::Diagnostics::Debug::OutputDebugStringW;
 use windows_core::PCWSTR;
+use zuin_win_common::product;
 
 const MAX_BYTES: u64 = 4 << 20;
 
@@ -15,8 +16,7 @@ fn path() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    let base = std::env::var_os("LOCALAPPDATA")?;
-    let dir = PathBuf::from(base).join("Zuin");
+    let dir = product::data_dir()?;
     if dir.is_dir() {
         Some(dir.join("tsf.log"))
     } else {
@@ -30,9 +30,7 @@ pub fn debug_enabled() -> bool {
     use std::sync::OnceLock;
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
-        std::env::var_os("LOCALAPPDATA")
-            .map(|b| PathBuf::from(b).join("Zuin").join("tsf-debug").is_file())
-            .unwrap_or(false)
+        product::data_dir().is_some_and(|dir| dir.join("tsf-debug").is_file())
     })
 }
 
@@ -50,7 +48,7 @@ pub fn log(msg: &str) {
             return;
         }
     }
-    let mut w: Vec<u16> = format!("zuin-tsf: {}", line).encode_utf16().collect();
+    let mut w: Vec<u16> = format!("{}_tsf: {}", product::ID, line).encode_utf16().collect();
     w.push(0);
     unsafe { OutputDebugStringW(PCWSTR::from_raw(w.as_ptr())) };
 }

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 可在測試中替換的外部環境。
@@ -183,7 +185,7 @@ func shellUnused(procs []proc) bool {
 
 // requireDesktopStopped 避免在舊的桌面引擎還用著配對字典時換掉它。checkShell 為 true（安裝）時，沒在使用外殼的 Fcitx5 不算。
 func requireDesktopStopped(checkShell bool, verb string) error {
-	names := []string{"fcitx5", "0c-ibus", "0c-server", "zuin-server"}
+	names := append([]string{"fcitx5", product.ID + "-ibus"}, product.LinuxServers...)
 	found := userProcesses(names...)
 	seen := map[string]bool{}
 	var fcitx []proc
@@ -210,11 +212,11 @@ func requireDesktopStopped(checkShell bool, verb string) error {
 	for i, n := range running {
 		stops[i] = "pkill -x " + n
 	}
-	after := "完成後切回「靈犀注音」即可。"
+	after := "完成後切回「" + product.Name + "」即可。"
 	if seen["fcitx5"] {
 		after = "完成後登出再登入。"
 	}
-	return fmt.Errorf("靈犀注音正在使用中，不能直接%s。請先完成組字，再執行 %s 結束輸入法後重跑這個指令；%s", verb, strings.Join(stops, "; "), after)
+	return fmt.Errorf(product.Name+"正在使用中，不能直接%s。請先完成組字，再執行 %s 結束輸入法後重跑這個指令；%s", verb, strings.Join(stops, "; "), after)
 }
 
 // systemAddonDir 是這台電腦 Fcitx5 的系統 addon 目錄：fcitx5 實際連結的 libFcitx5Core 旁的 fcitx5/。
@@ -268,7 +270,7 @@ func systemdAddonDirs() (string, bool) {
 // 所以之後再從 systemd 拿掉。stale：這次安裝移除了舊版的 90-0c.conf，工作階段很可能載入過它。
 // 只處理安裝給目前使用者的情況；沒有桌面工作階段時什麼都不做。
 func clearSessionAddonDirs(home string, stale bool) bool {
-	if !sameHome(home) {
+	if addonEnv == "" || !sameHome(home) {
 		return false
 	}
 	managed, _ := systemdAddonDirs()
@@ -364,7 +366,7 @@ func markZuinRestore(home, version string, now time.Time) {
 		return os.WriteFile(path, []byte(body), 0o666)
 	}()
 	if err != nil {
-		fmt.Fprintf(stderr, "無法記下補回輸入法清單的待辦（%v）；重新登入後若切換不到「靈犀注音」，請在 Fcitx5 設定把它加回輸入法清單。\n", err)
+		fmt.Fprintf(stderr, "無法記下補回輸入法清單的待辦（%v）；重新登入後若切換不到「"+product.Name+"」，請在 Fcitx5 設定把它加回輸入法清單。\n", err)
 	}
 }
 
@@ -478,7 +480,7 @@ func mapsShell(dir string) bool {
 			continue
 		}
 		base := filepath.Base(strings.TrimSuffix(f[5], " (deleted)"))
-		for _, lib := range shellLibraries {
+		for _, lib := range product.LinuxShells {
 			if base == lib {
 				return true
 			}
@@ -527,7 +529,7 @@ func reportFcitxAddon(home string, wait time.Duration) (loaded, known bool) {
 		return false
 	}
 	if mapped() {
-		show("Fcitx5 已載入靈犀注音外殼。")
+		show("Fcitx5 已載入" + product.Name + "外殼。")
 		return true, true
 	}
 	// 首次安裝：已執行的 Fcitx5 可直接載入新 addon。之前載入失敗過的 addon 要重新啟動 Fcitx5 才會再試。
@@ -535,13 +537,13 @@ func reportFcitxAddon(home string, wait time.Duration) (loaded, known bool) {
 		deadline := time.Now().Add(wait)
 		for time.Now().Before(deadline) {
 			if mapped() {
-				show("已讓執行中的 Fcitx5 載入靈犀注音，不必重新登入。")
+				show("已讓執行中的 Fcitx5 載入" + product.Name + "，不必重新登入。")
 				return true, true
 			}
 			sleep(100 * time.Millisecond)
 		}
 	}
-	show("靈犀注音已安裝，但目前的 Fcitx5 還沒有載入它。%s。", relogin)
+	show(product.Name+"已安裝，但目前的 Fcitx5 還沒有載入它。%s。", relogin)
 	system := systemAddonDir()
 	for _, p := range procs {
 		dirs, ok := environ(p.dir)["FCITX_ADDON_DIRS"]

@@ -15,6 +15,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // maxBody 是請求內容的上限：500 個詞或 200 則片語都遠小於它。
@@ -168,7 +169,7 @@ func (s *Server) data(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.authorized(r) {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="0c"`)
-			fail(w, http.StatusUnauthorized, "unauthorized", "缺少或錯誤的 token；請到靈犀注音設定「我的詞彙」複製最新的設定")
+			fail(w, http.StatusUnauthorized, "unauthorized", "缺少或錯誤的 token；請到"+product.Settings+"「我的詞彙」複製最新的設定")
 			return
 		}
 		if s.Unavailable != nil {
@@ -193,9 +194,9 @@ func (s *Server) data(next http.HandlerFunc) http.HandlerFunc {
 // docs 是給人讀的說明頁：全部內嵌，不從網路載入任何資源。
 func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 	var b strings.Builder
-	b.WriteString(`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>靈犀注音 個人詞庫 API</title>
+	b.WriteString(`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + product.Name + ` 個人詞庫 API</title>
 <style>body{font:15px/1.6 system-ui,sans-serif;max-width:860px;margin:2em auto;padding:0 16px;color:#222;background:#fff}code,pre{font:13px ui-monospace,monospace;background:#f4f4f4;border-radius:4px}pre{padding:.8em;overflow:auto}h2{margin-top:2em;border-top:1px solid #ddd;padding-top:1em}.m{font-weight:bold;color:#06c}@media(prefers-color-scheme:dark){body{background:#1b1b1b;color:#ddd}code,pre{background:#2a2a2a}h2{border-color:#444}}</style></head><body>`)
-	b.WriteString(`<h1>靈犀注音 個人詞庫 API</h1><p>在這台電腦上管理自訂詞與「我的片語」。資料端點要加標頭 <code>Authorization: Bearer &lt;token&gt;</code>，token 在靈犀注音設定「我的詞彙」頁取得，不要分享給別人。機器可讀的文件：<a href="/openapi.json">/openapi.json</a>；MCP 端點：<code>/mcp</code>（Streamable HTTP，工具名稱同下）。</p>`)
+	b.WriteString(`<h1>` + product.Name + ` 個人詞庫 API</h1><p>在這台電腦上管理自訂詞與「我的片語」。資料端點要加標頭 <code>Authorization: Bearer &lt;token&gt;</code>，token 在` + product.Settings + `「我的詞彙」頁取得，不要分享給別人。機器可讀的文件：<a href="/openapi.json">/openapi.json</a>；MCP 端點：<code>/mcp</code>（Streamable HTTP，工具名稱同下）。</p>`)
 	for _, op := range Ops {
 		fmt.Fprintf(&b, `<h2 id="%s">%s <small><code>%s</code></small></h2><p><span class="m">%s</span> <code>%s</code></p><p>%s</p>`,
 			op.Name, html.EscapeString(op.Summary), op.Name, op.Method, op.Path, html.EscapeString(op.Description))

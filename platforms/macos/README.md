@@ -118,6 +118,36 @@ tar -xzf 0c-<版本>-macos-arm64-preview.tar.gz && cd 0c-<版本>-macos-arm64-pr
 
 個人詞庫不包在 App 裡，重建 App 不會覆蓋；引擎定期存檔及正常退出時存檔。本版未加入操作 trace 或完整桌面管理程式；設定與更新可從輸入法選單操作，完整更新驗收見 ime#13。密碼欄位是否由 macOS 正確切換回系統鍵盤，仍列在人工驗收項目。
 
+### 靈犀字根（倉頡與速成）
+
+靈犀字根是另一個 App（`0c-zigen.app`），用同一份原始碼建置，可以和靈犀注音裝在同一台、同一個帳號（[docs/zigen-product.md](../../docs/zigen-product.md)）。靈犀注音只有注音一種輸入模式，App 與安裝檔裡沒有倉頡、速成的模式、圖示與詞庫。
+
+```sh
+make PRODUCT=zigen DATA_DIR=/絕對路徑/資料包   # 輸出 build/zigen/0c-zigen.app，資料包要有 zigen/
+make test-zigen                                # 輸入規則、輸入來源、更新選單
+```
+
+安裝檔用 `scripts/package_macos.py --product zigen`，兩個架構各建一次；不附模型與 `0c-mcp`。`scripts/package_macos_pkg.py` 依套件裡的 `release.json` 決定是哪一套，不必再指定。
+
+會互相認錯的名稱都在 `Sources/Product.swift`（Swift）與 `internal/product`（Go），兩邊由 `internal/product/macos_test.go` 核對，連同 Makefile、兩份 `Info.plist` 與排程的 plist。靈犀字根自己的 plist 與系統顯示的名稱在 `zigen/`，其他檔案共用；新增 Info.plist 的項目時兩份都要改，測試會比對。
+
+靈犀倉頡、靈犀速成是同一個 App 的兩個輸入模式（`Sources/InputKind.swift`）。系統以 `setValue(_:forTag:client:)` 通知目前的模式：每次切過來在 `activateServer` 之後，兩者互換時也會；換種類時先送出組字，下一個按鍵開新的 session。引擎不支援或資料包缺少詞庫時，按鍵原樣交給 App，游標旁提示一次「靈犀倉頡無法使用」、選單第一行也寫著；引擎換好後下一個按鍵就恢復。
+
+首次安裝只向系統登記，不替使用者啟用任何一種，也不跳詢問（`InputSourcePlan.awaitingChoice`）。兩個模式的 `tsInputModeDefaultStateKey` 都是 false。macOS 27.2.1 實測：
+
+- 只登記就會出現在「系統設定 → 鍵盤 → 輸入方式 → ＋ → 繁體中文」，名稱與圖示正確，不必登出，也不必先啟用其中一個。從這裡加入不會再跳「允許」，只加入選的那一種。
+- 更新與回復不改使用者加入了哪些，也不再詢問。
+
+`0c-zigen-update input-methods` 列出有沒有加入（看系統的啟用清單），`0c-zigen-update input-methods add cangjie|quick` 加入一種，設定程式用的也是它。系統的詢問寫的是呼叫的程式，所以由 App 自己呼叫 TIS（`0c-zigen --input-methods <App>`、`--add-input-method <App> <種類>`），更新器只解析結果。macOS 27.2.1 實測：
+
+- 沒開「系統設定」時跳出「要允許『靈犀字根』啟用『靈犀速成』嗎？」。最多等 20 秒，沒按到就回報請按「允許」，之後才按照樣生效。
+- 第一次加入會問兩次：先是「啟用『靈犀字根』」（父項），允許後才能問選的那一種。一個詢問只對應一個來源，沒有辦法合成一次；從「系統設定」加入則不問。
+- 「系統設定」開著時不跳詢問，也不回報錯誤，只把它叫到最前面。使用者自己開著時不送要求，請使用者先關閉再加入一次。詢問本身也會打開「系統設定」並留著，所以每次按完「允許」由 App 請它結束，第二個詢問與接著加入的另一種才問得出來（`InputMethodAddition.run`；`NSRunningApplication.terminate` 不必授權）。
+- 選單的系統程式（`TextInputMenuAgent`）不會重讀更新前載入的清單，更新才多出來的輸入法在選單裡是一列空白。加入前重啟它一次；使用者自己從「系統設定」加入的，由更新後的輸入來源檢查重啟一次（`input-source-check.json` 的 `methods`）。
+- 同一次登入裡移除 App 再重裝，選單要登出再登入才會列回來，重啟選單程式沒有用；這時 TIS 已回報啟用，由程式切換也打得出字。靈犀注音 0.9.7 也一樣，是系統的行為。
+
+`Tests/Zigen/desktop.swift` 是真機探針，在測試帳號登入的桌面執行：兩套都裝好時檢查三種輸入法各自打得出字與互相切換；只剩一套時在後面加上要驗的模式，例如 `desktop 報告.txt Cangjie Quick`。
+
 ## 驗證
 
 在 macOS 執行 `go test ./...` 時，請把 `TMPDIR` 設為短且非連結的目錄（例如 `/private/tmp/...`）：預設 `/var/folders/...` 超過 unix socket 路徑上限，且 `/var` 是連結，安裝測試會依設計拒絕。

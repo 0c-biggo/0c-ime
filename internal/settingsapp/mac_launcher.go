@@ -11,13 +11,14 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
 const (
-	MacLauncherName       = "靈犀注音設定（0c）.app"
-	MacLauncherID         = "com.biggo.0c.settings-launcher"
-	MacLauncherExecutable = "0c-settings-launcher"
+	MacLauncherName       = product.Settings + "（0c）.app"
+	MacLauncherID         = product.MacLauncher
+	MacLauncherExecutable = product.ID + "-settings-launcher"
 )
 
 // checkEntryPath 不跟隨 Applications 與目的 App 內的連結，也不接管別人可寫的入口。
@@ -101,7 +102,7 @@ func withLauncherLock(applications string, create bool, action func(string) (boo
 		}
 		return false, err
 	}
-	lock := filepath.Join(applications, ".0c-settings.lock")
+	lock := filepath.Join(applications, "."+product.ID+"-settings.lock")
 	f, err := os.OpenFile(lock, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return false, err
@@ -128,7 +129,7 @@ func EnsureMacLauncher(applications, source string, files map[string]string) (bo
 		return false, err
 	}
 	if !owned {
-		return false, errors.New("不是靈犀注音設定啟動器")
+		return false, errors.New("不是" + product.Settings + "啟動器")
 	}
 	program := filepath.Join(source, "Contents/MacOS", MacLauncherExecutable)
 	if err := Verify(program, files["Contents/MacOS/"+MacLauncherExecutable]); err != nil {
@@ -149,7 +150,7 @@ func EnsureMacLauncher(applications, source string, files map[string]string) (bo
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return false, err
 		}
-		tmp, err := os.MkdirTemp(applications, ".0c-settings-")
+		tmp, err := os.MkdirTemp(applications, "."+product.ID+"-settings-")
 		if err != nil {
 			return false, err
 		}
@@ -235,7 +236,7 @@ func EnsureMacUpdater(source, want, stable string) error {
 	if Verify(stable, want) == nil {
 		return nil
 	}
-	tmp, err := os.CreateTemp(parent, ".0c-settings-updater-")
+	tmp, err := os.CreateTemp(parent, "."+product.ID+"-settings-updater-")
 	if err != nil {
 		return err
 	}

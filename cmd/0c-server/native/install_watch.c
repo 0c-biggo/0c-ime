@@ -6,6 +6,7 @@
 #endif
 #include "install_watch.h"
 #include "files.h"
+#include "product.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -49,7 +50,7 @@ static char *parent(const char *file) {
 #ifdef __linux__
 static bool automatic(const char *exe, const char *bin, const char *share) {
     const char *home=getenv("HOME");
-    char *link=zc_pack_path(home,".local/bin"), *base=zc_pack_path(home,".local/share/zuin");
+    char *link=zc_pack_path(home,".local/bin"), *base=zc_pack_path(home,ZC_PRODUCT_LINUX_DATA);
     char *local=link ? realpath(link,NULL) : NULL, *user=base ? realpath(base,NULL) : NULL;
     bool personal=(local && !strcmp(local,bin)) ||
         (user && !strncmp(user,exe,strlen(user)) && exe[strlen(user)]=='/');
@@ -176,7 +177,7 @@ static void failed(zc_install_watch *w, bool transient, uint64_t now) {
     w->rejected=w->seen;
     w->refused=true;
     w->observing=false;
-    fputs("0c-server: 新版無法核對字典，等待安裝檔案變更\n",stderr);
+    fputs(ZC_PRODUCT_ID "-server: 新版無法核對字典，等待安裝檔案變更\n",stderr);
 }
 
 bool zc_watch_verified(const zc_install_watch *w) {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settingsapp"
 )
 
@@ -40,8 +41,8 @@ func syncMacSettingsEntry(applications, receipt, inputMethods, stable string) (b
 		return false, err
 	}
 	// 排程關閉或建立失敗仍要有開得起來的設定入口；只換目前收據的更新器，不重建背景排程。
-	updater := filepath.Join(root, "Contents/MacOS/0c-update")
-	want := r.Files["Contents/MacOS/0c-update"]
+	updater := filepath.Join(root, "Contents/MacOS/"+product.ID+"-update")
+	want := r.Files["Contents/MacOS/"+product.ID+"-update"]
 	if err := settingsapp.EnsureMacUpdater(updater, want, stable); err != nil {
 		return false, err
 	}

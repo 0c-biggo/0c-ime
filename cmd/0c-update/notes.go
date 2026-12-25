@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/releasenotes"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
@@ -30,9 +31,16 @@ const (
 	// 使用者開著更新頁時短一點。
 	notesBackgroundRetry = 6 * time.Hour
 	notesPageRetry       = 10 * time.Minute
-	// notesMoreURL 是官網的完整更新紀錄；設定程式的「完整更新紀錄」連結開這一頁（Rust 的 open_url 只放行這個網址）。
-	notesMoreURL = "https://0c.biggo.com/updates/"
 )
+
+// notesMoreURL 是完整更新紀錄：靈犀注音在官網，設定程式的「完整更新紀錄」連結也開這一頁（Rust 的 open_url 只放行
+// 這個網址）；官網還沒有靈犀字根的，放在它的公開 repo，設定程式不放連結。
+var notesMoreURL = func() string {
+	if product.Zigen {
+		return "https://github.com/0c-biggo/0c-zigen/releases"
+	}
+	return "https://0c.biggo.com/updates/"
+}()
 
 // notesFetcher 以查詢索引的同一個 HTTP 用戶端取官網清單；測試替換。
 var notesFetcher releasenotes.Fetcher = func(ctx context.Context, url string) (io.ReadCloser, error) {
@@ -92,7 +100,7 @@ func notesCommand(args []string) error {
 		case "-offline", "--offline":
 			offline = true
 		default:
-			err := usageError("用法：0c-update notes [-json] [-offline]")
+			err := usageError("用法：" + product.ID + "-update notes [-json] [-offline]")
 			if asJSON {
 				return failJSON(os.Stdout, err)
 			}

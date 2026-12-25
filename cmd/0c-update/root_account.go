@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // macAccount 是帳號資料庫（id -P）裡的一個使用者。
@@ -44,7 +46,7 @@ func rootTarget(sudoUID string, consoleUID, homeOwner int) (int, error) {
 	return consoleUID, nil
 }
 
-var errNoConsoleUser = fmt.Errorf("以系統管理員（root）身分執行，但目前沒有登入中的使用者；靈犀注音只裝在使用者自己的帳號，這次沒有安裝，也沒有改動任何家目錄。請在使用者登入後再執行一次，或由使用者自己打開安裝檔")
+var errNoConsoleUser = fmt.Errorf("以系統管理員（root）身分執行，但目前沒有登入中的使用者；" + product.Name + "只裝在使用者自己的帳號，這次沒有安裝，也沒有改動任何家目錄。請在使用者登入後再執行一次，或由使用者自己打開安裝檔")
 
 // ambiguousTarget：名稱由呼叫端查好填入，查不到時以帳號號碼顯示。
 type ambiguousTarget struct {
@@ -59,7 +61,7 @@ func (e *ambiguousTarget) Error() string {
 		}
 		return fmt.Sprintf("帳號 %d", uid)
 	}
-	return fmt.Sprintf("以系統管理員（root）身分執行：HOME 是 %s 的家目錄，但螢幕前登入的是 %s。靈犀注音只裝在一個帳號，為了不裝錯，這次沒有安裝，也沒有改動任何家目錄。請在要安裝的帳號雙擊安裝檔，或以那個帳號執行 installer -pkg <安裝檔> -target CurrentUserHomeDirectory（不加 sudo）",
+	return fmt.Sprintf("以系統管理員（root）身分執行：HOME 是 %s 的家目錄，但螢幕前登入的是 %s。"+product.Name+"只裝在一個帳號，為了不裝錯，這次沒有安裝，也沒有改動任何家目錄。請在要安裝的帳號雙擊安裝檔，或以那個帳號執行 installer -pkg <安裝檔> -target CurrentUserHomeDirectory（不加 sudo）",
 		name(e.homeName, e.home), name(e.consoleName, e.console))
 }
 
@@ -157,26 +159,29 @@ func withBundleArg(args []string, path string) []string {
 	return append([]string{out[0], "-bundle", path}, out[1:]...)
 }
 
-// macOwnedPaths 是家目錄底下屬於靈犀注音的路徑（相對於家目錄，含 0.1.0-dev.21 以前的 Zuin 名稱）。
+// macOwnedPaths 是家目錄底下屬於這套輸入法的路徑（相對於家目錄，靈犀注音含 0.1.0-dev.21 以前的 Zuin 名稱）。
 // 修復擁有者只動這些路徑，家目錄其他地方一律不碰。
-var macOwnedPaths = []string{
-	"Library/Input Methods/0c.app",
-	"Library/Input Methods/Zuin.app",
-	"Library/Application Support/0c",
-	"Library/Application Support/Zuin",
-	"Library/Caches/0c",
-	"Library/Caches/Zuin",
-	"Library/LaunchAgents/" + macAgentLabel + ".plist",
-}
+var macOwnedPaths = func() []string {
+	list := []string{
+		"Library/Input Methods/" + product.MacApp,
+		product.MacData,
+		product.MacCaches,
+		"Library/LaunchAgents/" + macAgentLabel + ".plist",
+	}
+	if product.MacLegacyApp != "" {
+		list = append(list, "Library/Input Methods/"+product.MacLegacyApp, product.MacLegacyData, product.MacLegacyCaches)
+	}
+	return list
+}()
 
 // macAgentLabel 與 auto_darwin.go 的 agentLabel 相同（這個檔案也在其他平台編譯）。
-const macAgentLabel = "com.biggo.0c.update"
+const macAgentLabel = product.MacAgent
 
 // foreignOwnedMessage 說明使用者身分無法修復的情況與要執行的指令。pkg 是安裝程式給的 PACKAGE_PATH，
 // 沒有時改用目前這個（已含修復的）0c-update 以 sudo 重跑同一個命令。
 func foreignOwnedMessage(count int, sample []string, pkg, self string, args []string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "靈犀注音有 %d 個檔案屬於系統管理員（root），不是這個帳號的", count)
+	fmt.Fprintf(&b, product.Name+"有 %d 個檔案屬於系統管理員（root），不是這個帳號的", count)
 	if len(sample) > 0 {
 		fmt.Fprintf(&b, "（例如 %s）", sample[0])
 	}

@@ -15,15 +15,16 @@ import (
 	"unsafe"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 	"github.com/0c-biggo/0c-ime/internal/winshell"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
-const clsid = `CLSID\{138C35D0-7F08-4CEF-BA90-C34C16301528}\InprocServer32`
+const clsid = `CLSID\` + product.WindowsCLSID + `\InprocServer32`
 
-func basePath() string    { return filepath.Join(os.Getenv("LOCALAPPDATA"), "Zuin") }
+func basePath() string    { return filepath.Join(os.Getenv("LOCALAPPDATA"), product.WindowsData) }
 func receiptPath() string { return filepath.Join(basePath(), "install-receipt.json") }
 func preflight() error {
 	if err := preflightPlatform(); err != nil {
@@ -93,8 +94,8 @@ func invokeReg(dll string, remove bool) error {
 	return nil
 }
 
-// tipProfileKey 是語言 profile（zh-TW 底下的靈犀注音）在 HKLM 的機碼，由 DLL 註冊時寫入（register.rs 的 register_profiles）。
-const tipProfileKey = `SOFTWARE\Microsoft\CTF\TIP\{138C35D0-7F08-4CEF-BA90-C34C16301528}\LanguageProfile\0x00000404\{EF62F743-9855-4C94-A658-1F0F98B7B840}`
+// tipProfileKey 後面接語言 profile 的 GUID，是它在 HKLM 的機碼，由 DLL 註冊時寫入（register.rs 的 register_profiles）。
+const tipProfileKey = `SOFTWARE\Microsoft\CTF\TIP\` + product.WindowsCLSID + `\LanguageProfile\0x0000` + tipLanguage + `\`
 
 // RegistrationIntact（update.RegistrationVerifier，#294）：註冊不變的更新以一般權限只換固定路徑的 DLL 之前，核對登錄裡
 // 確實是這份註冊：32 位元視圖指向固定路徑的 x86 DLL（這一版有的話；沒有就不該有），語言 profile 在。x64 視圖由
@@ -111,11 +112,13 @@ func (registrar) RegistrationIntact(base string, x86 bool) error {
 	if current != want && !sameDLL(current, want) {
 		return fmt.Errorf("32 位元註冊是 %q", current)
 	}
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, tipProfileKey, registry.QUERY_VALUE|registry.WOW64_64KEY)
-	if err != nil {
-		return fmt.Errorf("語言 profile：%w", err)
+	for _, m := range product.InputMethods {
+		if ok, err := (windowsTips{}).registered(m.TSF); err != nil {
+			return fmt.Errorf("語言 profile：%w", err)
+		} else if !ok {
+			return fmt.Errorf("沒有登記%s", m.Name)
+		}
 	}
-	key.Close()
 	return nil
 }
 
@@ -194,7 +197,7 @@ func (registrar) Register(dll string) error {
 	}
 	for _, file := range files {
 		if err := grantAppContainerRead(file); err != nil {
-			fmt.Fprintf(os.Stderr, "0c-update: 無法讓沙箱應用程式（Windows 搜尋框等）讀取 %s：%v\n", file, err)
+			fmt.Fprintf(os.Stderr, product.ID+"-update: 無法讓沙箱應用程式（Windows 搜尋框等）讀取 %s：%v\n", file, err)
 		}
 	}
 	return invokeReg(dll, false)
@@ -287,10 +290,10 @@ func repairFixedDLL(base string) {
 		return // 更新正在進行，由它處理
 	case err != nil:
 		kind, detail = "tsf_repair_failed", err.Error()
-		fmt.Fprintln(os.Stderr, "0c-update: 輸入法元件未能復原：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 輸入法元件未能復原：", err)
 	case changed:
 		kind = "tsf_repaired"
-		fmt.Println(`已從版本目錄補回輸入法元件（tsf\0c_tsf.dll）`)
+		fmt.Println(`已從版本目錄補回輸入法元件（tsf\` + product.ID + `_tsf.dll）`)
 	}
 	if kind != "" {
 		_, _ = autoupdate.EditState(base, func(s *autoupdate.State) error { s.Record(kind, detail); return nil })
@@ -319,7 +322,7 @@ func deployTSF() error {
 	if err = json.Unmarshal(b, &release); err != nil {
 		return err
 	}
-	r := &update.Receipt{Schema: 1, Product: "0c", Version: release.Version, Directory: "versions/" + filepath.Base(dir), Files: release.Files, Active: true}
+	r := &update.Receipt{Schema: 1, Product: product.ID, Version: release.Version, Directory: "versions/" + filepath.Base(dir), Files: release.Files, Active: true}
 	if err = update.DeployFixed(base, r, "version-registration"); err != nil {
 		return err
 	}
@@ -387,7 +390,11 @@ func install(bundle string, release *update.Release) error {
 	handOverAfterInstall(release.Version, nil) // 新引擎由 afterInstall 的 ensureEngineService 經登入工作叫起
 	// 舊版的候選窗程式不會自己換新（#159 的全螢幕檢查在 0c-ui）：閒置時請它結束，新版由 afterInstall 帶起（#243）。
 	retireUIForInstall(uiWaitInstall)
-	fmt.Printf("已安裝靈犀注音至 %s\n個人詞庫保留，不必登出。更新時舊版程序不會被強制停止：之後開啟的應用程式直接使用新版，已經開著的要重新開啟才會換成新版。\n", directory)
+	kept := "個人詞庫保留，"
+	if product.Zigen {
+		kept = "" // 靈犀字根沒有個人詞庫
+	}
+	fmt.Printf("已安裝"+product.Name+"至 %s\n"+kept+"不必登出。更新時舊版程序不會被強制停止：之後開啟的應用程式直接使用新版，已經開著的要重新開啟才會換成新版。\n", directory)
 	reportLeftovers(left)
 	return nil
 }
@@ -404,7 +411,7 @@ func engineRunning() ([]string, error) {
 	var found []string
 	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
 		name := windows.UTF16ToString(entry.ExeFile[:])
-		if strings.EqualFold(name, "0c-server.exe") || strings.EqualFold(name, "zuin-server.exe") {
+		if strings.EqualFold(name, product.ID+"-server.exe") || !product.Zigen && strings.EqualFold(name, "zuin-server.exe") {
 			found = append(found, fmt.Sprintf("%s (PID %d)", name, entry.ProcessID))
 		}
 	}
@@ -436,9 +443,13 @@ func rollback(_ string, restoreUser bool) error {
 		handOverUI(uiWaitInstall) // 回到的版本的 0c-ui 由 DLL 下一次需要時啟動
 	}
 	if restoreUser {
-		fmt.Println("已回復上一版註冊，並還原升級前的個人詞庫；回復前的詞庫另存於新備份。要撤回，請用本版套件的 0c-update.exe 再執行 rollback -restore-user（0.1.0-dev.15 以前的工具不支援）。不必登出；已經開著的應用程式要重新開啟才會換成回復的版本。")
+		fmt.Println("已回復上一版註冊，並還原升級前的個人詞庫；回復前的詞庫另存於新備份。要撤回，請用本版套件的 " + product.ID + "-update.exe 再執行 rollback -restore-user（0.1.0-dev.15 以前的工具不支援）。不必登出；已經開著的應用程式要重新開啟才會換成回復的版本。")
 	} else {
-		fmt.Println("已回復上一版註冊，不必登出：之後開啟的應用程式使用回復的版本，已經開著的要重新開啟才會換。個人詞庫保留；若舊版無法讀取新版格式，會照常輸入但不存檔，可改用 rollback -restore-user。")
+		note := "個人詞庫保留；若舊版無法讀取新版格式，會照常輸入但不存檔，可改用 rollback -restore-user。"
+		if product.Zigen {
+			note = ""
+		}
+		fmt.Println("已回復上一版註冊，不必登出：之後開啟的應用程式使用回復的版本，已經開著的要重新開啟才會換。" + note)
 	}
 	reportLeftovers(left)
 	return nil
@@ -447,16 +458,18 @@ func uninstall() error {
 	if err := preflight(); err != nil {
 		return err
 	}
-	changed, err := update.UninstallWindows(basePath(), registrar{})
+	reg := &delistingRegistrar{Registrar: registrar{}, list: windowsTips{}}
+	changed, err := update.UninstallWindows(basePath(), reg)
 	if err != nil {
 		return err
 	}
+	left := reg.finish(basePath())
 	pruneFrom = pruneExecutable() // #179：回復用的那一份之外，更早的在背景清
 	// 收據已停用：移走 AI 工具用的 0c-mcp。AI 工具正在執行它時刪不掉，改名讓原路徑空出來（之後 bin 整個移除）。
 	refreshStableMCP(basePath())
 	stopUI(uiWaitInstall)
 	if errors.Is(changed, update.ErrForeignRegistration) {
-		fmt.Printf("已停用這個帳號的靈犀注音。%v（可能是其他 Windows 帳號的安裝），請在那個帳號移除。\n", changed)
+		fmt.Printf("已停用這個帳號的"+product.Name+"。%v（可能是其他 Windows 帳號的安裝），請在那個帳號移除。\n", changed)
 		removeSettingsEntry()
 		return nil
 	}
@@ -464,11 +477,18 @@ func uninstall() error {
 		fmt.Printf("注意：%v。仍照常取消註冊；若是防毒軟體隔離了檔案，重新安裝前請先確認。\n", changed)
 	}
 	removeSettingsEntry()
-	fmt.Println("已取消靈犀注音註冊，之後開啟的應用程式不會再載入；已經開著的要重新開啟才會停用，要一次清乾淨可以登出再登入。版本檔案、備份及個人詞庫保留，可用 rollback 恢復。")
+	kept := "個人詞庫"
+	if product.Zigen {
+		kept = "設定"
+	}
+	fmt.Println("已取消" + product.Name + "註冊，之後開啟的應用程式不會再載入；已經開著的要重新開啟才會停用，要一次清乾淨可以登出再登入。版本檔案、備份及" + kept + "保留，可用 rollback 恢復。")
+	if len(left) > 0 {
+		fmt.Println("Windows 的鍵盤清單還留著" + strings.Join(left, "、") + "，請到 Windows 設定的「時間與語言 → 語言與地區 → 中文（台灣）→ 語言選項」移除。")
+	}
 	return nil
 }
 
-const restartHint = "完成組字後登出再登入，或在工作管理員結束 0c-server.exe，下一個按鍵會以新設定啟動引擎。"
+const restartHint = "完成組字後登出再登入，或在工作管理員結束 " + product.ID + "-server.exe，下一個按鍵會以新設定啟動引擎。"
 
 // installIntegrity：Windows 的檔案核對在更新與解除安裝時提示（#82），status 不另外顯示。
 func installIntegrity() string { return "" }

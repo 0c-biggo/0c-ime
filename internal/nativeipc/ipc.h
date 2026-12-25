@@ -8,6 +8,7 @@ typedef struct zc_ipc_server zc_ipc_server;
 typedef struct zc_ipc_client zc_ipc_client;
 typedef struct zc_ipc_info zc_ipc_info;
 bool zc_ipc_info_set(zc_ipc_info *info, const char *key, const char *text);
+zc_input_kind zc_ipc_info_kind(const zc_ipc_info *info); // 開啟的輸入框種類，health 為注音
 
 typedef struct {
     void *host;

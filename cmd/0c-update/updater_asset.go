@@ -13,6 +13,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/atomicfile"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 	"github.com/0c-biggo/0c-ime/internal/updatew"
 )
@@ -105,7 +106,7 @@ func applyUpdaterOffer(base string) {
 		}
 	}
 	result, detail := installUpdaterAsset(base, s, o)
-	fmt.Fprintf(os.Stderr, "0c-update: 只換更新器 %s：%s %s\n", o.Version, result, detail)
+	fmt.Fprintf(os.Stderr, product.ID+"-update: 只換更新器 %s：%s %s\n", o.Version, result, detail)
 	_, _ = autoupdate.EditState(base, func(x *autoupdate.State) error {
 		x.UpdaterTried = &autoupdate.UpdaterAttempt{Version: o.Version, SHA256: o.SHA256, Result: result, Detail: detail, At: now.UTC()}
 		x.Record("updater_"+result, o.Version+" "+detail)
@@ -164,7 +165,7 @@ func installUpdaterAsset(base string, s *autoupdate.State, o autoupdate.Target) 
 // finishUpdaterAsset：只換更新器的候選換上之後，一併換上同一份套件附的啟動器，並清掉暫存。
 func finishUpdaterAsset(base, updater string) {
 	if err := installLauncherBeside(updater, stableLauncher(base)); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 排程用的啟動器未更新：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 排程用的啟動器未更新：", err)
 	}
 	removeUpdaterStage(base, updater)
 }

@@ -119,7 +119,54 @@ static void styleHandoff(const std::string &first) {
     server.join(); close(listener); unlink(path.c_str());
 }
 
+// 不認得 kind 的舊引擎會開成注音、也不回報 input_kind：關掉那個 session，按鍵一個都不送，也不反覆重開；
+// 換成新引擎後就能用。
+static void oldEngineKind() {
+    std::string path = "/tmp/0c-old-kind-" + std::to_string(getpid()) + ".sock";
+    int listener = socket(AF_UNIX, SOCK_STREAM, 0); assert(listener >= 0);
+    sockaddr_un address{}; address.sun_family = AF_UNIX; std::strcpy(address.sun_path, path.c_str());
+    assert(bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0);
+    assert(listen(listener, 2) == 0);
+    int opens[2] = {}, closes[2] = {}, keys[2] = {};
+    std::atomic<int> retired{0};
+    std::thread server([&]() {
+        for (int generation = 0; generation < 2; generation++) {
+            int fd = accept(listener, nullptr, nullptr); assert(fd >= 0);
+            json r;
+            while (receive(fd, r)) {
+                auto op = r.value("op", "");
+                if (op == "open") {
+                    opens[generation]++; assert(r.value("kind", "") == "cangjie");
+                    json info = json::object();
+                    if (generation == 1) { info["input_kind"] = "cangjie"; }
+                    send(fd, {{"ok", true}, {"session", 7}, {"info", info}});
+                } else if (op == "close") {
+                    closes[generation]++; send(fd, {{"ok", true}});
+                } else if (op == "restart") {
+                    send(fd, {{"ok", true}}); break;
+                } else {
+                    keys[generation]++;
+                    send(fd, {{"ok", true}, {"snapshot", {{"handled", true}, {"preedit", {{{"text", "日"}, {"style", "normal"}}}}}}});
+                }
+            }
+            shutdown(fd, SHUT_RDWR); close(fd); retired.store(generation + 1);
+        }
+    });
+    {
+        zuin::Client client(path, "/bin/false"); zuin::Session session(client);
+        session.setKind("cangjie");
+        assert(!session.key("a").ok && session.kindUnavailable() && !session.key("b").ok);
+        assert(!session.vocabKeys() && opens[0] == 1 && closes[0] == 1 && keys[0] == 0);
+        json reply; assert(client.call({{"op", "restart"}}, reply));
+        while (retired.load() < 1) { std::this_thread::yield(); }
+        assert(session.key("a").text() == "日" && !session.kindUnavailable());
+    }
+    server.join(); close(listener); unlink(path.c_str());
+    assert(opens[1] == 1 && keys[1] == 1);
+}
+
 int main() {
+    oldEngineKind();
     for (const auto &action : {"enter", "context", "commit", "cancel"}) { run(action); }
     for (const auto &first : {"space", "caps", "shift"}) { styleHandoff(first); }
 }

@@ -32,9 +32,11 @@ use windows::Win32::UI::TextServices::{
     GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT, GUID_TFCAT_TIPCAP_UIELEMENTENABLED, GUID_TFCAT_TIP_KEYBOARD,
 };
 use windows_core::{Error, PCWSTR, GUID};
+use zuin_win_common::product::{program, tsf_dll, NAME};
 use zuin_win_common::wide;
 
-use crate::guids::{CLSID_ZUIN, DESCRIPTION, GUID_PROFILE, LANGID};
+use crate::guids::*;
+use crate::kind::Kind;
 use crate::log::zlog;
 
 // UIELEMENTENABLED：候選清單以 ITfCandidateListUIElement 提供（uielement.rs）。自行繪製候選的宿主
@@ -51,17 +53,26 @@ const CATEGORIES: [GUID; 6] = [
     GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
 ];
 
+/// 這一套的語言 profile。註冊只讓 Windows 知道有這些輸入法，不會加進使用者的清單。
+#[cfg(not(feature = "zigen"))]
+pub const PROFILES: [(GUID, &str, Kind); 1] = [(GUID_PROFILE, "靈犀注音", Kind::Zhuyin)];
+#[cfg(feature = "zigen")]
+pub const PROFILES: [(GUID, &str, Kind); 2] =
+    [(GUID_PROFILE_CANGJIE, "靈犀倉頡", Kind::Cangjie), (GUID_PROFILE_QUICK, "靈犀速成", Kind::Quick)];
+
 /// 這個 DLL 註冊時寫入的內容（見檔頭的註冊指紋）。路徑寫相對安裝目錄的固定路徑：InprocServer32 永遠指向
 /// `<安裝目錄>\tsf\`（#121），安裝目錄因使用者而異，不放進指紋。32 位元那份是否存在由打包程式依套件內容補一行。
 /// 第一行的格式版本在註冊的寫法改變（不只是資料）時調高。
 pub fn registration_spec() -> String {
     use crate::layout::{FIXED_DIR, X86_DIR};
-    let dll = "0c_tsf.dll";
+    let dll = tsf_dll();
     let mut s = String::from("0c-tsf-registration 1\n");
-    s += &format!("clsid {{{:?}}} {}\n", CLSID_ZUIN, DESCRIPTION);
+    s += &format!("clsid {{{:?}}} {}\n", CLSID_TIP, NAME);
     s += &format!("inproc64 {}\\{} Apartment\n", FIXED_DIR, dll);
     s += &format!("inproc32-if-present {}\\{}\\{} Apartment\n", FIXED_DIR, X86_DIR, dll);
-    s += &format!("profile 0x{:04X} {{{:?}}} {}\n", LANGID, GUID_PROFILE, DESCRIPTION);
+    for (guid, name, _) in PROFILES {
+        s += &format!("profile 0x{:04X} {{{:?}}} {}\n", LANGID, guid, name);
+    }
     s += &format!("icon {}\\{} 0\n", FIXED_DIR, dll);
     for cat in &CATEGORIES {
         s += &format!("category {{{:?}}}\n", cat);
@@ -70,7 +81,7 @@ pub fn registration_spec() -> String {
 }
 
 fn clsid_key() -> String {
-    format!("CLSID\\{{{:?}}}", CLSID_ZUIN)
+    format!("CLSID\\{{{:?}}}", CLSID_TIP)
 }
 
 fn dll_path() -> windows_core::Result<String> {
@@ -123,7 +134,7 @@ fn dll_paths() -> windows_core::Result<[Option<String>; 2]> {
 fn write_inproc(view: REG_SAM_FLAGS, path: &str) -> windows_core::Result<()> {
     let key = create_key(HKEY_CLASSES_ROOT, &clsid_key(), view)?;
     let result = (|| {
-        set_string(key, None, DESCRIPTION)?;
+        set_string(key, None, NAME)?;
         let inproc = create_key(key, "InprocServer32", view)?;
         let r = set_string(inproc, None, path).and_then(|_| set_string(inproc, Some("ThreadingModel"), "Apartment"));
         unsafe {
@@ -268,9 +279,7 @@ fn register_profiles() -> windows_core::Result<()> {
     unsafe {
         zlog!("register: profiles");
         let profiles: ITfInputProcessorProfiles = CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
-        profiles.Register(&CLSID_ZUIN)?;
-        // msctf 把這兩個字串當 NUL 結尾讀（不只看長度）：不含 NUL 會把後面的記憶體一起寫進登錄。
-        let desc = wide(DESCRIPTION);
+        profiles.Register(&CLSID_TIP)?;
         // 圖示檔不能傳空 slice：msctf 會讀那個懸空指標而當掉。品牌圖示是 DLL 本身的第一個圖示（build.rs 連入）。
         // 兩份 DLL 都有同一個圖示；優先用 x64 那份，32 位元與 64 位元的註冊才不會互相改寫圖示路徑。
         let [x64, _] = dll_paths()?;
@@ -279,12 +288,15 @@ fn register_profiles() -> windows_core::Result<()> {
             None => dll_path()?,
         });
         zlog!("register: language profile");
-        profiles.AddLanguageProfile(&CLSID_ZUIN, LANGID, &GUID_PROFILE, &desc, &icon, 0)?;
+        for (guid, name, _) in PROFILES {
+            // msctf 把名稱與圖示路徑當 NUL 結尾讀（不只看長度）：不含 NUL 會把後面的記憶體一起寫進登錄。
+            profiles.AddLanguageProfile(&CLSID_TIP, LANGID, &guid, &wide(name), &icon, 0)?;
+        }
         zlog!("register: categories");
         let categories: ITfCategoryMgr = CoCreateInstance(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER)?;
         for cat in &CATEGORIES {
             zlog!("register: category {:?}", cat);
-            categories.RegisterCategory(&CLSID_ZUIN, cat, &CLSID_ZUIN)?;
+            categories.RegisterCategory(&CLSID_TIP, cat, &CLSID_TIP)?;
         }
         zlog!("register: done");
     }
@@ -295,11 +307,11 @@ fn unregister_profiles() -> windows_core::Result<()> {
     unsafe {
         if let Ok(categories) = CoCreateInstance::<_, ITfCategoryMgr>(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER) {
             for cat in &CATEGORIES {
-                let _ = categories.UnregisterCategory(&CLSID_ZUIN, cat, &CLSID_ZUIN);
+                let _ = categories.UnregisterCategory(&CLSID_TIP, cat, &CLSID_TIP);
             }
         }
         let profiles: ITfInputProcessorProfiles = CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
-        profiles.Unregister(&CLSID_ZUIN)?;
+        profiles.Unregister(&CLSID_TIP)?;
     }
     Ok(())
 }
@@ -321,7 +333,7 @@ fn delegate_to_fixed() -> bool {
     if crate::layout::version_base(dir).is_none() {
         return false;
     }
-    let updater = dir.join("0c-update.exe");
+    let updater = dir.join(program("update"));
     if !updater.is_file() {
         return false;
     }
@@ -374,13 +386,23 @@ mod tests {
     #[test]
     fn registration_spec_lists_everything_registered() {
         // #294：指紋由這份文字算出；內容要涵蓋 register_com 與 register_profiles 寫入的東西。
+        // 靈犀注音的這幾行從 0.9.7 起沒變：變了，已安裝的電腦更新時就要系統管理員權限（scripts/test_release.py 核對指紋）。
         let spec = registration_spec();
         assert!(spec.starts_with("0c-tsf-registration 1\n"), "{spec}");
-        assert!(spec.contains("clsid {138C35D0-7F08-4CEF-BA90-C34C16301528} 靈犀注音\n"), "{spec}");
-        assert!(spec.contains("inproc64 tsf\\0c_tsf.dll Apartment\n"), "{spec}");
-        assert!(spec.contains("inproc32-if-present tsf\\x86\\0c_tsf.dll Apartment\n"), "{spec}");
-        assert!(spec.contains("profile 0x0404 {EF62F743-9855-4C94-A658-1F0F98B7B840} 靈犀注音\n"), "{spec}");
-        assert!(spec.contains("icon tsf\\0c_tsf.dll 0\n"), "{spec}");
+        #[cfg(not(feature = "zigen"))]
+        let head = "clsid {138C35D0-7F08-4CEF-BA90-C34C16301528} 靈犀注音\n\
+             inproc64 tsf\\0c_tsf.dll Apartment\n\
+             inproc32-if-present tsf\\x86\\0c_tsf.dll Apartment\n\
+             profile 0x0404 {EF62F743-9855-4C94-A658-1F0F98B7B840} 靈犀注音\n\
+             icon tsf\\0c_tsf.dll 0\n";
+        #[cfg(feature = "zigen")]
+        let head = "clsid {21D8866A-6BEB-4EA0-A9CC-0E87BF3808D3} 靈犀字根\n\
+             inproc64 tsf\\0c-zigen_tsf.dll Apartment\n\
+             inproc32-if-present tsf\\x86\\0c-zigen_tsf.dll Apartment\n\
+             profile 0x0404 {41E9D178-6C91-4544-BE81-5AAF7329CD78} 靈犀倉頡\n\
+             profile 0x0404 {6CD813AA-2767-4B7B-9FA9-8AAD75F7FFFC} 靈犀速成\n\
+             icon tsf\\0c-zigen_tsf.dll 0\n";
+        assert_eq!(spec.split_inclusive('\n').filter(|l| !l.starts_with("category ")).skip(1).collect::<String>(), head);
         for cat in &CATEGORIES {
             assert!(spec.contains(&format!("category {{{:?}}}\n", cat)), "{spec}");
         }

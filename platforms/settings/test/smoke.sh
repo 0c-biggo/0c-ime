@@ -2,7 +2,13 @@
 # 設定程式的冒煙測試：在 Xvfb 裡執行真的 0c-settings、0c-update 與（用 testdata/toy 的）0c-server，
 # 逐頁截圖，並用鍵盤實際切換一個開關，核對「畫面 → Rust → 0c-update → settings.json → 引擎交接」整條路徑。
 # 由 scripts/test_settings_ui.py 在建置容器內執行；需要 SETTINGS_BIN、UPDATE_BIN、SERVER_BIN、DATA、OUT。
+# PRODUCT=zigen 是靈犀字根的 0c-zigen-settings（#433）：共用這裡的函式，只跑 zigen.sh。
 set -u
+if [ "${PRODUCT:-zhuyin}" = zigen ]; then
+  TITLE=靈犀字根設定 DATA_DIR=.local/share/0c-zigen SETTINGS_DIR=.local/share/0c-zigen ENGINE_SOCKET=0c-zigen/0c-zigen.sock
+else
+  TITLE=靈犀注音設定 DATA_DIR=.local/share/zuin SETTINGS_DIR=.local/share/0c ENGINE_SOCKET=0c/0c.sock
+fi
 fail=0
 failures=0
 ok()   { echo "PASS: $1"; }
@@ -58,8 +64,8 @@ press() { # 按鍵…：按下會儲存一項設定的鍵，等儲存完成
 }
 
 home_of() { echo "/tmp/home-$1"; }
-base_of() { echo "/tmp/home-$1/.local/share/zuin"; }
-settings_of() { echo "/tmp/home-$1/.local/share/0c/settings.json"; }
+base_of() { echo "/tmp/home-$1/$DATA_DIR"; }
+settings_of() { echo "/tmp/home-$1/$SETTINGS_DIR/settings.json"; }
 # 舊設定會保留為自訂習慣，既有逐項操作測試從升級情境開始。
 # 全新安裝的固定預設另於 fresh 與 styles.sh 刪除此檔驗證。
 new_home() {
@@ -90,7 +96,7 @@ launch() { # 場景 頁面 → 啟動設定程式（背景）；設定 APP_PID
 app_windows() { # [行程編號]
   local out i
   for i in $(seq 20); do
-    out=$(xdotool search --onlyvisible ${1:+--pid "$1"} --name '靈犀注音設定' 2>/tmp/xdotool.err)
+    out=$(xdotool search --onlyvisible ${1:+--pid "$1"} --name "$TITLE" 2>/tmp/xdotool.err)
     if [ -s /tmp/xdotool.err ]; then
       printf '%s %s %s\n' "$(date +%T.%N | cut -c1-12)" "$(ls -t /tmp/app-*.log 2>/dev/null | head -1)" "$(grep -m1 -E 'Major opcode|Error' /tmp/xdotool.err)" >> "$OUT/xdotool-errors.log"
     fi
@@ -134,6 +140,13 @@ run_update() { local name=$1; shift; HOME=$(home_of "$name") "$UPDATE_BIN" "$@";
 # 每一頁的第一個控制項是第 NAV+1 個 Tab；vocab.sh、models.sh 等也用它。
 NAV=12
 tabs() { local n=$1; local keys=(); for _ in $(seq "$n"); do keys+=(Tab); done; xdotool key --delay 120 "${keys[@]}"; }
+
+finish() {
+  [ -s "$OUT/xdotool-errors.log" ] && echo "NOTE: 找視窗時 xdotool 出錯 $(wc -l < "$OUT/xdotool-errors.log") 次（BadWindow 已重查；明細在 xdotool-errors.log）"
+  echo "SMOKE_RESULT=$([ $fail -eq 0 ] && echo PASS || echo FAIL)"
+  exit $fail
+}
+if [ "${PRODUCT:-zhuyin}" = zigen ]; then . "$(dirname "$0")/zigen.sh"; finish; fi
 
 # SMOKE_ONLY=main／vocab／models／styles／scroll／personal／update／help／search：只跑「我的詞彙」（vocab.sh）、「模型」（models.sh）等其中一部分，開發時省時間。
 if [ "${SMOKE_ONLY:-main}" = main ]; then
@@ -914,6 +927,4 @@ if [ "${SMOKE_ONLY:-help}" = help ]; then . "$(dirname "$0")/help.sh"; fi
 # ---- 設定搜尋（#363）----
 if [ "${SMOKE_ONLY:-search}" = search ]; then . "$(dirname "$0")/search.sh"; fi
 
-[ -s "$OUT/xdotool-errors.log" ] && echo "NOTE: 找視窗時 xdotool 出錯 $(wc -l < "$OUT/xdotool-errors.log") 次（BadWindow 已重查；明細在 xdotool-errors.log）"
-echo "SMOKE_RESULT=$([ $fail -eq 0 ] && echo PASS || echo FAIL)"
-exit $fail
+finish

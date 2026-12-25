@@ -58,7 +58,7 @@ static void char_unigrams(zc_personal *p, const zc_lm *lm, size_t index, char *i
 
 // 每一鍵都從新的輸入框開始。分別回報外殼取得的清單和實際被輸入框處理的鍵。
 static bool idle_key(zc_engine *e, const char *key, bool wide) {
-    uint64_t id=zc_engine_open(e);
+    uint64_t id=zc_engine_open(e,ZC_KIND_ZHUYIN);
     assert(id);
     zc_snapshot v;
     if (wide) {
@@ -585,7 +585,7 @@ int run_driver(int argc, char **argv) {
             printf("%.17g\n",zc_probability(personal,text(first),text(second),
                 zc_lm_uni(lm,b),zc_lm_bi(lm,a,b),false,NULL));
         } else if (!strcmp(line,"openbox")) {
-            printf("%" PRIu64 "\n",zc_engine_open(engine));
+            printf("%" PRIu64 "\n",zc_engine_open(engine,ZC_KIND_ZHUYIN));
         } else if (!strcmp(line,"closebox")) {
             printf("%d\n",zc_engine_close(engine,strtoull(first,NULL,10)));
         } else if (!strcmp(line,"boxes")) {
@@ -810,7 +810,7 @@ int run_driver(int argc, char **argv) {
                 else if (*p=='\r') fputs("\\r",stdout);
                 else putchar((unsigned char)*p);
             }
-            printf("\t%s\t%zu,%zu,%zu,%zu,%zu",v.suggestion,v.page,v.pages,v.highlight,v.start,v.length);
+            printf("\t%s\t%zu,%zu,%d,%zu,%zu",v.suggestion,v.page,v.pages,v.highlight,v.start,v.length);
             for (size_t j = 0; j < v.count; ++j) printf("\t%s",v.items[j]);
             if (!strncmp(line,"key",3)) {
                 if (v.count) {

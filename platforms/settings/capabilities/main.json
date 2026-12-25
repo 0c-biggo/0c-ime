@@ -23,6 +23,7 @@
     "allow-personal-command",
     "allow-set-update-mode",
     "allow-update-notes",
+    "allow-input-methods",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

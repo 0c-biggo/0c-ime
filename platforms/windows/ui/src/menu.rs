@@ -19,7 +19,7 @@ use windows::Win32::System::Pipes::{
 };
 use windows_core::PCWSTR;
 use zuin_win_common::menu::{allowed_command, MenuRequest};
-use zuin_win_common::{menu_pipe, pipe_sddl, wide, MAX_FRAME};
+use zuin_win_common::{menu_pipe, pipe_sddl, product, wide, MAX_FRAME};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -29,20 +29,24 @@ static STATUS: Mutex<Option<(Instant, String)>> = Mutex::new(None);
 
 /// 排程使用的穩定 0c-update；沒有時用與 0c-ui 同一版本目錄的那一份。
 fn updater() -> PathBuf {
-    if let Ok(base) = std::env::var("LOCALAPPDATA") {
-        let p = PathBuf::from(base).join("Zuin").join("bin").join("0c-update.exe");
+    if let Some(base) = product::data_dir() {
+        let p = base.join("bin").join(product::program("update"));
         if p.is_file() {
             return p;
         }
     }
-    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("0c-update.exe"))).unwrap_or_default()
+    versioned_updater().unwrap_or_default()
+}
+
+fn versioned_updater() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.join(product::program("update")))
 }
 
 /// 啟動 2 分鐘後與之後每 24 小時，以版本目錄內的 0c-update 執行 `schedule repair -notify`：
 /// 排程或穩定副本被防毒軟體移除時重建一次，重建後又被移除則停止重建並通知使用者（規則在 0c-update）。
 /// 不用穩定副本：它正是可能被移除的那一份。
 pub fn watch_updater() {
-    let Some(versioned) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("0c-update.exe"))) else {
+    let Some(versioned) = versioned_updater() else {
         return;
     };
     std::thread::sleep(Duration::from_secs(120));

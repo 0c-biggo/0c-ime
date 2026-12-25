@@ -15,6 +15,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/atomicfile"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -36,10 +37,11 @@ import (
 
 const (
 	handoverVersion = 1
-	// handoverSince 是第一個有 install-staged 的版本；更舊的套件（例如回復時）照舊由這一版在行程內安裝。
-	handoverSince   = "0.2.15-dev.0"
 	handoverTimeout = 35 * time.Minute
 )
+
+// handoverSince 是第一個有 install-staged 的版本；更舊的套件（例如回復時）照舊由這一版在行程內安裝。
+var handoverSince = product.Since("0.2.15-dev.0")
 
 // handoverResult 是結果檔的內容。Reason：busy、health、needs_consent、at_login、disk_full、unsupported、failed。
 type handoverResult struct {
@@ -197,7 +199,7 @@ func installStagedCommand(args []string) error {
 var stagedUpdater = func(root string) string {
 	switch runtime.GOOS {
 	case "linux":
-		return filepath.Join(root, "bin", "0c-update")
+		return filepath.Join(root, "bin", product.ID+"-update")
 	}
 	return filepath.Join(root, updaterName())
 }
@@ -215,7 +217,7 @@ var installCancelled error
 func (p *system) handOverInstall(ctx context.Context, root string, r *update.Release) (bool, error) {
 	exe := stagedUpdater(root)
 	if !regularFile(exe) {
-		return false, keptOriginal("套件裡沒有 0c-update")
+		return false, keptOriginal("套件裡沒有 " + product.ID + "-update")
 	}
 	if err := verifyPublisher(exe); err != nil {
 		return false, keptOriginal(err.Error())

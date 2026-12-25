@@ -1,16 +1,19 @@
 use std::path::PathBuf;
 
-/// 品牌圖示：與設定程式共用 platforms/settings/icons/icon.ico。輸入指示器以 TSF 註冊的圖示檔（DLL 本身、索引 0）
+/// 品牌圖示：與設定程式共用 platforms/settings/icons 的 icon.ico，靈犀字根是 zigen/icon.ico。輸入指示器以 TSF 註冊的圖示檔（DLL 本身、索引 0）
 /// 顯示品牌圖示；DLL 沒有圖示資源時，系統改顯示語言縮寫（例如「繁體」）。
-const BRAND_ICON: &str = "../../settings/icons/icon.ico";
+fn brand_icon() -> &'static str {
+    if std::env::var_os("CARGO_FEATURE_ZIGEN").is_some() { "../../settings/icons/zigen/icon.ico" } else { "../../settings/icons/icon.ico" }
+}
 
 fn main() {
     // DllGetClassObject 等匯出由 #[no_mangle] 提供；MSVC 連結器會提醒它們應為 PRIVATE（LNK4104），
     // 這對 in-proc COM server 沒有影響，關掉提醒。
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg=/IGNORE:4104");
-        println!("cargo:rerun-if-changed={BRAND_ICON}");
-        let ico = std::fs::read(BRAND_ICON).expect("讀取品牌圖示");
+        let icon = brand_icon();
+        println!("cargo:rerun-if-changed={icon}");
+        let ico = std::fs::read(icon).expect("讀取品牌圖示");
         let res = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("brand.res");
         std::fs::write(&res, icon_res(&ico)).expect("寫入品牌圖示資源");
         // link.exe 直接接受 .res，不需要 rc.exe。

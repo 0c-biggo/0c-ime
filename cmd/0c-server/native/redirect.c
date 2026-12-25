@@ -5,6 +5,7 @@
 #endif
 #include "redirect.h"
 #include "files.h"
+#include "product.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -48,11 +49,11 @@ void zc_redirect_engine(const char *home, const char *self, int argc, char **arg
         if (!strncmp(a,"--",2)) ++a;
         if (!strcmp(a,"-data") || !strncmp(a,"-data=",6)) return;
     }
-    char *base=zc_pack_path(home,".local/share/zuin");
+    char *base=zc_pack_path(home,ZC_PRODUCT_LINUX_DATA);
     char *dir=base ? target(base) : NULL;
     free(base);
     if (!dir) return;
-    char *exe=zc_pack_path(dir,"0c-server"), *data=zc_pack_path(dir,"data");
+    char *exe=zc_pack_path(dir,ZC_PRODUCT_ID "-server"), *data=zc_pack_path(dir,"data");
     char *manifest=zc_pack_path(data,"manifest.json");
     if (regular(exe) && regular(manifest)) {
         char *resolved=realpath(exe,NULL);

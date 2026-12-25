@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 const (
-	guardName      = "org.biggo.ime.Update"
+	guardName      = product.Bus + ".Update"
 	guardPath      = dbus.ObjectPath("/update")
-	guardInterface = "org.biggo.ime.Update1"
+	guardInterface = product.Bus + ".Update1"
 	// exitDelay 讓 ExitForUpdate 的回覆先送出再結束行程。
 	exitDelay = 200 * time.Millisecond
 )

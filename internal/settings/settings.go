@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/robustio"
 )
 
@@ -794,7 +795,7 @@ func (s Settings) valueLabels(key string) map[string]string {
 	case "toggle-key":
 		return map[string]string{ToggleRight: "右 Shift", ToggleBoth: "左右 Shift", ToggleLeft: "左 Shift", ToggleNone: "不用 Shift"}
 	case "start-mode":
-		return map[string]string{StartZhuyin: "注音", StartEnglish: "英文"}
+		return map[string]string{StartZhuyin: product.Mode, StartEnglish: "英文"}
 	case "selection-keys":
 		return map[string]string{SelectDigits: "1 2 3 4 5 6 7 8 9 0", SelectQwer: "1 2 3 4 q w e r a s", SelectHome: "a s d f g h j k l ;", SelectUpper: "q w e r a s d f z x", SelectLower: "a s d f z x c v b n"}
 	case "mode-memory":
@@ -944,7 +945,7 @@ const zhuyinHintMixedReason = "中英混打時關閉"
 const mixedSpaceReason = "中英混打時關閉，按 ↓ 選字"
 
 // startModeLockedReason：不用 Shift 切換時沒有鍵能從英文切回注音，所以固定從注音開始（#184）。
-const startModeLockedReason = "不用 Shift 切換時固定從注音開始"
+const startModeLockedReason = "不用 Shift 切換時固定從" + product.Mode + "開始"
 
 // shiftTapUnusedReason：不用 Shift 切換時，單按 Shift 的時限沒有作用（#319）。
 const shiftTapUnusedReason = "不用 Shift 切換時不作用"
@@ -1014,7 +1015,7 @@ func specsOn(goos string) []spec {
 			func(s Settings) string { return onOff(s.OutputSimplified) }},
 		{"simplified-hotkey", "用快捷鍵切換簡體字", simplifiedHotkeyDescription(goos), "off", []string{"on", "off"},
 			func(s Settings) string { return onOff(s.SimplifiedHotkey) }},
-		{"emoji-shortcut", "Emoji 選單", "注音模式按 = 開 Emoji 選單，按 Tab 切換顏文字。", "equals", []string{"off", "equals"}, func(s Settings) string { return s.EmojiShortcut }},
+		{"emoji-shortcut", "Emoji 選單", product.Mode + "模式按 = 開 Emoji 選單，按 Tab 切換顏文字。", "equals", []string{"off", "equals"}, func(s Settings) string { return s.EmojiShortcut }},
 		{"emoji-equals-first", "將 = 放在第一項", "關閉時第一項直接是表情；開或關都能連按兩下 = 打出等號。", "on", []string{"on", "off"}, func(s Settings) string { return onOff(s.EmojiEqualsFirst) }},
 		{"keyboard-layout", "鍵盤排列", "注音鍵盤的排列方式。", LayoutStandard, []string{LayoutStandard, LayoutETen, LayoutHsu, LayoutPinyin, LayoutXiaohe},
 			func(s Settings) string { return s.KeyboardLayout }},
@@ -1026,7 +1027,7 @@ func specsOn(goos string) []spec {
 	// Caps Lock 開著時直接打英文（#173）：只有 Windows、Linux。macOS 開 Caps Lock 一律切到英文大寫（#84），沒有這一項。
 	if CapsLockEnglishSetting(goos) {
 		out = append(out, spec{"caps-lock-english", "Caps Lock 開著時直接打英文",
-			"Caps Lock 開著時暫時打英文，關掉回到注音。",
+			"Caps Lock 開著時暫時打英文，關掉回到" + product.Mode + "。",
 			"off", []string{"on", "off"}, func(s Settings) string { return onOff(s.CapsLockEnglish) }})
 	}
 	out = append(out, spec{"toneless", "不打聲調也能選字", tonelessDescription, "off", []string{"on", "off"},
@@ -1145,7 +1146,7 @@ func simplifiedHotkeyDescription(goos string) string {
 }
 
 // 「中英切換鍵」（#117）。各平台不用 Shift 時怎麼切換寫在 valueHints；時限可調（#319），這裡不寫秒數。
-const toggleKeyDescription = "單按哪個 Shift 切換注音和英文。"
+const toggleKeyDescription = "單按哪個 Shift 切換" + product.Mode + "和英文。"
 
 // 「單按 Shift 的時限」（#319）的名稱與說明。
 const (
@@ -1170,7 +1171,7 @@ func zhuyinErrorHintDescription(goos string) string {
 }
 
 // 「標點寬度」（#258、#282）；三個選項各打什麼在 valueHints。
-const shiftSymbolHalfwidthDescription = "注音模式的符號鍵打全形標點還是半形符號。"
+const shiftSymbolHalfwidthDescription = product.Mode + "模式的符號鍵打全形標點還是半形符號。"
 
 // ctrlKeyLabel：說明裡的 Ctrl 鍵。Mac 是 Control 鍵，寫 ⌃。
 func ctrlKeyLabel(goos string) string {
@@ -1183,7 +1184,7 @@ func ctrlKeyLabel(goos string) string {
 // ctrlPunctuationDescription：舉兩個鍵，並說明會占用程式的快速鍵（#168）。Mac 的程式快速鍵多用 ⌘，寫不再交給 App。
 func ctrlPunctuationDescription(goos string) string {
 	ctrl := ctrlKeyLabel(goos)
-	d := "注音模式按 " + ctrl + ", 打「，」、" + ctrl + ". 打「。」；"
+	d := product.Mode + "模式按 " + ctrl + ", 打「，」、" + ctrl + ". 打「。」；"
 	if goos == "darwin" {
 		return d + "這幾個鍵不再交給 App。"
 	}
@@ -1192,7 +1193,7 @@ func ctrlPunctuationDescription(goos string) string {
 
 // startModeDescription：沒有記住的模式時從哪一個開始（#160）。什麼時候算「還沒切換過」依平台與
 // 「切換視窗後的中英模式」而不同，寫在設定參考文件。
-const startModeDescription = "還沒切換過中英時，從注音還是英文開始。"
+const startModeDescription = "還沒切換過中英時，從" + product.Mode + "還是英文開始。"
 
 // HelpBase 是官網的設定說明頁（#362）；每一項的錨點就是設定的鍵名（0c/website#27），定了不能改。
 const HelpBase = "https://0c.biggo.com/guide/settings/"
@@ -1214,6 +1215,12 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 			LayoutXiaohe:   "每兩鍵一個音節，nihc 是「你好」；這時沒有中英混打。",
 		}
 	case "shift-symbol-halfwidth":
+		if product.Zigen { // 標點的分配同漢語拼音鍵盤（zc_root_options）
+			return map[string]string{
+				"on":  "Shift＋, 打 <、Shift＋. 打 >、Shift＋' 打雙引號。",
+				"all": "符號鍵都打鍵盤上印的字，" + ctrl + "標點固定開啟。",
+			}
+		}
 		if s.pinyinFamily() {
 			return map[string]string{
 				"on":  "Shift＋, 打 <、Shift＋. 打 >、Shift＋' 打雙引號。",
@@ -1254,6 +1261,13 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 	case "style-up":
 		return map[string]string{"cycle": "不開候選窗，直接換成下一個候選字詞。"}
 	case "style-punctuation":
+		if product.Zigen {
+			return map[string]string{
+				"microsoft": "先按 ` 再按符號鍵打全形標點；只參考常用規則，不是完整重現。",
+				"standard":  "參考小麥的標點規則，不是完整重現。",
+				"chewing":   "參考新酷音的標點規則，不是完整重現。",
+			}
+		}
 		return map[string]string{
 			"microsoft": "先按 ` 再按符號鍵打全形標點；只參考常用規則，不是完整重現。",
 			"standard":  "參考小麥注音的標點規則，不是完整重現。",
@@ -1280,7 +1294,7 @@ func modeNativeLabel(goos string, english bool) string {
 	if english {
 		return "每次回到英文"
 	}
-	return "每次回到注音"
+	return "每次回到" + product.Mode
 }
 
 // retiredKeys 是已拿掉的設定檔欄位：讀檔時忽略，存檔時不寫回。
@@ -1316,7 +1330,7 @@ func lookup(key string) (spec, bool) {
 // Keys 列出可用 Set 修改的項目與允許值，供命令列說明使用。
 func Keys() map[string]string {
 	keys := map[string]string{}
-	for _, sp := range specs() {
+	for _, sp := range offeredSpecs(runtime.GOOS) {
 		keys[sp.key] = strings.Join(sp.values, "|")
 	}
 	return keys
@@ -1360,7 +1374,7 @@ func (s Settings) Items() []Item { return s.itemsOn(runtime.GOOS) }
 
 // itemsOn 是某個平台的 Items（測試看別的平台用）。
 func (s Settings) itemsOn(goos string) []Item {
-	list := specsOn(goos)
+	list := offeredSpecs(goos)
 	out := make([]Item, 0, len(list))
 	for _, sp := range list {
 		reason := s.disabledReasonOn(goos, sp.key)
@@ -1378,7 +1392,7 @@ func (s Settings) itemsOn(goos string) []Item {
 		}
 		out = append(out, Item{Key: sp.key, Type: "choice", Values: sp.values, Default: sp.def, Value: value, Label: sp.label, Description: sp.description,
 			Disabled: reason != "", DisabledReason: reason, DisabledBy: disabledBy(reason), Effective: effective, ValueLabels: s.valueLabels(sp.key),
-			ValueHints: s.valueHints(goos, sp.key), HelpURL: HelpURL(sp.key), Keywords: keywords(sp.key)})
+			ValueHints: s.valueHints(goos, sp.key), HelpURL: itemHelp(sp.key), Keywords: keywords(sp.key)})
 	}
 	for i := range out {
 		if sp, ok := lookupRule(out[i].Key); ok {
@@ -1406,6 +1420,14 @@ func (s Settings) Value(key string) (string, bool) {
 
 // Set 依命令列的鍵與值修改設定；錯誤為 *SetError。明確設定某個欄位會丟掉先前為它保留的原文。
 func (s *Settings) Set(key, value string) error {
+	if !offered(key) {
+		return unknownKey(key)
+	}
+	return s.assign(key, value)
+}
+
+// assign 是 Set 去掉「這個產品有沒有這一項」的檢查：輸入習慣的快照兩套輸入法格式相同，字根版也要讀寫得了全部的欄位。
+func (s *Settings) assign(key, value string) error {
 	next := *s
 	if err := next.set(key, value); err != nil {
 		return err
@@ -1417,6 +1439,15 @@ func (s *Settings) Set(key, value string) error {
 	return nil
 }
 
+func unknownKey(key string) error {
+	names := make([]string, 0, len(specs()))
+	for _, sp := range offeredSpecs(runtime.GOOS) {
+		names = append(names, sp.key)
+	}
+	sort.Strings(names)
+	return &SetError{Code: CodeUnknownKey, Key: key, Msg: fmt.Sprintf("未知的設定 %q；可用：%s", key, strings.Join(names, "、"))}
+}
+
 func (s *Settings) set(key, value string) error {
 	if s.ReadOnly() {
 		return ErrReadOnly
@@ -1426,12 +1457,7 @@ func (s *Settings) set(key, value string) error {
 	}
 	sp, ok := lookup(key)
 	if !ok {
-		names := make([]string, 0, len(specs()))
-		for _, other := range specs() {
-			names = append(names, other.key)
-		}
-		sort.Strings(names)
-		return &SetError{Code: CodeUnknownKey, Key: key, Msg: fmt.Sprintf("未知的設定 %q；可用：%s", key, strings.Join(names, "、"))}
+		return unknownKey(key)
 	}
 	valid := false
 	for _, v := range sp.values {
@@ -1439,7 +1465,7 @@ func (s *Settings) set(key, value string) error {
 	}
 	if !valid && key == PreviewRetiredKey {
 		return &SetError{Code: CodeInvalidValue, Key: key, Msg: "0.2.0 的我的詞彙、加詞按鍵、我的片語與本機 API 已正式開放，preview-0-2 不能再關閉；" +
-			"不想讓 AI 助手連線，在設定程式關閉「讓 AI 幫你加詞」或執行 0c-update api disable（預設就是關閉）"}
+			"不想讓 AI 助手連線，在設定程式關閉「讓 AI 幫你加詞」或執行 " + product.ID + "-update api disable（預設就是關閉）"}
 	}
 	if !valid {
 		return &SetError{Code: CodeInvalidValue, Key: key, Msg: fmt.Sprintf("%s 只接受 %s", key, strings.Join(sp.values, " 或 "))}

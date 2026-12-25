@@ -37,7 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows_core::{w, PCWSTR};
 use zuin_win_common::{
     candidate_cells, candidate_key, font_size, has_content, header_height, header_lines, hit_candidate, large_heading,
-    notice_expires, notice_row, UiCandidate, UiMessage, NOTICE_MS, STANDARD_FONT_SIZE, WM_SELECT_CANDIDATE,
+    notice_expires, notice_row, product, UiCandidate, UiMessage, NOTICE_MS, STANDARD_FONT_SIZE, WM_SELECT_CANDIDATE,
 };
 
 const WM_ZUIN_REFLOW: u32 = WM_APP + 2;
@@ -89,7 +89,7 @@ pub fn create(instance: HINSTANCE, class: PCWSTR, owner: Option<HWND>) -> window
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
             class,
-            w!("Zuin"),
+            product::WINDOW_TITLE,
             WS_POPUP,
             0,
             0,
@@ -300,6 +300,16 @@ fn candidate_prefix(i: usize, c: &UiCandidate) -> String {
     if key.is_empty() { String::new() } else { format!("{key}. ") }
 }
 
+/// 頁碼與按鍵說明。自動列出的候選（auto_listed）方向鍵不選字，只有空白鍵翻頁；只有一頁時空白照常打空白，不寫。
+fn page_line(m: &UiMessage, keys: &str) -> Vec<u16> {
+    let keys = match (m.auto_listed, m.pages > 1) {
+        (false, _) => keys,
+        (true, true) => "空白鍵翻頁",
+        (true, false) => "",
+    };
+    format!("{} / {}　{keys}", m.page, m.pages).trim_end().encode_utf16().collect()
+}
+
 /// 直排候選的文字與附註。鍵標另佔一欄，多排格子則把附註畫在候選下方（grid_texts）。
 fn candidate_line(c: &UiCandidate) -> String {
     if c.note.is_empty() {
@@ -450,9 +460,7 @@ fn lines(m: &UiMessage) -> Vec<(Vec<u16>, Row)> {
     }
     if m.pages > 1 {
         out.push((
-            format!("{} / {}　← → 翻頁", m.page, m.pages)
-                .encode_utf16()
-                .collect(),
+            page_line(m, "← → 翻頁"),
             Row::Small,
         ));
     }
@@ -639,9 +647,7 @@ unsafe fn draw_grid(m: &UiMessage, hdc: HDC, width: i32, t: &Theme) {
     let bottom = cells.last().map(|cell| cell.top + row).unwrap_or(heading_y);
     let old = SelectObject(hdc, HGDIOBJ(t.small.0));
     SetTextColor(hdc, windows::Win32::Foundation::COLORREF(t.colors.hint));
-    let text: Vec<u16> = format!("{} / {}　方向鍵移動 · PgUp/PgDn 翻頁", m.page, m.pages)
-        .encode_utf16()
-        .collect();
+    let text = page_line(m, "方向鍵移動 · PgUp/PgDn 翻頁");
     let _ = TextOutW(hdc, t.pad, bottom, &text);
     SelectObject(hdc, old);
 }
@@ -1151,6 +1157,29 @@ mod tests {
         assert_eq!(rows[0].1, Row::Small);
         assert_eq!(String::from_utf16(&rows[1].0).unwrap(), "機場");
         assert_eq!(rows[1].1, Row::Candidate { highlighted: true, prefix: "1. ".encode_utf16().collect() });
+    }
+
+    #[test]
+    fn auto_listed_candidates_turn_pages_with_space_and_may_have_no_highlight() {
+        let item = |id, text: &str| UiCandidate { id, text: text.into(), ..Default::default() };
+        let mut m = UiMessage {
+            candidates: vec![item(1, "照"), item(2, "景")],
+            highlight: 1,
+            page: 1,
+            pages: 3,
+            auto_listed: true,
+            ..Default::default()
+        };
+        let selected = |m: &UiMessage| {
+            lines(m).iter().filter(|(_, row)| matches!(row, Row::Candidate { highlighted: true, .. })).count()
+        };
+        assert_eq!(selected(&m), 1);
+        assert_eq!(String::from_utf16(&lines(&m).last().unwrap().0).unwrap(), "1 / 3　空白鍵翻頁");
+        assert_eq!(String::from_utf16(&page_line(&UiMessage { pages: 1, ..m.clone() }, "方向鍵移動")).unwrap(), "1 / 1");
+        m.highlight = -1; // 組字區的字不在這一頁
+        assert_eq!(selected(&m), 0);
+        m.auto_listed = false;
+        assert_eq!(String::from_utf16(&lines(&m).last().unwrap().0).unwrap(), "1 / 3　← → 翻頁");
     }
 
     #[test]

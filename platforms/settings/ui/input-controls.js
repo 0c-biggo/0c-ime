@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  window.ZcInputControls = function ({ h, labels, resume }) {
+  window.ZcInputControls = function ({ h, labels, candidates, resume }) {
     const segmented = new Set(['toggle-key', 'mode-memory', 'start-mode', 'selection', 'candidate-cursor',
       'candidate-layout', 'candidate-size', 'style-page-size']);
     const dropdown = new Set(['keyboard-layout', 'selection-keys', 'shift-symbol-halfwidth', 'cjk-latin-space']);
@@ -164,7 +164,7 @@
         const n = fullPage || layout === 'grid' ? count : layout === 'horizontal' ? 5 : 3;
         button.textContent = fullPage ? '收合預覽' : '看整頁';
         button.setAttribute('aria-expanded', String(fullPage));
-        list.replaceChildren(...Array.from('是市事式試視室世士示'.slice(0, n), (c, i) =>
+        list.replaceChildren(...Array.from(candidates().slice(0, n), (c, i) =>
           h('span', {}, h('small', {}, keys[i]), c)));
       }
       draw();

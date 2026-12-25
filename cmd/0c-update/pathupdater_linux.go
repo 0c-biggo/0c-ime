@@ -15,12 +15,13 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
 const (
-	pathUpdaterRel = ".local/bin/0c-update"
-	receiptRel     = ".local/share/zuin/install-receipt.json"
+	pathUpdaterRel = ".local/bin/" + product.ID + "-update"
+	receiptRel     = product.LinuxData + "/install-receipt.json"
 )
 
 // refreshPathUpdater 讓 PATH 上的 ~/.local/bin/0c-update 跟上核心更新。
@@ -37,7 +38,7 @@ func refreshPathUpdater(base string) {
 		return
 	}
 	if err := syncPathUpdater(base, home); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 更新 ~/.local/bin/0c-update 失敗：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 更新 ~/.local/bin/"+product.ID+"-update 失敗：", err)
 	}
 }
 
@@ -124,7 +125,7 @@ func syncPathUpdater(base, home string) error {
 
 // updateTransaction 把該次完整安裝的回復紀錄中 after 由舊值改為新值；已是新值則略過，其他值表示紀錄不一致而中止。
 func updateTransaction(home, backup string, changes map[string][2]string) error {
-	backups := filepath.Join(home, ".local/share/zuin/backups")
+	backups := filepath.Join(home, product.LinuxData+"/backups")
 	if backup == "" || filepath.Dir(filepath.Clean(backup)) != backups {
 		return nil // 沒有可回復的備份
 	}
@@ -184,7 +185,7 @@ func copyAtomic(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".0c-update-*")
+	tmp, err := os.CreateTemp(filepath.Dir(dst), "."+product.ID+"-update-*")
 	if err != nil {
 		return err
 	}

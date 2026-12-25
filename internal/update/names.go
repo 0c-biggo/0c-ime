@@ -3,6 +3,8 @@ package update
 import (
 	"fmt"
 	"path/filepath"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // Releases through 0.1.0-dev.15 installed the original zuin-* program names. The updater keeps
@@ -15,13 +17,13 @@ const LinuxLegacyServer = "bin/zuin-server"
 type WindowsLayout struct{ DLL, Server, UI string }
 
 var (
-	windowsCurrent = WindowsLayout{DLL: "0c_tsf.dll", Server: "0c-server.exe", UI: "0c-ui.exe"}
+	windowsCurrent = WindowsLayout{DLL: product.ID + "_tsf.dll", Server: product.ID + "-server.exe", UI: product.ID + "-ui.exe"}
 	windowsLegacy  = WindowsLayout{DLL: "zuin_tsf.dll", Server: "zuin-server.exe", UI: "zuin-ui.exe"}
 )
 
 // WindowsDLL32 is the i686 TSF DLL that 32-bit applications load (#112). Only 0.1.0-dev.62 and later
 // bundles have it, so it is optional; the engine and candidate window stay x64 in the version directory.
-const WindowsDLL32 = "x86/0c_tsf.dll"
+const WindowsDLL32 = "x86/" + product.ID + "_tsf.dll"
 
 // WindowsDLL32Of is where the 32-bit DLL sits for the x64 DLL at dll.
 func WindowsDLL32Of(dll string) string {

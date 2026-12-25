@@ -78,6 +78,15 @@ expect("已選取模式時不重選", !withMode.shouldSelect(currentID: mode, cu
 expect("正在用其他輸入法時不切換", !withMode.shouldSelect(currentID: other.id, currentBundle: nil)
        && !withMode.shouldSelect(currentID: "com.apple.inputmethod.TCIM.Zhuyin", currentBundle: "com.apple.inputmethod.TCIM"))
 
+// 靈犀注音只有一種輸入法：全新安裝直接啟用它，不等使用者選；靈犀字根（#433）是另一套，它的來源不是「自己的舊來源」。
+let zigen = "com.biggo.inputmethod.zigen"
+expect("只有一種時不等使用者選擇", !withMode.awaitingChoice && !withoutMode.awaitingChoice && !zuin.awaitingChoice)
+expect("不處理、不停用、不改選靈犀字根", InputSourcePlan(bundle: zigen, info: modern) == nil
+       && !withMode.stale(id: zigen + ".Cangjie", bundle: zigen) && !withMode.stale(id: zigen, bundle: zigen)
+       && !withMode.shouldSelect(currentID: zigen + ".Quick", currentBundle: zigen))
+expect("模式 ID 與種類互相對應", InputKind.offered == [.zhuyin] && InputKind.zhuyin.mode == mode
+       && InputKind(mode: mode) == .zhuyin && InputKind(mode: target.id) == .zhuyin)
+
 // #238：父項與模式一次只送一個啟用要求，等回讀到已啟用才送下一個；每個要求只送一次。
 // approvals：模擬系統，送出要求後經過幾秒（使用者按「允許」）才啟用；沒列出的來源一直不啟用。
 struct ApprovalRun {

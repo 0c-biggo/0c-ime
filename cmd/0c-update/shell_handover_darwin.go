@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
@@ -138,7 +138,7 @@ func openMacShell(app string) {
 	cmd := exec.CommandContext(ctx, "/usr/bin/open", "-g", app)
 	cmd.WaitDelay = 2 * time.Second
 	if out, err := cmd.CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "0c-update: 無法啟動新的輸入法程式（%s）：%v\n", strings.TrimSpace(string(out)), err)
+		fmt.Fprintf(os.Stderr, product.ID+"-update: 無法啟動新的輸入法程式（%s）：%v\n", strings.TrimSpace(string(out)), err)
 	}
 }
 
@@ -158,11 +158,14 @@ func currentShellExe() string {
 	if err != nil || r == nil || !r.Active {
 		return ""
 	}
-	name, exe := update.MacApp, "0c"
-	if r.App == "" || r.App == update.LegacyMacApp {
-		name, exe = update.LegacyMacApp, "Zuin"
+	name := r.App
+	if name == "" {
+		name = update.LegacyMacApp // 0.1.0-dev.21 以前的收據
 	}
-	return filepath.Join(paths().InputMethods, name, "Contents/MacOS", exe)
+	if name == "" {
+		return ""
+	}
+	return update.MacShell(filepath.Join(paths().InputMethods, name))
 }
 
 // macShellRoots 是這個帳號自己的安裝位置：Input Methods 與備份目錄（.12 的備份目錄是連結，連實際位置一起算）。
@@ -245,10 +248,8 @@ func psArgs(out string) map[string]string {
 // macShellQuiet：使用者多久沒有按鍵、移動滑鼠；任何一個引擎正在組字（或無法確認）時為 0。
 // 組字狀態在引擎裡：輸入法程式畫的組字區與候選窗都來自引擎的快照。
 func macShellQuiet() time.Duration {
-	home, _ := os.UserHomeDir()
-	for _, name := range []string{"0c", "Zuin"} {
-		sock := filepath.Join(home, "Library/Caches", name, "engine.sock")
-		if _, err := macEngineIdle(func(timeout time.Duration) (net.Conn, error) { return net.DialTimeout("unix", sock, timeout) }); err != nil {
+	for _, dial := range macEngineDialers() {
+		if _, err := macEngineIdle(dial); err != nil {
 			return 0
 		}
 	}
@@ -326,7 +327,7 @@ func keepRightShift(base string) bool {
 		return err
 	})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 無法保留右 Shift 切換中英：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 無法保留右 Shift 切換中英：", err)
 	}
 	if wrote {
 		fmt.Println("保留原本的中英切換鍵：單按右 Shift（可在設定程式「中英切換」頁改成「不用 Shift」）。")

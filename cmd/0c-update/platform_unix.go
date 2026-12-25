@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -17,7 +18,7 @@ import (
 // （排程、選單項目）由 0c-update 接著做（afterInstall，#276）。
 const updaterEnv = "ZC_UPDATER=1"
 
-func basePath() string    { home, _ := os.UserHomeDir(); return filepath.Join(home, ".local/share/zuin") }
+func basePath() string    { home, _ := os.UserHomeDir(); return filepath.Join(home, product.LinuxData) }
 func receiptPath() string { return filepath.Join(basePath(), "install-receipt.json") }
 
 func install(bundle string, release *update.Release) error {
@@ -30,6 +31,9 @@ func install(bundle string, release *update.Release) error {
 		env = append(env, "ZC_INPUT_SETUP=1")
 	}
 	_, err := runBundle(context.Background(), bundleInstallerFor(bundle), []string{"install", "--bundle", bundle}, env, false)
+	if err == nil {
+		refreshIBusComponent()
+	}
 	return err
 }
 func rollback(backup string, restoreUser bool) error {
@@ -45,6 +49,7 @@ func rollback(backup string, restoreUser bool) error {
 		return err
 	}
 	afterRollback(basePath(), removeSchedule)
+	refreshIBusComponent() // 舊外殼沒有倉頡、速成時，元件檔不能再列出
 	return nil
 }
 
@@ -52,12 +57,13 @@ func rollback(backup string, restoreUser bool) error {
 // 另外照 uninstall 移除自動更新排程、排程用的穩定副本與更新狀態，不讓排程在沒有安裝時繼續執行。
 func afterRollback(base string, unschedule func() error) {
 	autoupdate.PruneCore(base)
-	removeEngineService() // 回復的目標版本若支援常駐引擎，下一次喚起再叫起（#120）
+	removeEngineService()                        // 回復的目標版本若支援常駐引擎，下一次喚起再叫起（#120）
+	os.Remove(filepath.Join(base, "data/zigen")) // 回復到沒有字根詞庫的版本時留下的空目錄；還有檔案就刪不掉
 	if installedAt(base) {
 		return
 	}
 	if err := unschedule(); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 移除自動更新排程失敗：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 移除自動更新排程失敗：", err)
 	}
 	os.RemoveAll(filepath.Join(base, "bin"))
 	os.RemoveAll(filepath.Join(base, "update"))
@@ -90,7 +96,7 @@ func withPointerSetAside(base, backup string, run func() error) error {
 	if err != nil || json.Unmarshal(raw, &transaction) != nil {
 		return run() // 交給安裝工具報告備份問題
 	}
-	entry, ok := transaction[".local/share/zuin/engine.json"]
+	entry, ok := transaction[product.LinuxData+"/engine.json"]
 	st, err := os.Lstat(pointer)
 	if !ok || entry.After != nil || err != nil || !st.Mode().IsRegular() {
 		return run()
@@ -115,7 +121,7 @@ func uninstall() error {
 	return err
 }
 
-const restartHint = "完成組字後執行 pkill -x 0c-server，下一個按鍵會以新設定啟動引擎。"
+const restartHint = "完成組字後執行 pkill -x " + product.ID + "-server，下一個按鍵會以新設定啟動引擎。"
 
 // installIntegrity：Linux 的安裝器自己核對檔案，status 不另外顯示。
 func installIntegrity() string { return "" }

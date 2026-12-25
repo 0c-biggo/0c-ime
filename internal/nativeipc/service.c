@@ -133,9 +133,8 @@ static void data_info(zc_service *s) {
 
 static const char *boolean(bool value) { return value ? "true" : "false"; }
 
-static bool input_info(zc_service *s, zc_ipc_info *out) {
+static bool input_info(const zc_options *o, zc_ipc_info *out) {
     static const char *const layouts[]={"standard","eten","hsu","pinyin","xiaohe"};
-    const zc_options *o=zc_engine_settings(s->engine);
     if ((unsigned)o->layout>ZC_XIAOHE) return false;
     return zc_ipc_info_set(out,"keyboard_layout",layouts[o->layout]) &&
         zc_ipc_info_set(out,"ctrl_punctuation",boolean(o->ctrl_punct)) &&
@@ -174,26 +173,34 @@ static bool info(void *ctx, zc_ipc_info *out) {
     static const char *const space[]={"disabled","fullwidth","space","single"};
     static const char *const letter[]={"inline","commit","lower"};
     const char *pack=zc_data_english_version(s->data);
-    zc_input_style r=zc_engine_settings(s->engine)->style;
+    zc_options o=*zc_engine_settings(s->engine);
+    zc_idle_keys keys=s->keys;
+    zc_input_kind kind=zc_ipc_info_kind(out);
+    if (kind!=ZC_KIND_ZHUYIN) {
+        o.kind=kind;
+        zc_root_options(&o);
+        keys=zc_style_keys(&o);
+    }
+    zc_input_style r=o.style;
     if ((unsigned)r.shift_space>ZC_SHIFT_SINGLE || (unsigned)r.shift_letter>ZC_LETTER_LOWER) return false;
     return (!s->host.info || s->host.info(s->host.host,out)) &&
         (!zc_service_settings(s) || zc_settings_info(&s->settings,out)) &&
-        input_info(s,out) &&
+        input_info(&o,out) &&
         zc_ipc_info_set(out,"protocol","0") &&
         zc_ipc_info_set(out,"data_sha256",s->digest) &&
         zc_ipc_info_set(out,"english_words",s->words) &&
         zc_ipc_info_set(out,"english_pack",*pack ? pack : "prototype") &&
         zc_ipc_info_set(out,"document_context_weight",s->weight) &&
-        zc_ipc_info_set(out,"idle_keys",s->keys.idle) &&
-        zc_ipc_info_set(out,"idle_keys_full_width",s->keys.full_width) &&
-        zc_ipc_info_set(out,"tone_mark_keys",s->keys.tone_mark ? "true" : "false") &&
+        zc_ipc_info_set(out,"idle_keys",keys.idle) &&
+        zc_ipc_info_set(out,"idle_keys_full_width",keys.full_width) &&
+        zc_ipc_info_set(out,"tone_mark_keys",keys.tone_mark ? "true" : "false") &&
         zc_ipc_info_set(out,"input_style_shift_space",r.version ? space[r.shift_space] : "") &&
         zc_ipc_info_set(out,"input_style_shift_letter",r.version ? letter[r.shift_letter] : "") &&
         zc_ipc_info_set(out,"input_style_caps_letter",!r.version ? "" : r.caps_lower ? "lower" : "platform") &&
         zc_ipc_info_set(out,"personal_lock",lock) &&
         zc_ipc_info_set(out,"personal_store",s->user ? "loaded" : "newer_format_not_loaded") &&
         zc_ipc_info_set(out,"vocab_state",s->vocab_state) &&
-        zc_ipc_info_set(out,"vocab_keys",s->vocab && zc_writer_writable(s->writer) ? "true" : "false") &&
+        zc_ipc_info_set(out,"vocab_keys",kind==ZC_KIND_ZHUYIN && s->vocab && zc_writer_writable(s->writer) ? "true" : "false") &&
         zc_ipc_info_set(out,"initial_mode",zc_engine_initial_english(s->engine) ? "english" : "zhuyin") &&
         zc_ipc_info_set(out,"output_simplified",zc_engine_output_simplified(s->engine) ? "true" : "false") &&
         zc_ipc_info_set(out,"output_simplified_live",s->host.save_simplified ? "true" : "false");
@@ -237,6 +244,11 @@ void zc_service_trim_idle(zc_service *s) {
 }
 #endif
 
+static const zc_lexicon *root_lexicon(void *ctx, zc_input_kind kind) {
+    zc_service *s=ctx;
+    return kind==ZC_KIND_QUICK ? zc_data_quick(s->data) : zc_data_cangjie(s->data);
+}
+
 zc_service *zc_service_open(zc_service_config cfg, const char **failed) {
     const char *error="engine.lock";
     zc_service *s=calloc(1,sizeof(*s));
@@ -269,6 +281,8 @@ zc_service *zc_service_open(zc_service_config cfg, const char **failed) {
     cfg.engine.session.document_weight=zc_data_document_weight(s->data);
     cfg.engine.session.vocab_keys=!disabled;
     if (cfg.models) cfg.models(cfg.ipc.host,zc_data_digest(s->data),zc_service_settings(s),&cfg.engine.session);
+    cfg.engine.root_lexicon=root_lexicon;
+    cfg.engine.host=s;
     error="engine";
     s->engine=zc_engine_new(s->model,zc_data_lm(s->data),cfg.engine);
     if (!s->engine) goto fail;

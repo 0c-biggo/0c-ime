@@ -2,7 +2,10 @@
 
 package main
 
-import "github.com/0c-biggo/0c-ime/internal/update"
+import (
+	"github.com/0c-biggo/0c-ime/internal/product"
+	"github.com/0c-biggo/0c-ime/internal/update"
+)
 
 // 換上模式預設啟用的 App 之前，先補上舊版只允許了父項的模式（#348）：只讀文字的判斷放這裡，Linux 上也跑得到單元測試；
 // 查詢與啟用在 input_source_legacy_darwin.go。
@@ -24,6 +27,9 @@ const (
 // legacyModeMissing：已安裝的舊 App（版本 version）的啟用清單裡有父項、沒有模式，換 App 之前應該先以它補送模式的要求。
 // h 是新版 0c --inspect-input-source 對舊 App 的查詢結果（看系統的啟用清單）；讀不到清單（Listed 為 nil）時不補。
 func legacyModeMissing(version string, h inputSourceHealth) bool {
+	if product.Zigen {
+		return false // 沒有那些舊版
+	}
 	if order, err := update.CompareVersion(version, legacyModeSince); err != nil || order < 0 {
 		return false
 	}

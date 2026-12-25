@@ -75,6 +75,12 @@ public:
     Snapshot handle(const nlohmann::json &request);
 
     Snapshot key(const std::string &key) { return handle({{"type", "key"}, {"key", key}}); }
+    // 這個輸入框用哪一種輸入法："" 是注音，"quick" 是速成，"cangjie" 是倉頡（proto 的 kind）。換種類時丟掉舊 session，
+    // 下一個請求以新的種類重開，中英回到開始時的模式。呼叫端先送出組字（deactivate）。
+    void setKind(const std::string &kind);
+    // 引擎不支援這個種類，或資料包沒有它的詞庫。這時按鍵一律放行，不會用注音代打；引擎重啟後重新確認。
+    bool kindUnavailable() const { return kindFailed_; }
+
     // 單按 Shift 切換中英。上一次切換之後沒有任何按鍵或其他請求時帶 restore，
     // 核心才放回切到英文時清掉的未打完注音（#90 防誤觸）。
     Snapshot toggle() {
@@ -169,6 +175,7 @@ public:
 
 private:
     bool ensureOpen();
+    void closeSession();
     Snapshot parse(const nlohmann::json &reply);
     uint64_t traceRequest(const nlohmann::json &request, const nlohmann::json &after,
                           int64_t started, int attempts, unsigned generationBefore, int64_t engineUS = -1);
@@ -182,6 +189,8 @@ private:
     // 僅供斷線復原比對，與 trace 開關無關；同組字重播日誌一起清除。
     nlohmann::json replayView_, recovered_;
     nlohmann::json serverInfo_ = nlohmann::json::object();
+    std::string kind_;        // setKind
+    bool kindFailed_ = false; // 這一代連線的引擎開不了 kind_
     uint64_t id_ = 0;
     unsigned gen_ = 0;
     bool englishPending_ = false;

@@ -88,6 +88,21 @@ precondition(!footerHasJK(#"{"items":[{"id":1,"text":"是","key":"1"}],"page":0,
 precondition(!footerHasJK(#"{"items":[{"id":1,"text":"是","key":"1"}],"page":0,"pages":1,"highlight":0,"start":0,"length":1,"step_keys":false}"#), "step_keys false has no J/K hint")
 precondition(!footerHasJK(#"{"items":[{"id":1,"text":"是"}],"page":0,"pages":1,"highlight":0}"#), "legacy payload without step_keys has no J/K hint")
 
+// 速成自動列出的候選（auto_listed）：方向鍵不選字，頁尾只寫空白鍵翻頁；組字區的字不在這一頁時沒有反白（highlight -1）。
+func autoListedFooter(pages: Int) -> NSTextField {
+    let json = #"{"handled":true,"cursor":{"utf16":1},"mode":"zhuyin","candidates":{"items":[{"id":1,"text":"景","key":"1"}],"page":0,"pages":\#(pages),"highlight":-1,"auto_listed":true}}"#
+    panel.show(try! JSONDecoder().decode(Snapshot.self, from: Data(json.utf8)), at: NSRect(x: bounds.minX + 40, y: bounds.minY + 40, width: 1, height: 20))
+    panel.contentView!.layoutSubtreeIfNeeded()
+    return descendants(panel.contentView!, of: NSTextField.self).first { $0.stringValue.hasPrefix("1 / ") }!
+}
+let autoListed = autoListedFooter(pages: 3), oneLine = NSTextField(labelWithString: autoListed.stringValue)
+oneLine.font = autoListed.font
+precondition(autoListed.stringValue == "1 / 3　空白鍵翻頁", "auto-listed candidates turn pages with Space")
+precondition(autoListed.frame.width >= oneLine.fittingSize.width - 1 && autoListed.frame.height <= oneLine.fittingSize.height + 1,
+             "the footer stays on one line when the candidates are narrower: \(autoListed.frame)")
+precondition(autoListed.frame.maxX <= autoListed.superview!.frame.width - autoListed.frame.minX, "the footer has the same margin on both sides: \(autoListed.frame) in \(autoListed.superview!.frame)")
+precondition(autoListedFooter(pages: 1).stringValue == "1 / 1", "Space types a space when there is only one page")
+
 // Grids retain stable engine IDs and actual row/column geometry. Cache the
 // rendered NSView only when an explicit output directory is supplied.
 for (columns, count, kind) in [(5, 10, "emoji"), (5, 7, "ordinary"), (2, 10, "kaomoji")] {

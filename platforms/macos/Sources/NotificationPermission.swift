@@ -90,7 +90,7 @@ enum NotificationPermission {
     }
 
     static var recordURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/0c/notification-permission.json")
+        Product.dataURL("notification-permission.json")
     }
 
     static func load(_ url: URL = recordURL) -> Record? {

@@ -12,12 +12,14 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 func sortStrings(s []string) { sort.Strings(s) }
 
 // Usage 是 bundle 子命令的說明。參數與舊版 install.py 相同（舊的更新器與文件經由套件的 install.py 轉過來）。
-const Usage = "用法：0c-update bundle check|install|rollback|restore-user|uninstall [--backup 備份目錄] [--restore-user] [--home 家目錄] [--bundle 套件目錄]"
+const Usage = "用法：" + product.ID + "-update bundle check|install|rollback|restore-user|uninstall [--backup 備份目錄] [--restore-user] [--home 家目錄] [--bundle 套件目錄]"
 
 // Options 是 bundle 子命令的參數。
 type Options struct {
@@ -149,6 +151,8 @@ func run1(o *Options, undo string) error {
 				show("已回復程式與配對字典，並還原安裝前的個人詞庫；回復前的詞庫另存於：%s", kept)
 				// 回復後已安裝的是舊版；撤回要用新版的安裝工具（舊版可能沒有 restore-user）。
 				show("撤回：%s restore-user --backup %s", undo, kept)
+			} else if product.Zigen {
+				show("已回復程式與配對字典。")
 			} else {
 				show("已回復程式與配對字典，個人詞庫保留；若舊版無法讀取新版格式，會照常輸入但不存檔，可加 --restore-user。")
 			}
@@ -162,7 +166,11 @@ func run1(o *Options, undo string) error {
 		forgetZuinRestore(home)
 		refreshIconTheme(home, icons)
 		unlock()
-		show("已移除套件程式；字典、個人詞庫、診斷紀錄與備份保留。")
+		if product.Zigen {
+			show("已移除套件程式；字典、診斷紀錄與備份保留。")
+		} else {
+			show("已移除套件程式；字典、個人詞庫、診斷紀錄與備份保留。")
+		}
 		if len(retained) > 0 {
 			show("本機曾修改，保留：%s", strings.Join(retained, ", "))
 		}
@@ -176,7 +184,7 @@ func run1(o *Options, undo string) error {
 	if err = RuntimeCheck(bundle, r); err != nil {
 		return err
 	}
-	show("已驗證靈犀注音 %s（%s）", r.Version, r.Channel)
+	show("已驗證"+product.Name+" %s（%s）", r.Version, r.Channel)
 	if o.Action != "install" {
 		return nil
 	}
@@ -217,22 +225,32 @@ func run1(o *Options, undo string) error {
 			_, known = reportFcitxAddon(o.Home, 3*time.Second)
 		}
 	}
-	ibus := isFile(filepath.Join(o.Home, optionalDst("bin/0c-ibus")))
+	ibus := isFile(filepath.Join(o.Home, optionalDst("bin/"+product.ID+"-ibus")))
+	// done 說明接下來要做什麼；靈犀字根沒有個人詞庫，只說後半句。
+	done := func(mark, next string) {
+		if product.Zigen {
+			if next != "" {
+				show("%s", next)
+			}
+			return
+		}
+		show("個人詞庫已保留%s%s", mark, next)
+	}
 	switch {
 	case getenv("ZC_INPUT_SETUP") == "1":
-		show("個人詞庫已保留。") // 0c-update 接著設定輸入法框架並說明下一步
+		done("。", "") // 0c-update 接著設定輸入法框架並說明下一步
 	case getenv("ZC_SHELL_UNUSED") == "1":
-		show("個人詞庫已保留。登出再登入後生效。")
+		done("。", "登出再登入後生效。")
 	case getenv("ZC_MANAGED_RELOAD") == "1":
-		show("個人詞庫已保留，更新器將重新載入輸入法並核對生效。")
+		done("，", "更新器將重新載入輸入法並核對生效。")
 	case ibus && isFile(filepath.Join(o.Home, ibusComponent)):
-		show("個人詞庫已保留。下次登入（或重新選用 IBus 的「靈犀注音」）後載入新版。")
+		done("。", "下次登入（或重新選用 IBus 的"+product.Methods+"）後載入新版。")
 	case known:
-		show("個人詞庫已保留。")
+		done("。", "")
 	default:
-		show("個人詞庫已保留。重新啟動 Fcitx5 或下次登入後載入新版。")
+		done("。", "重新啟動 Fcitx5 或下次登入後載入新版。")
 		if ibus && !which("fcitx5") {
-			show("使用 IBus（例如 Ubuntu／GNOME）：執行 %s register", filepath.Join(o.Home, optionalDst("bin/0c-ibus")))
+			show("使用 IBus（例如 Ubuntu／GNOME）：執行 %s register", filepath.Join(o.Home, optionalDst("bin/"+product.ID+"-ibus")))
 		}
 	}
 	return nil

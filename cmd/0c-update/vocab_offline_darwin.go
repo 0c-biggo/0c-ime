@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 func offlineEngine(base string) (string, string) {
@@ -11,5 +12,5 @@ func offlineEngine(base string) (string, string) {
 		return exe, data
 	}
 	app := installedApp()
-	return filepath.Join(app, "Contents/MacOS/0c-server"), filepath.Join(app, "Contents/Resources/data")
+	return filepath.Join(app, "Contents/MacOS/"+product.ID+"-server"), filepath.Join(app, "Contents/Resources/data")
 }

@@ -22,7 +22,7 @@ final class EngineConnection {
     /// A fresh controller has no connection; an existing one uses a nonblocking
     /// EOF probe. Do not consume or close the old session here:
     /// handle() must still report disconnection so composition recovery runs.
-    private var needsCapabilitiesProbe: Bool {
+    var closed: Bool {
         guard fd >= 0 else { return true }
         var byte: UInt8 = 0
         let count = Darwin.recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT)
@@ -34,7 +34,7 @@ final class EngineConnection {
     /// ask the replacement engine over a separate, short-lived connection.
     /// This never retries an uncertain input request or changes its session ID.
     func replacementInfo() -> [String: String]? {
-        guard needsCapabilitiesProbe else { return nil }
+        guard closed else { return nil }
         let probe = EngineConnection(path: path, timeout: 0.05, start: start)
         defer { probe.disconnect() }
         return try? probe.call(Envelope(op: "health")).info
@@ -150,6 +150,8 @@ final class EngineConnection {
         } catch EngineError.disconnected where !reused {
             disconnect()
             throw EngineError.unavailable
+        } catch EngineError.rejected(let message) {
+            throw EngineError.rejected(message) // 引擎有回覆，連線還能用
         } catch {
             disconnect()
             throw error
@@ -183,7 +185,17 @@ final class EngineSession {
         self.connection = connection
         self.inputAllowed = inputAllowed
     }
-    func reset() { id = nil; digitPassed = false; connection.disconnect() }
+    func reset() { id = nil; digitPassed = false; refused = false; connection.disconnect() }
+
+    private(set) var kind = InputKind.current
+    /// 這條連線的引擎開不了 `kind`：按鍵一律交還 App，不用注音代打。連線保留著，引擎換掉（連線被關）就重新確認。
+    private(set) var refused = false
+    /// 換成另一種輸入法：下一個按鍵開新的 session。呼叫端先送出組字。
+    func use(_ next: InputKind) {
+        guard next != kind else { return }
+        reset()
+        kind = next
+    }
     /// 核心記著「游標前一個字是阿拉伯數字」（#337）：上一個交還 App 的按鍵是數字，或外殼在開始組字時讀到數字（digit_before）。
     /// 之後不經過核心的事（快捷鍵、App 結束組字＝點到別處）時游標可能已經離開數字，見 forgetDigit。
     private(set) var digitPassed = false
@@ -217,7 +229,8 @@ final class EngineSession {
     // 引擎是否認得 0.2.0 的 Shift＋←／→、Shift＋⌫ 等鍵名（#123，info 的 vocab_keys）。只從 open 與 health 的回覆更新，
     // 不為按鍵另外查詢；設定套用會重啟引擎，下一次 open 就拿到新值。舊引擎沒有這個欄位，視為 false。
     private static var vocabKeysSetting = false
-    var vocabKeys: Bool { Self.vocabKeysSetting }
+    /// 背景的 health 一律回報注音的值；倉頡與速成不學詞，沒有這些鍵。其餘設定各種類相同。
+    var vocabKeys: Bool { kind == .zhuyin && Self.vocabKeysSetting }
     private static var styleShiftSpaceSetting = false
     var styleShiftSpace: Bool { refreshCapabilities(); return Self.styleShiftSpaceSetting }
     private static var styleCapsLowerSetting = false
@@ -261,12 +274,12 @@ final class EngineSession {
     private static var settingsKnown = false
 
     /// 只在主執行緒呼叫：open 的回覆，以及選單的背景 health（ModelStatusMonitor）都經過這裡。
-    static func update(from info: [String: String]) {
+    static func update(from info: [String: String], kind: InputKind = .zhuyin) {
         let toggle = ShiftToggleSetting(info: info)
         leftShiftSetting = toggle.left
         rightShiftSetting = toggle.right
         shiftTapLimitSetting = toggle.tapLimit
-        vocabKeysSetting = info["vocab_keys"] == "true"
+        if kind == .zhuyin { vocabKeysSetting = info["vocab_keys"] == "true" }
         let shiftSpace = info["input_style_shift_space"] ?? "disabled"
         styleShiftSpaceSetting = !shiftSpace.isEmpty && shiftSpace != "disabled"
         styleCapsLowerSetting = info["input_style_caps_letter"] == "lower"
@@ -304,9 +317,9 @@ final class EngineSession {
         do {
             try requireOrdinaryInput()
             if id == nil {
-                let reply = try connection.call(Envelope(op: "open", version: 0))
+                let reply = try open()
                 let opened = reply.session
-                if let info = reply.info { Self.update(from: info) }
+                if let info = reply.info { Self.update(from: info, kind: kind) }
                 id = opened
                 if contextEnabled, let opened {
                     try requireOrdinaryInput()
@@ -327,7 +340,27 @@ final class EngineSession {
                 digitPassed = false // 核心送出或放棄組字時已經清掉
             }
             return snapshot
+        } catch EngineError.kindUnavailable {
+            throw EngineError.kindUnavailable // 留著連線：斷了才知道引擎換過
         } catch { reset(); throw error }
+    }
+
+    private func open() throws -> Reply {
+        if refused {
+            guard connection.closed else { throw EngineError.kindUnavailable }
+            reset()
+        }
+        do {
+            let reply = try connection.call(Envelope(op: "open", version: 0, kind: kind.wire))
+            // 舊引擎不認得 kind，會開成注音而且不回報 input_kind。
+            guard kind != .zhuyin, reply.info?["input_kind"] != kind.wire else { return reply }
+            _ = try connection.call(Envelope(op: "close", session: reply.session))
+        } catch EngineError.rejected(let message) {
+            guard kind != .zhuyin else { throw EngineError.rejected(message) }
+        }
+        refused = true
+        Product.log("this engine cannot open %@", kind.rawValue)
+        throw EngineError.kindUnavailable
     }
 
     private func requireOrdinaryInput() throws {
@@ -340,12 +373,11 @@ final class EngineSession {
 final class EngineHost {
     static let shared = EngineHost()
     private var process: Process?
-    private let home = FileManager.default.homeDirectoryForCurrentUser
-    private var support: URL { home.appendingPathComponent("Library/Application Support/0c") }
-    private var runtime: URL { home.appendingPathComponent("Library/Caches/0c") }
+    private let personal = Product.dataURL("user.json")
+    private let socket = Product.engineSocket
 
     func session(inputAllowed: @escaping () -> Bool) -> EngineSession {
-        EngineSession(connection: EngineConnection(path: runtime.appendingPathComponent("engine.sock").path) {
+        EngineSession(connection: EngineConnection(path: socket.path) {
             try self.launch()
         }, inputAllowed: inputAllowed)
     }
@@ -353,24 +385,24 @@ final class EngineHost {
     private func launch() throws {
         if process?.isRunning == true { return }
         let fm = FileManager.default
-        for directory in [support, runtime] {
+        for directory in [personal, socket].map({ $0.deletingLastPathComponent() }) {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true,
                                    attributes: [.posixPermissions: 0o700])
         }
         guard let resources = Bundle.main.resourceURL,
-              let executable = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("0c-server") else {
+              let executable = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(Product.id + "-server") else {
             throw EngineError.unavailable
         }
         let p = Process()
         p.executableURL = executable
         p.arguments = ["-data", resources.appendingPathComponent("data").path,
-                       "-user", support.appendingPathComponent("user.json").path,
-                       "-socket", runtime.appendingPathComponent("engine.sock").path,
+                       "-user", personal.path,
+                       "-socket", socket.path,
                        "-idle-exit", "300s"]
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.standardError
-        NSLog("0c: starting engine")
+        Product.log("starting engine")
         try p.run()
         process = p
     }

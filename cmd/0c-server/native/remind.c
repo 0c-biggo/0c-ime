@@ -3,6 +3,7 @@
 #ifdef __linux__
 #include "digest.h"
 #include "files.h"
+#include "product.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -131,7 +132,7 @@ static void run(char *path, bool committed) {
             !posix_spawn_file_actions_addopen(&a,STDIN_FILENO,"/dev/null",O_RDONLY,0) &&
             !posix_spawn_file_actions_addopen(&a,STDOUT_FILENO,"/dev/null",O_WRONLY,0)) {
             int err=posix_spawn(&pid,path,&a,&attr,args,environ);
-            if (err) fprintf(stderr,"0c-server: 無法檢查模型 %s\n",strerror(err));
+            if (err) fprintf(stderr,ZC_PRODUCT_ID "-server: 無法檢查模型 %s\n",strerror(err));
             else while (waitpid(pid,NULL,0)<0 && errno==EINTR) {}
         }
         posix_spawnattr_destroy(&attr);
@@ -147,10 +148,10 @@ typedef struct {
 
 static void *check(void *arg) {
     request *r=arg;
-    char *root=zc_pack_path(r->home,".local/share/zuin/models");
+    char *root=zc_pack_path(r->home,ZC_PRODUCT_LINUX_DATA "/models");
     if (root && zc_remind_check(root,r->dictionary,time(NULL))) {
-        char *paths[]={zc_pack_path(r->home,".local/share/zuin/bin/0c-update"),
-                       zc_pack_path(r->home,".local/bin/0c-update"),ZC_SYSTEM_LIBEXECDIR "/0c-update"};
+        char *paths[]={zc_pack_path(r->home,ZC_PRODUCT_LINUX_DATA "/bin/0c-update"),
+                       zc_pack_path(r->home,".local/bin/" ZC_PRODUCT_ID "-update"),ZC_SYSTEM_LIBEXECDIR "/" ZC_PRODUCT_ID "-update"};
         for (int i=0; i<3; ++i) {
             if (!regular(paths[i]) || access(paths[i],X_OK)) continue;
             run(paths[i],r->committed);

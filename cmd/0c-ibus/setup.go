@@ -16,16 +16,19 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 const (
-	componentFile = ".local/share/ibus/component/0c.xml"
-	componentEnv  = ".config/environment.d/91-0c-ibus.conf"
-	gtkModuleEnv  = ".config/environment.d/92-0c-ibus-gtk.conf"
-	qtModuleEnv   = ".config/environment.d/93-0c-ibus-qt.conf"
+	componentFile = ".local/share/ibus/component/" + product.ID + ".xml"
+	componentEnv  = ".config/environment.d/91-" + product.ID + "-ibus.conf"
+	gtkModuleEnv  = ".config/environment.d/92-" + product.ID + "-ibus-gtk.conf"
+	qtModuleEnv   = ".config/environment.d/93-" + product.ID + "-ibus-qt.conf"
 	registryCache = ".cache/ibus/bus/registry"
-	inputSource   = "('ibus', '" + engineName + "')"
 )
+
+func inputSource(engine string) string { return "('ibus', '" + engine + "')" }
 
 func componentPath(home string) string {
 	return "/usr/share/ibus/component:" + filepath.Join(home, ".local/share/ibus/component")
@@ -73,23 +76,33 @@ func systemLayout() string {
 	return layout
 }
 
-// withSource 把靈犀注音加到 GNOME 輸入來源清單最後；已經在清單裡就不動。清單是空的時候 GNOME
-// 以系統鍵盤配置為唯一來源，先把它放進清單，才能切回原本的鍵盤。
+// withSource 把靈犀注音加到 GNOME 輸入來源清單最後，已經有就不動。
 func withSource(cur, layout string) string {
-	if strings.Contains(cur, inputSource) {
+	return withEngine(cur, layout, product.InputMethods[0].IBus)
+}
+
+// withEngine 把 engine 加到清單最後，已經有就不動。清單是空的時候 GNOME 以系統鍵盤配置為唯一來源，
+// 先把它放進清單，才能切回原本的鍵盤。
+func withEngine(cur, layout, engine string) string {
+	source := inputSource(engine)
+	if strings.Contains(cur, source) {
 		return cur
 	}
 	body := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(cur, "@a(ss) "), "["), "]"))
 	if body == "" {
-		return "[('xkb', '" + layout + "'), " + inputSource + "]"
+		return "[('xkb', '" + layout + "'), " + source + "]"
 	}
-	return "[" + body + ", " + inputSource + "]"
+	return "[" + body + ", " + source + "]"
 }
 
 func withoutSource(cur string) string {
-	next := strings.ReplaceAll(cur, ", "+inputSource, "")
-	next = strings.ReplaceAll(next, inputSource+", ", "")
-	return strings.ReplaceAll(next, inputSource, "")
+	for _, m := range product.InputMethods {
+		source := inputSource(m.IBus)
+		for _, old := range []string{", " + source, source + ", ", source} {
+			cur = strings.ReplaceAll(cur, old, "")
+		}
+	}
+	return cur
 }
 
 func register(want map[string]bool) error {
@@ -110,7 +123,7 @@ func register(want map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	env := "# 讓 ibus-daemon 也讀使用者目錄的靈犀注音元件（系統元件仍在 /usr/share/ibus/component）。\n" +
+	env := "# 讓 ibus-daemon 也讀使用者目錄的" + product.Name + "元件（系統元件仍在 /usr/share/ibus/component）。\n" +
 		"IBUS_COMPONENT_PATH=/usr/share/ibus/component:${HOME}/.local/share/ibus/component\n"
 	envChanged, err := writeFile(filepath.Join(home, componentEnv), env)
 	if err != nil {
@@ -131,7 +144,7 @@ func register(want map[string]bool) error {
 	if registered && !changed && !envChanged && !sessionChanged && !cacheChanged {
 		// 重跑安裝（修復排程）：已登錄且沒有變更時不重啟 IBus（會丟掉各程式正在組的字），
 		// 也不把使用者自己移掉的輸入來源加回去。
-		fmt.Println("靈犀注音已登錄在 IBus。")
+		fmt.Println(product.Name + "已登錄在 IBus。")
 		reloginNote(relogin)
 		return nil
 	}
@@ -140,15 +153,17 @@ func register(want map[string]bool) error {
 	for _, n := range restartIBus(home, true) {
 		fmt.Println(n)
 	}
-	addSource()
-	fmt.Print("已登錄靈犀注音到 IBus。")
-	if sourceSchema() != "" {
+	if !product.Zigen { // 倉頡、速成由使用者在設定程式選要加哪一種
+		addSource()
+	}
+	fmt.Print("已登錄" + product.Name + "到 IBus。")
+	if sourceSchema() != "" && !product.Zigen {
 		fmt.Print("以 Super+空白鍵切換輸入來源。")
 	}
 	fmt.Println()
 	if !gnome() && !needsSessionRC() {
 		// 不是 Debian 系的 Xsession：不知道桌面從哪裡取得環境，請使用者自己加。
-		fmt.Println("若重新登入後切換不到靈犀注音，請在登入時的環境設定 IBUS_COMPONENT_PATH=" + componentPath(home) + "（例如 ~/.xprofile）。")
+		fmt.Println("若重新登入後切換不到" + product.Name + "，請在登入時的環境設定 IBUS_COMPONENT_PATH=" + componentPath(home) + "（例如 ~/.xprofile）。")
 	}
 	reloginNote(relogin)
 	return nil
@@ -160,7 +175,7 @@ func unregister() error {
 	home := os.Getenv("HOME")
 	component := filepath.Join(home, componentFile)
 	if b, err := os.ReadFile(component); err == nil && !strings.Contains(string(b), "<name>"+componentName+"</name>") {
-		return fmt.Errorf("%s 不是靈犀注音的元件檔，保留不動", component)
+		return fmt.Errorf("%s 不是"+product.Name+"的元件檔，保留不動", component)
 	}
 	removeSource()
 	if err := removeToolkits(home); err != nil {
@@ -181,6 +196,6 @@ func unregister() error {
 	for _, n := range restartIBus(home, false) {
 		fmt.Println(n)
 	}
-	fmt.Println("已從 IBus 移除靈犀注音；GTK／Qt 輸入設定在重新登入後還原。")
+	fmt.Println("已從 IBus 移除" + product.Name + "；GTK／Qt 輸入設定在重新登入後還原。")
 	return nil
 }

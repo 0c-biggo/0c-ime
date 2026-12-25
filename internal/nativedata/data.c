@@ -10,8 +10,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct { zc_dictionary bytes; zc_lexicon *lex; bool tried; } root_words;
+
 struct zc_data {
     zc_dictionary lex_bytes, lm_bytes, english_bytes;
+    root_words quick, cangjie;
+    char *roots; // 字根詞庫的子目錄
     zc_lexicon *lex;
     zc_lm *lm;
     zc_english *english;
@@ -34,9 +38,14 @@ void zc_data_close(zc_data *p) {
     zc_english_free(p->english);
     zc_lm_close(p->lm);
     zc_lex_close(p->lex);
+    zc_lex_close(p->quick.lex);
+    zc_lex_close(p->cangjie.lex);
+    free(p->roots);
     zc_dictionary_close(&p->english_bytes);
     zc_dictionary_close(&p->lm_bytes);
     zc_dictionary_close(&p->lex_bytes);
+    zc_dictionary_close(&p->quick.bytes);
+    zc_dictionary_close(&p->cangjie.bytes);
     free(p->version);
     free(p);
 }
@@ -106,6 +115,37 @@ static bool chinese(zc_data *p, const char *dir, const char **failed) {
     }
     yyjson_doc_free(doc);
     return p->lm!=NULL;
+}
+
+// 只試一次，之後每個輸入框共用結果。
+static const zc_lexicon *root_lexicon(const zc_data *p, root_words *w, const char *name) {
+    if (w->tried) return w->lex;
+    w->tried=true;
+    if (zc_pack_optional_dir(p->roots)!=ZC_DIR_PRESENT) return NULL;
+    size_t size;
+    char *text=zc_pack_read(p->roots,"manifest.json",64u<<10,true,&size);
+    yyjson_doc *doc=text ? yyjson_read(text,size,0) : NULL;
+    free(text);
+    if (!doc) return NULL;
+    json *m=yyjson_doc_get_root(doc), *format=yyjson_obj_get(m,"format");
+    const uint8_t *raw=yyjson_is_uint(format) && yyjson_get_uint(format)==1 ?
+        read_binary(p->roots,name,yyjson_obj_get(m,"files"),false,&w->bytes,&size) : NULL;
+    yyjson_doc_free(doc);
+    if (raw) w->lex=zc_lex_open(raw,size);
+    if (w->lex && !zc_lex_roots(w->lex)) {
+        zc_lex_close(w->lex);
+        w->lex=NULL;
+    }
+    if (w->lex) zc_dictionary_ready(&w->bytes);
+    else zc_dictionary_close(&w->bytes);
+    return w->lex;
+}
+
+const zc_lexicon *zc_data_quick(zc_data *p) { return root_lexicon(p,&p->quick,"quick.bin"); }
+const zc_lexicon *zc_data_cangjie(zc_data *p) { return root_lexicon(p,&p->cangjie,"cangjie.bin"); }
+
+bool zc_data_roots_ok(zc_data *p) {
+    return zc_pack_optional_dir(p->roots)==ZC_DIR_ABSENT || (zc_data_quick(p) && zc_data_cangjie(p));
 }
 
 static bool nonempty(json *field) {
@@ -219,7 +259,8 @@ zc_data *zc_data_open(const char *dir, const char **failed) {
         char *path=zc_pack_path(dir,"english");
         bool ok=english(p,path,&error);
         free(path);
-        if (ok) {
+        p->roots=zc_pack_path(dir,"zigen");
+        if (ok && p->roots) {
             zc_dictionary_ready(&p->lex_bytes);
             zc_dictionary_ready(&p->lm_bytes);
             zc_dictionary_ready(&p->english_bytes);

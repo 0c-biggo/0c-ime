@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 type toolkit struct {
@@ -50,7 +52,7 @@ var toolkits = []toolkit{
 // etcDir 是系統設定目錄；測試換成暫存目錄。
 var etcDir = "/etc"
 
-const disabledMark = "# 已停用：0c-ibus register -%s=false。重跑 register -%s=true 才恢復。\n"
+const disabledMark = "# 已停用：" + product.ID + "-ibus register -%s=false。重跑 register -%s=true 才恢復。\n"
 
 func (t toolkit) setting() string {
 	return "# " + t.comment + "\n" + t.name + "=" + t.value + "\n"
@@ -167,7 +169,7 @@ func removeToolkits(home string) error {
 		if err := os.Remove(filepath.Join(home, t.file)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if enabled && t.userSetting(home, false) == "" {
+		if enabled && !otherRegistered(home) && t.userSetting(home, false) == "" {
 			exec.Command("systemctl", "--user", "unset-environment", t.name).Run()
 		}
 	}
@@ -189,7 +191,7 @@ func syncRegisteredToolkits() error {
 	if fixed, err := syncCacheDropIns(home, true); err != nil {
 		return err
 	} else if fixed {
-		fmt.Println("已讓 IBus 讀取靈犀注音的元件，重新登入後生效。")
+		fmt.Println("已讓 IBus 讀取" + product.Name + "的元件，重新登入後生效。")
 	}
 	// 0.2.6 以前在 Cinnamon 等 X11 桌面登錄時沒寫 ~/.xsessionrc，也沒加輸入來源，IBus 一直列不出靈犀注音
 	// （#237）：第一次補上時一併刪掉不含使用者目錄的登錄快取並加入輸入來源，重新登入後生效。不重啟 IBus。
@@ -198,8 +200,10 @@ func syncRegisteredToolkits() error {
 		return err
 	}
 	os.Remove(filepath.Join(home, registryCache))
-	addSource()
-	fmt.Println("已把靈犀注音的 IBus 元件路徑加入 ~/.xsessionrc，重新登入後生效。")
+	if !product.Zigen {
+		addSource()
+	}
+	fmt.Println("已把" + product.Name + "的 IBus 元件路徑加入 ~/.xsessionrc，重新登入後生效。")
 	return nil
 }
 

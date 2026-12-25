@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "Zuin Windows 外殼（TSF DLL 與 ui 程式）共用：使用者 SID、管道名稱、候選窗訊息"
 
+# zigen：靈犀字根（docs/zigen-product.md）；名稱見 src/product.rs。
+[features]
+zigen = []
+
 [dependencies]
 windows = { version = "=0.61.3", features = [
     "Win32_Foundation",

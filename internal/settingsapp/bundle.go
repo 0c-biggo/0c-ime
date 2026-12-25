@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -110,7 +111,7 @@ var (
 // `user.uid.<uid>.` 是系統保留給該使用者的名稱空間，只有同一個使用者（或 root）能送出，別的帳號切不動這個人的視窗。
 // 通知不帶資料，頁面寫在名稱裡，所以設定程式只認白名單內的幾個名稱。與 platforms/settings 的 navigate_notification 一致。
 func NavigateNotification(uid int, page string) string {
-	return fmt.Sprintf("user.uid.%d.com.biggo.0c.settings.page.%s", uid, Page(page))
+	return fmt.Sprintf("user.uid.%d."+product.SettingsID+".page.%s", uid, Page(page))
 }
 
 // LaunchApp 以 LaunchServices 啟動 .app：已經在執行時，系統直接把它帶到前景（macOS 允許，不受 Wayland 那種

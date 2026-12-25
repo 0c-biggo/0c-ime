@@ -6,6 +6,11 @@ cmd/0c-update/api.go 的 apiView 相同；其他指令（status、settings、set
 所以總覽、側欄與入口（features.vocab，0.2.0 起恆為 true）走的是真契約。每個詞彙指令記一行到 FAKE_LOG，
 測試據此確認畫面確實呼叫了什麼。
 
+靈犀字根的「倉頡與速成」（#433）：設了 FAKE_INPUT_METHODS（狀態檔）時 input-methods 由這裡依契約回應：
+  {"added":["quick"],"note":"","add":"ok|pending|fail","query":"ok|fail","package_manager":false}
+  add=pending：回覆 note 但清單還沒列出來；fail：加入失敗。query=fail：查不到清單。
+  package_manager：status 回報由系統套件管理員更新。
+
 測試另外直接執行：
   fake-update.py --init STATE empty|full|ai|english [old]  建立初始狀態（english：漢字詞夾英文詞，#146；
                                                  old：模擬還沒有 features.vocab 的舊版 0c-update，入口要藏起來）
@@ -571,8 +576,38 @@ def models(args):
     return 0
 
 
+INPUT_METHODS = os.environ.get('FAKE_INPUT_METHODS', '')
+INPUT_METHOD_NAMES = {'cangjie': '靈犀倉頡', 'quick': '靈犀速成'}
+
+
+def input_methods(args):
+    log({'op': 'input-methods', 'args': args})
+    with open(INPUT_METHODS, encoding='utf-8') as f:
+        state = json.load(f)
+
+    def fail(message):
+        print(json.dumps({'schema': 1, 'ok': False, 'error': {'code': 'io', 'message': message}}, ensure_ascii=False))
+        return 1
+    note = ''
+    if args[:1] == ['add']:
+        if state.get('add') == 'fail':
+            return fail(state.get('note') or '系統拒絕了這個變更')
+        note = state.get('note', '')
+        if state.get('add', 'ok') == 'ok' and args[1] not in state['added']:
+            state['added'].append(args[1])
+            with open(INPUT_METHODS, 'w', encoding='utf-8') as f:
+                json.dump(state, f, ensure_ascii=False)
+    if state.get('query') == 'fail':
+        return fail('讀不到輸入法清單')
+    methods = [{'kind': k, 'name': n, 'added': k in state['added']} for k, n in INPUT_METHOD_NAMES.items()]
+    print(json.dumps({'schema': 1, 'ok': True, 'input_methods': methods, 'note': note}, ensure_ascii=False))
+    return 0
+
+
 def main():
     argv = sys.argv[1:]
+    if argv[:1] == ['input-methods'] and INPUT_METHODS:
+        return input_methods(argv[1:])
     if argv[:1] == ['--models']:
         models_init(argv[1], argv[2])
         return 0
@@ -622,6 +657,10 @@ def main():
         if load().get('engine', True):
             out['runtime'] = dict(out.get('runtime') or {}, state='running', version='0.2.0-dev.125',
                                   selection_state='ready', punctuation_state='disabled_by_setting')
+        if INPUT_METHODS:
+            with open(INPUT_METHODS, encoding='utf-8') as f:
+                if json.load(f).get('package_manager'):
+                    out['updates'] = 'package-manager'
         print(json.dumps(out, ensure_ascii=False))
         return 0
     os.execv(real, [real] + argv)

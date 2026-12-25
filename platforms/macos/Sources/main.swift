@@ -14,6 +14,12 @@ if arguments.count == 3, arguments[1] == "--query-input-source" {
 if arguments.count == 3, arguments[1] == "--inspect-input-source" {
     exit(InputSourceSetup.inspect(appPath: arguments[2]))
 }
+if arguments.count == 3, arguments[1] == "--input-methods" {
+    exit(InputSourceSetup.listMethods(appPath: arguments[2]))
+}
+if arguments.count == 4, arguments[1] == "--add-input-method" {
+    exit(InputSourceSetup.addMethod(appPath: arguments[2], kind: arguments[3]))
+}
 if arguments.count == 3, arguments[1] == "--update-agent" {
     exit(UpdateAgent.run(arguments[2]))
 }
@@ -31,7 +37,7 @@ let bundle = Bundle.main
 guard let name = bundle.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String,
       let identifier = bundle.bundleIdentifier,
       let server = IMKServer(name: name, bundleIdentifier: identifier) else {
-    fatalError("Cannot initialize 0c InputMethodKit server")
+    fatalError("Cannot initialize \(Product.id) InputMethodKit server")
 }
 // #194：以 open -j 隱藏啟動時整個 App 是隱藏的，候選窗不會上螢幕；啟動完成就解除隱藏（不搶前景）。
 NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification, object: application, queue: .main) { _ in

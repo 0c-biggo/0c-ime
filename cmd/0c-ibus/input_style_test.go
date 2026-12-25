@@ -30,6 +30,9 @@ func TestHorizontalStyleLookupTable(t *testing.T) {
 	if table.Orientation != 0 || table.Cursor != 1 {
 		t.Fatalf("horizontal table = %#v", table)
 	}
+	if !table.CursorVisible || newLookupTable([]string{"甲"}, []string{"1"}, -1).Value().(ibusLookupTable).CursorVisible {
+		t.Error("沒有反白（-1）時不顯示游標")
+	}
 	if newLookupTable([]string{"甲"}, []string{"1"}, 0).Value().(ibusLookupTable).Orientation != orientationVertical {
 		t.Fatal("legacy orientation changed")
 	}

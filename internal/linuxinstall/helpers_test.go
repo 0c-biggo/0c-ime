@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // repoRoot 是 repo 根目錄（測試從 internal/linuxinstall 執行）。
@@ -44,15 +46,15 @@ func newFixture(t *testing.T) *fixture {
 	root := t.TempDir()
 	f := &fixture{t: t, root: root, bundle: filepath.Join(root, "bundle"), home: filepath.Join(root, "home")}
 	must(t, os.Mkdir(f.home, 0o755))
-	for _, p := range append(append([]pair{}, payload...), pair{"install.py", ""}) {
+	for _, p := range payload {
 		path := filepath.Join(f.bundle, p.src)
 		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		must(t, os.WriteFile(path, []byte("new "+p.src), 0o644))
 	}
-	conf, err := os.ReadFile(filepath.Join(repoRoot(t), "platforms/linux-fcitx5/0c-addon.conf"))
+	conf, err := os.ReadFile(filepath.Join(repoRoot(t), "platforms/linux-fcitx5", filepath.Base(addonConfSrc)))
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(f.bundle, addonConfSrc), conf, 0o644))
-	f.release = &Release{Schema: 1, Product: "0c", Version: "0.1.0-beta.1", Channel: "public-beta", Files: map[string]string{}}
+	f.release = &Release{Schema: 1, Product: product.ID, Version: "0.1.0-beta.1", Channel: "public-beta", Files: map[string]string{}}
 	f.rehash()
 	f.user = filepath.Join(f.home, userStore)
 	must(t, os.MkdirAll(filepath.Dir(f.user), 0o755))

@@ -16,6 +16,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 	"github.com/0c-biggo/0c-ime/internal/models"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 	"github.com/0c-biggo/0c-ime/internal/userlock"
 )
@@ -134,14 +135,16 @@ type settingsItem struct {
 }
 
 type settingsDoc struct {
-	Profiles       settings.ProfileView `json:"profiles"`
-	Schema         int                  `json:"schema"`
-	OK             bool                 `json:"ok"`
-	File           fileView             `json:"file"`
-	Engine         engineView           `json:"engine"`
-	Items          []settingsItem       `json:"items"`
-	PendingRestart bool                 `json:"pending_restart"`
-	Features       features             `json:"features"`
+	Product productView `json:"product"`
+	// Profiles 是輸入習慣；靈犀字根沒有，不帶這個欄位。
+	Profiles       *settings.ProfileView `json:"profiles,omitempty"`
+	Schema         int                   `json:"schema"`
+	OK             bool                  `json:"ok"`
+	File           fileView              `json:"file"`
+	Engine         engineView            `json:"engine"`
+	Items          []settingsItem        `json:"items"`
+	PendingRestart bool                  `json:"pending_restart"`
+	Features       features              `json:"features"`
 }
 
 // features 是 0.2.0 的介面入口（#128）。開發期間由內部開關控制，0.2.0 起恆為 true；設定程式與外殼仍依此
@@ -155,6 +158,12 @@ type features struct {
 	UpdateMode bool `json:"update_mode,omitempty"`
 	// UpdateNotes：0c-update notes -json（#410）；設定程式看到它才在更新頁列新版內容（不認得的舊版 0c-update 沒有這個命令）。
 	UpdateNotes bool `json:"update_notes,omitempty"`
+	// Models、Profiles：有沒有「模型」與「輸入習慣」。靈犀字根是 false（#433）；設定程式看到 false 才藏起來，
+	// 舊版 0c-update 沒有這兩個欄位時照樣顯示。
+	Models   bool `json:"models"`
+	Profiles bool `json:"profiles"`
+	// InputMethods：0c-update input-methods（#433，只有靈犀字根）；設定程式看到它才在總覽列「倉頡與速成」。
+	InputMethods bool `json:"input_methods,omitempty"`
 	// 引擎服務（#120，只在 status -json）：是否常駐（0.2.0 起恆為 true）、定義是否存在（installed／absent）與服務管理員的狀態。
 	EngineService      bool   `json:"engine_service,omitempty"`
 	EngineServiceState string `json:"engine_service_state,omitempty"`
@@ -162,7 +171,13 @@ type features struct {
 }
 
 func featuresOf() features {
-	return features{Vocab: true, PersonalReset: true, UpdateMode: true, UpdateNotes: true}
+	f := features{UpdateMode: true, UpdateNotes: true}
+	if product.Zigen {
+		f.InputMethods = true
+		return f
+	}
+	f.Vocab, f.PersonalReset, f.Models, f.Profiles = true, true, true, true
+	return f
 }
 
 // runningValues 把引擎 health 回報的啟動配置換成設定的命令列寫法；沒有回報的項目不出現。
@@ -337,7 +352,7 @@ func buildSettingsDoc(base string, dial autoupdate.Dialer) settingsDoc {
 	if err != nil {
 		file.Error = err.Error()
 	}
-	doc := settingsDoc{Schema: contractSchema, OK: true, File: file, Engine: engineView{State: "not_running"}, Features: featuresOf()}
+	doc := settingsDoc{Product: thisProduct, Schema: contractSchema, OK: true, File: file, Engine: engineView{State: "not_running"}, Features: featuresOf()}
 	var running map[string]string
 	info, up, herr := autoupdate.Health(dial)
 	switch {
@@ -347,11 +362,14 @@ func buildSettingsDoc(base string, dial autoupdate.Dialer) settingsDoc {
 		doc.Engine = engineView{State: "running", Version: info["version"]}
 		running = runningValues(info)
 	}
-	doc.Profiles = r.Settings.Profiles()
-	if up && herr == nil {
-		doc.Profiles.Running = info["input_profile"]
-		doc.Profiles.Pending = info["input_profile_fingerprint"] != "" && info["input_profile_fingerprint"] != r.Settings.ProfileFingerprint()
-		doc.PendingRestart = doc.Profiles.Pending
+	// 操作規則（style-*）引擎不逐項回報，以整份的指紋判斷有沒有套用；沒有輸入習慣可選的靈犀字根也一樣。
+	doc.PendingRestart = up && herr == nil && info["input_profile_fingerprint"] != "" && info["input_profile_fingerprint"] != r.Settings.ProfileFingerprint()
+	if !product.Zigen {
+		profiles := r.Settings.Profiles()
+		if up && herr == nil {
+			profiles.Running, profiles.Pending = info["input_profile"], doc.PendingRestart
+		}
+		doc.Profiles = &profiles
 	}
 	for _, it := range r.Settings.Items() {
 		item := settingsItem{Item: it}
@@ -378,7 +396,7 @@ type setOptions struct {
 	repair bool // 設定檔壞掉時改名保留，從預設值重新開始
 }
 
-const setUsage = "用法：0c-update set selection neural|statistical、set punctuation on|off、set document-context on|off、set mixed-input on|off、set english-autocomplete on|off、set left-shift on|off、set shift-tap-ms 200|300|400|500|600、set esc-clear on|off、set space-selects on|off、set candidate-cursor before|after、set advance-after-select on|off、set chinese-completion on|off、set right-accepts-rewrite on|off、set output-simplified on|off、set simplified-hotkey on|off、set ctrl-punctuation on|off、set shift-symbol-halfwidth off|on|all、set cjk-latin-space off|on|all、set zhuyin-error-hint on|off、set personal-learning on|off、set caps-lock-english on|off（Windows、Linux）、set mode-switch-hint on|off（macOS）、set candidate-size standard|large|extra-large（macOS、Windows）、set toneless on|off、set keyboard-layout standard|eten|hsu|pinyin|xiaohe、set fuzzy-z-zh|fuzzy-c-ch|fuzzy-s-sh|fuzzy-en-eng off|select|auto [鍵 值 ...] [-apply] [-notify] [-json] [-repair]"
+const setUsage = "用法：" + product.ID + "-update set selection neural|statistical、set punctuation on|off、set document-context on|off、set mixed-input on|off、set english-autocomplete on|off、set left-shift on|off、set shift-tap-ms 200|300|400|500|600、set esc-clear on|off、set space-selects on|off、set candidate-cursor before|after、set advance-after-select on|off、set chinese-completion on|off、set right-accepts-rewrite on|off、set output-simplified on|off、set simplified-hotkey on|off、set ctrl-punctuation on|off、set shift-symbol-halfwidth off|on|all、set cjk-latin-space off|on|all、set zhuyin-error-hint on|off、set personal-learning on|off、set caps-lock-english on|off（Windows、Linux）、set mode-switch-hint on|off（macOS）、set candidate-size standard|large|extra-large（macOS、Windows）、set toneless on|off、set keyboard-layout standard|eten|hsu|pinyin|xiaohe、set fuzzy-z-zh|fuzzy-c-ch|fuzzy-s-sh|fuzzy-en-eng off|select|auto [鍵 值 ...] [-apply] [-notify] [-json] [-repair]"
 
 func parseSetArgs(args []string) (setOptions, error) {
 	var o setOptions
@@ -406,6 +424,9 @@ func parseSetArgs(args []string) (setOptions, error) {
 		return o, usageError(err.Error())
 	}
 	if len(positional) < 2 || len(positional)%2 != 0 {
+		if product.Zigen {
+			return o, usageError(itemsUsage())
+		}
 		return o, usageError(setUsage)
 	}
 	for i := 0; i < len(positional); i += 2 {
@@ -471,7 +492,7 @@ func runSet(base string, dial autoupdate.Dialer, o setOptions, notice func(strin
 		if choosesToggleKey(runtime.GOOS, o.pairs) {
 			// 自己選了中英切換鍵：新版引擎啟動時不再把右 Shift 換成左右 Shift（#206）。
 			if err := settings.MarkBothShift(path); err != nil {
-				fmt.Fprintln(os.Stderr, "0c-update: 無法記下中英切換鍵的選擇：", err)
+				fmt.Fprintln(os.Stderr, product.ID+"-update: 無法記下中英切換鍵的選擇：", err)
 			}
 		}
 		return nil

@@ -10,6 +10,7 @@ import zipfile
 
 from linux_install_helpers import digest
 from package_release import valid_version
+from products import PRODUCTS
 
 
 def metadata(archive):
@@ -31,7 +32,7 @@ def metadata(archive):
     if len(PurePosixPath(name).parts) != 2 or name.startswith("/") or ".." in PurePosixPath(name).parts:
         raise ValueError("release.json 必須位於套件根目錄")
     release = json.loads(payload)
-    if release.get("schema") != 1 or release.get("product") != "0c" or not valid_version(release.get("version", "")):
+    if release.get("schema") != 1 or release.get("product") not in {p.id for p in PRODUCTS.values()} or not valid_version(release.get("version", "")):
         raise ValueError("不支援的套件版本資訊")
     if release.get("channel") not in ("public-beta", "internal-preview"):
         raise ValueError("未知通道")

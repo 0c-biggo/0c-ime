@@ -15,16 +15,33 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/userlock"
 )
 
-// MacApp 是套件內與安裝後的 App 名稱；LegacyMacApp 是 0.1.0-dev.21 以前的名稱，只用於升級與回復。
+// MacApp 是套件內與安裝後的 App 名稱；LegacyMacApp 是 0.1.0-dev.21 以前的名稱，只用於升級與回復，靈犀字根沒有（空字串）。
 const (
-	MacApp       = "0c.app"
-	LegacyMacApp = "Zuin.app"
+	MacApp       = product.MacApp
+	LegacyMacApp = product.MacLegacyApp
 )
 
-var macApps = []string{MacApp, LegacyMacApp}
+// MacApps 是這套產品用過的 App 名稱，目前的在最前面。
+var MacApps = func() []string {
+	if LegacyMacApp == "" {
+		return []string{MacApp}
+	}
+	return []string{MacApp, LegacyMacApp}
+}()
+
+// MacShell 是 App 裡輸入法程式的執行檔，與 App 同名（0c、0c-zigen、舊的 Zuin）。兩套同名的話，已發布的靈犀注音會把
+// 靈犀字根的當成自己還沒換掉的舊程式結束掉（0.9.7 以前只比對 .app/Contents/MacOS/0c 結尾）。
+func MacShell(app string) string {
+	exe := product.ID
+	if LegacyMacApp != "" && filepath.Base(app) == LegacyMacApp {
+		exe = strings.TrimSuffix(LegacyMacApp, ".app")
+	}
+	return filepath.Join(app, "Contents", "MacOS", exe)
+}
 
 // macRename、macSwap 是搬移與交換 App 的方式；測試換成會在每一步檢查 0c.app 是否還在的版本（#354）。
 var (
@@ -116,7 +133,13 @@ func verifyTree(dir string, files map[string]string) error {
 }
 
 // macBundleIDs 是靈犀注音 App 的 bundle ID；org.zuin.inputmethod.Zuin 是 0.1.0-dev.21 以前的 Zuin.app。
-var macBundleIDs = map[string]bool{"com.biggo.inputmethod.0c": true, "org.zuin.inputmethod.Zuin": true}
+var macBundleIDs = func() map[string]bool {
+	ids := map[string]bool{product.MacBundle: true}
+	if product.MacLegacyBundle != "" {
+		ids[product.MacLegacyBundle] = true
+	}
+	return ids
+}()
 
 var plistBundleID = regexp.MustCompile(`<key>\s*CFBundleIdentifier\s*</key>\s*<string>([^<]*)</string>`)
 
@@ -271,14 +294,16 @@ func readMacReceipt(file string) (*MacReceipt, error) {
 	if err = json.Unmarshal(b, &r); err != nil {
 		return nil, err
 	}
-	if r.Schema != 1 || r.Product != "0c" || !validMacApp(r.App) {
+	if r.Schema != 1 || r.Product != product.ID || !validMacApp(r.App) {
 		return nil, fmt.Errorf("invalid installation receipt")
 	}
 	return &r, nil
 }
 
-// validMacApp：收據的 App 欄位只能是兩個已知名稱（空值為 Zuin.app），不能指到 Input Methods 以外。
-func validMacApp(name string) bool { return name == "" || name == MacApp || name == LegacyMacApp }
+// validMacApp：收據的 App 欄位只能是已知的名稱（空值為 Zuin.app，靈犀字根沒有），不能指到 Input Methods 以外。
+func validMacApp(name string) bool {
+	return name == MacApp || LegacyMacApp != "" && (name == "" || name == LegacyMacApp)
+}
 
 // newMacBackup 建立新的備份目錄並寫入目前的收據，回傳絕對路徑與相對於支援目錄的路徑。
 // 收據寫好之後由 pruneMacBackups 只留收據 previous 指到的那一份（#179）。
@@ -322,7 +347,7 @@ func backupApp(p MacPaths, current *MacReceipt) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return rel, moveAppsToBackup(p, dir, macApps...)
+	return rel, moveAppsToBackup(p, dir, MacApps...)
 }
 
 // placeApp 把 incoming（與 Input Methods 同一個卷宗的 0c.app）放到 Input Methods/0c.app，原本的 App（任一名稱）
@@ -333,7 +358,7 @@ func backupApp(p MacPaths, current *MacReceipt) (string, error) {
 // TextInputMenuAgent 可能正好在這時把輸入來源登記拿掉（#351）。交換失敗（不同卷宗、檔案系統不支援，或其他原因）時
 // 什麼都沒變，把 incoming 改名回來，退回先移走再放入。舊名 Zuin.app 與新版名稱不同，不能交換，照舊移入備份。
 func placeApp(p MacPaths, dir, incoming string) (swapped bool, err error) {
-	if err = moveAppsToBackup(p, dir, LegacyMacApp); err != nil {
+	if err = moveAppsToBackup(p, dir, MacApps[1:]...); err != nil {
 		return false, err
 	}
 	if fileIsDir(p.app()) {
@@ -425,7 +450,7 @@ func InstallMac(bundle, arch string, p MacPaths) (app string, changed error, err
 	if err != nil {
 		return "", nil, restore(err)
 	}
-	next := &MacReceipt{Schema: 1, Product: "0c", Version: release.Version, App: MacApp, Files: files, Previous: previous, Active: true, SessionASID: p.SessionASID}
+	next := &MacReceipt{Schema: 1, Product: product.ID, Version: release.Version, App: MacApp, Files: files, Previous: previous, Active: true, SessionASID: p.SessionASID}
 	if err = writeJSON(p.receipt(), next); err != nil {
 		// 交換過的再交換回來，原路徑一直有舊版；交換不回來時才先拿掉新版再放回。
 		if slot := filepath.Join(dir, MacApp); swapped && macSwap(slot, p.app()) == nil {
@@ -442,7 +467,7 @@ func InstallMac(bundle, arch string, p MacPaths) (app string, changed error, err
 // restoreApps 把備份目錄內的 App（任一名稱）放回 Input Methods。
 func restoreApps(p MacPaths, backup string) error {
 	var errs error
-	for _, name := range macApps {
+	for _, name := range MacApps {
 		saved := filepath.Join(p.Support, filepath.FromSlash(backup), name)
 		if _, e := os.Lstat(saved); e == nil {
 			if e = macRename(saved, p.appNamed(name)); e != nil {
@@ -526,7 +551,7 @@ func RollbackMac(p MacPaths) (MacRollback, error) {
 		return result, fmt.Errorf("no rollback receipt")
 	}
 	if p.PrepareRollback != nil && SafeName(current.Previous) && strings.HasPrefix(current.Previous, "backups/macos-") {
-		for _, name := range macApps {
+		for _, name := range MacApps {
 			if app := filepath.Join(p.Support, filepath.FromSlash(current.Previous), name); noLinks(app) == nil {
 				p.PrepareRollback(app)
 			}
@@ -546,7 +571,7 @@ func RollbackMac(p MacPaths) (MacRollback, error) {
 		if _, err = placeApp(p, dir, savedApp); err != nil {
 			return result, fmtJoin(err, restoreApps(p, back))
 		}
-	} else if err = moveAppsToBackup(p, dir, macApps...); err != nil {
+	} else if err = moveAppsToBackup(p, dir, MacApps...); err != nil {
 		return result, fmtJoin(err, restoreApps(p, back))
 	}
 	if err = restoreApps(p, saved); err != nil {
@@ -555,7 +580,7 @@ func RollbackMac(p MacPaths) (MacRollback, error) {
 	next := previous
 	if next == nil {
 		// 上一版沒有收據（原型或首次安裝前）：保留回復紀錄，讓這次回復也能撤回。
-		next = &MacReceipt{Schema: 1, Product: "0c", Version: "legacy", Files: map[string]string{}, Active: false}
+		next = &MacReceipt{Schema: 1, Product: product.ID, Version: "legacy", Files: map[string]string{}, Active: false}
 	}
 	next.Previous = back
 	if err = writeJSON(p.receipt(), next); err != nil {
@@ -568,7 +593,7 @@ func RollbackMac(p MacPaths) (MacRollback, error) {
 	if c, ok := restored.(*MacAppChanges); ok {
 		c.App = p.appNamed(next.appName()) // 提示放回後的位置
 	}
-	for _, name := range macApps {
+	for _, name := range MacApps {
 		if _, e := os.Lstat(p.appNamed(name)); e == nil {
 			result.App = p.appNamed(name)
 			break
@@ -587,7 +612,7 @@ func MacRollbackTarget(p MacPaths) (string, error) {
 	if current == nil || current.Previous == "" || !SafeName(current.Previous) {
 		return "", fmt.Errorf("no rollback receipt")
 	}
-	for _, name := range macApps {
+	for _, name := range MacApps {
 		saved := filepath.Join(p.Support, filepath.FromSlash(current.Previous), name)
 		if _, e := os.Lstat(saved); e == nil {
 			return saved, nil

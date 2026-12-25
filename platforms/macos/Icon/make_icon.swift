@@ -1,7 +1,9 @@
 // 產生選單列的輸入法圖示（範本圖：只有黑與透明，系統依選單列深淺自動上色）。
-// 用法：swift make_icon.swift <輸出.tiff> [預覽.png]
-// 比照系統輸入法圖示的橫向圓角方塊（22×16 pt，含 1x 與 2x）：左邊鏤空「注」，右邊鏤空「0c」。
+// 用法：swift make_icon.swift <字> <輸出.tiff> [預覽.png]
+// 比照系統輸入法圖示的橫向圓角方塊（22×16 pt，含 1x 與 2x）：左邊鏤空一個字（注、倉、速），右邊鏤空「0c」。
 import AppKit
+
+let args = CommandLine.arguments
 
 func draw(scale: CGFloat) -> NSBitmapImageRep {
     let w: CGFloat = 22, h: CGFloat = 16
@@ -15,7 +17,7 @@ func draw(scale: CGFloat) -> NSBitmapImageRep {
     NSColor.black.setFill()
     NSBezierPath(roundedRect: NSRect(x: 0.5, y: 0.5, width: w - 1, height: h - 1), xRadius: 3.5, yRadius: 3.5).fill()
     ctx.compositingOperation = .destinationOut
-    let main = NSAttributedString(string: "注", attributes: [
+    let main = NSAttributedString(string: args[1], attributes: [
         .font: NSFont(name: "PingFangTC-Semibold", size: 10.5) ?? NSFont.boldSystemFont(ofSize: 10.5),
         .foregroundColor: NSColor.black])
     let m = main.size()
@@ -28,12 +30,11 @@ func draw(scale: CGFloat) -> NSBitmapImageRep {
     return rep
 }
 
-let args = CommandLine.arguments
 let reps = [draw(scale: 1), draw(scale: 2)]
 let image = NSImage(size: NSSize(width: 22, height: 16))
 reps.forEach { image.addRepresentation($0) }
-try! image.tiffRepresentation(using: .lzw, factor: 0)!.write(to: URL(fileURLWithPath: args[1]))
-if args.count > 2 {
+try! image.tiffRepresentation(using: .lzw, factor: 0)!.write(to: URL(fileURLWithPath: args[2]))
+if args.count > 3 {
     // 預覽：放大 16 倍，左邊白底黑圖、右邊深底白圖（模擬淺色與深色選單列）
     let W: CGFloat = 352, H: CGFloat = 256
     let big = NSImage(size: NSSize(width: W, height: H))
@@ -51,5 +52,5 @@ if args.count > 2 {
     tinted.draw(in: NSRect(x: W, y: 0, width: W, height: H))
     out.unlockFocus()
     let rep = NSBitmapImageRep(data: out.tiffRepresentation!)!
-    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2]))
+    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[3]))
 }

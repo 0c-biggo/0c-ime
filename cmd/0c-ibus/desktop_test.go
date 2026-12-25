@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // x11Desktop 在 fakeDesktop 上換成 Debian 系 X11 桌面：有 ~/.xsessionrc 機制，ibus-daemon 不是 systemd
@@ -247,7 +249,7 @@ func TestInstallerUsesSameSessionMarkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := string(b)
+	src := strings.ReplaceAll(string(b), `" + product.ID + "`, product.ID)
 	begin := strings.SplitN(sessionBegin, "：", 2)[0] + "："
 	if !strings.Contains(src, `ibusSessionBegin = "`+begin+`"`) || !strings.Contains(src, `ibusSessionEnd   = "`+sessionEnd+`"`) {
 		t.Errorf("linuxinstall 的 ~/.xsessionrc 標記與 %q／%q 不同", begin, sessionEnd)

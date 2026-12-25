@@ -7,6 +7,7 @@ __pycache__/
 /build
 /data/lm/bigram
 /platforms/linux-fcitx5/build
+/platforms/linux-fcitx5/build-zigen
 /platforms/macos/build
 .env
 .env.*

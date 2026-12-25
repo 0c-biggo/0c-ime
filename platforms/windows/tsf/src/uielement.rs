@@ -30,7 +30,7 @@ use zuin_win_common::UiMessage;
 use crate::log::zlog;
 
 /// 本元件的識別碼（ITfUIElement::GetGUID）；宿主只用來分辨元件，不需要註冊。
-const ELEMENT_GUID: GUID = GUID::from_u128(0xda0ca60a_1a05_4b70_980d_a964070868e1);
+const ELEMENT_GUID: GUID = crate::guids::own(0xda0ca60a_1a05_4b70_980d_a964070868e1);
 const ALL_FLAGS: u32 =
     TF_CLUIE_DOCUMENTMGR | TF_CLUIE_COUNT | TF_CLUIE_SELECTION | TF_CLUIE_STRING | TF_CLUIE_PAGEINDEX | TF_CLUIE_CURRENTPAGE;
 

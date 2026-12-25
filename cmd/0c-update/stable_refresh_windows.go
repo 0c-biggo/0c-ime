@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -34,11 +35,11 @@ func retireOrphanSchedule() bool {
 		return false
 	}
 	if err := removeSchedule(); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update:", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update:", err)
 	}
 	switch removed, err := deleteTask(engineTaskName(), currentSID()); {
 	case err != nil:
-		fmt.Fprintln(os.Stderr, "0c-update: 登入啟動引擎的排程沒有移除：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 登入啟動引擎的排程沒有移除：", err)
 	case removed:
 		fmt.Println("已移除登入啟動引擎的排程")
 	}

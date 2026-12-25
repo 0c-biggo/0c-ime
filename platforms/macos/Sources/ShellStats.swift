@@ -8,8 +8,7 @@ import Foundation
 /// 寫進 ~/Library/Application Support/0c/input-method-stats.json，由 0c-update status -json -diagnostics
 /// 附在「匯出狀態」的 shell.input_method_stats。合併寫入：有變化後最多每 writeDelay 秒寫一次。
 final class ShellStats {
-    static let shared = ShellStats(path: FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/0c/input-method-stats.json"))
+    static let shared = ShellStats(path: Product.dataURL("input-method-stats.json"))
     static let fileName = "input-method-stats.json"
     static let maxApps = 20
 
@@ -48,7 +47,7 @@ final class ShellStats {
     private let uptime: () -> TimeInterval
     private var pending: Timer?
     // 原子寫檔會等 fsync。依序寫入，避免阻塞 IMKit 主執行緒或讓舊計數蓋過新計數。
-    let writer = DispatchQueue(label: "com.biggo.0c.shell-stats", qos: .utility)
+    let writer = DispatchQueue(label: Product.id + ".shell-stats", qos: .utility)
 
     init(path: URL, now: @escaping () -> Date = Date.init, writeDelay: TimeInterval = 5,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {

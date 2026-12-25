@@ -233,7 +233,7 @@ type CandidateList struct {
 	Pages  int             `json:"pages"`
 	Start  int             `json:"start"`  // 候選對應的組字起點
 	Length int             `json:"length"` // 替換格數；0 表示插入符號或選取未完成注音
-	// Highlight 是反白的候選在 Items 裡的索引；上下鍵移動、Enter 選取。外殼只照著畫。
+	// Highlight 是反白的候選在 Items 裡的索引；上下鍵移動、Enter 選取。外殼只照著畫，-1 是沒有反白（AutoListed）。
 	Highlight int    `json:"highlight"`
 	Columns   int    `json:"columns,omitempty"` // 0/1: legacy vertical; 2..5: row-major grid; >5 (the page size, 8/9/10): one horizontal page.
 	Kind      string `json:"kind,omitempty"`    // emoji / kaomoji; absent for ordinary candidates.
@@ -241,6 +241,9 @@ type CandidateList struct {
 	// StepKeys：這是改字的候選，小寫 j／k 把要修改的字換到前一個／後一個字（#193）。外殼據此顯示「J K 換字」；
 	// 舊核心沒有這個欄位，也沒有 j／k 換字。
 	StepKeys bool `json:"step_keys,omitempty"`
+	// AutoListed：速成打完一個字就列出的候選，還沒在選字：反白的是組字區裡的那個字（不在這一頁就是 -1），空白鍵翻頁，
+	// 方向鍵照舊移動游標。外殼據此寫「空白鍵翻頁」。
+	AutoListed bool `json:"auto_listed,omitempty"`
 }
 
 // SuggestionEdit 描述按 Tab 後替換的組字範圍，位置單位是顯示字元（rune）。

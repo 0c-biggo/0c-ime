@@ -13,6 +13,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/atomicfile"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -208,7 +209,7 @@ var errNotQualified = errors.New("新版更新器未通過自我測試，保留�
 func adoptStableUpdater(src, version, base string) error { return adoptStable(src, version, base, "") }
 
 // errStableNewer：穩定副本是只換更新器裝上的較新版本，不換回 src 的舊版。
-var errStableNewer = errors.New("排程用的 0c-update 已是較新的版本，保留")
+var errStableNewer = errors.New("排程用的 " + product.ID + "-update 已是較新的版本，保留")
 
 func adoptStable(src, version, base, source string) error {
 	stable := stableUpdater(base)
@@ -243,7 +244,7 @@ func adoptStable(src, version, base, source string) error {
 			record.Pending.Path, record.Pending.Source = src, source
 		}
 		record.save(base)
-		fmt.Fprintf(os.Stderr, "0c-update: %s %s（%s：%s）\n", errNotQualified, version, result, detail)
+		fmt.Fprintf(os.Stderr, product.ID+"-update: %s %s（%s：%s）\n", errNotQualified, version, result, detail)
 		return fmt.Errorf("%w：%s", errNotQualified, detail)
 	}
 	if err := replaceStableUpdater(src, base); err != nil {

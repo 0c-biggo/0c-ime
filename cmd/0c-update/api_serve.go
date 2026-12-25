@@ -11,6 +11,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/vocabapi"
 )
 
@@ -111,7 +112,7 @@ func serveAPI(dir, version string, in io.Reader, out io.Writer) {
 	api := &vocabapi.Server{Doer: link, Dir: dir, Version: version, Unavailable: link.available}
 	// 接受第一個 HTTP 請求前，先向引擎回報實際監聽結果。
 	link.mu.Lock()
-	stop, info := api.Start(log.New(os.Stderr, "0c-update: ", 0))
+	stop, info := api.Start(log.New(os.Stderr, product.ID+"-update: ", 0))
 	defer stop()
 	state := info()
 	ack := link.exchange(state)

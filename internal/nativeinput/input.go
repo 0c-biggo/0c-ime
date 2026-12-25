@@ -25,6 +25,7 @@ type Options struct {
 	Evaluation                                                bool       // 限無個人檔的離線評測，可重建輸入框與模型
 	Replay                                                    bool
 	Layout, SelectionKeys                                     string
+	Kind                                                      string `json:",omitempty"` // quick 是速成、cangjie 是倉頡，資料包要有同名的 .bin，不能指定個人檔。空字串是注音
 	CandidateColumns                                          int
 	CandidateBeforeCursor                                     bool
 	FuzzySelect, FuzzyAuto                                    uint

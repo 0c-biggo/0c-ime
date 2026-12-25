@@ -13,6 +13,9 @@ path = "src/lib.rs"
 name = "0c-ui"
 path = "src/main.rs"
 
+[features]
+zigen = ["zuin-win-common/zigen"]
+
 [dependencies]
 zuin-win-common = { path = "../common" }
 windows = { version = "=0.61.3", features = [

@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -11,7 +12,7 @@ import (
 // 後續），所以改成執行 bin\0c-updatew.exe：GUI 子系統的小程式（cmd/0c-updatew），以沒有視窗的主控台執行同目錄的
 // 0c-update.exe。它只轉接，不含更新邏輯，所以不必跟 0c-update 同步換版；隨套件附上，在 bin\ 放一份穩定副本。
 
-const launcherName = "0c-updatew.exe"
+const launcherName = product.ID + "-updatew.exe"
 
 // stableLauncher 是排程與協定執行的啟動器，和穩定更新器同一個目錄（它執行的就是旁邊那一份 0c-update.exe）。
 func stableLauncher(base string) string { return filepath.Join(base, "bin", launcherName) }

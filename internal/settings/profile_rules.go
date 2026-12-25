@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/0c-biggo/0c-ime/core/inputstyle"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 type ruleSpec struct {
@@ -24,7 +25,7 @@ func ruleSpecs() []ruleSpec {
 		{"style-candidate-enter", "候選窗的 Enter", "候選窗按 Enter 選字後，要不要一起送出整段字。", []string{"select", "commit"}, map[string]string{"select": "選字並保留組字", "commit": "選字並送出"}, func(r inputstyle.Rules) string { return r.CandidateEnter }, func(r *inputstyle.Rules, v string) { r.CandidateEnter = v }},
 		{"style-page-size", "每頁候選數", "候選窗每頁顯示幾個字詞。", []string{"8", "9", "10"}, nil, func(r inputstyle.Rules) string { return strconv.Itoa(r.CandidatePageSize) }, func(r *inputstyle.Rules, v string) { r.CandidatePageSize, _ = strconv.Atoi(v) }},
 		{"style-punctuation", "標點操作", "標點符號鍵照哪一種輸入法的習慣。", []string{"0c", "microsoft", "standard", "chewing"}, map[string]string{"0c": "靈犀", "microsoft": "微軟參考", "standard": "小麥參考", "chewing": "新酷音參考"}, func(r inputstyle.Rules) string { return r.Punctuation }, func(r *inputstyle.Rules, v string) { r.Punctuation = v }},
-		{"style-shift-letter", "Shift＋英文字母", "注音模式按 Shift＋字母時怎麼處理。", []string{"inline", "commit", "lower"}, map[string]string{"inline": "留在組字內", "commit": "送出組字並輸入英文", "lower": "打小寫字母"}, func(r inputstyle.Rules) string { return r.ShiftLetter }, func(r *inputstyle.Rules, v string) { r.ShiftLetter = v }},
+		{"style-shift-letter", "Shift＋英文字母", product.Mode + "模式按 Shift＋字母時怎麼處理。", []string{"inline", "commit", "lower"}, map[string]string{"inline": "留在組字內", "commit": "送出組字並輸入英文", "lower": "打小寫字母"}, func(r inputstyle.Rules) string { return r.ShiftLetter }, func(r *inputstyle.Rules, v string) { r.ShiftLetter = v }},
 		{"style-shift-delete", "Shift＋Delete", "注音還沒打完時，按 Shift＋Delete 做什麼。", []string{"0c", "tone"}, map[string]string{"0c": "靈犀原有操作", "tone": "退回聲調"}, func(r inputstyle.Rules) string { return r.ShiftDelete }, func(r *inputstyle.Rules, v string) { r.ShiftDelete = v }},
 		{"style-caps-letter", "Caps Lock 英文字母", "Caps Lock 暫時打英文時，字母是大寫還是小寫。", []string{"platform", "lower"}, map[string]string{"platform": "依平台大小寫", "lower": "預設小寫，Shift 大寫"}, func(r inputstyle.Rules) string { return r.CapsLetter }, func(r *inputstyle.Rules, v string) { r.CapsLetter = v }},
 		{"style-candidate-navigation", "候選方向鍵", "候選窗裡方向鍵怎麼移動。", []string{"0c", "horizontal"}, map[string]string{"0c": "依候選排列", "horizontal": "水平操作"}, func(r inputstyle.Rules) string { return r.CandidateNavigation }, func(r *inputstyle.Rules, v string) { r.CandidateNavigation = v }},

@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // plan 檢查參數並回傳個人資料目錄與輸出紀錄檔的位置。exe 是這支程式自己的路徑（<個人資料目錄>\bin\0c-updatew.exe）；
@@ -29,9 +31,9 @@ func plan(exe string, args []string) (base, log string, err error) {
 	}
 	switch {
 	case len(args) == 1 && (args[0] == "auto" || args[0] == "engine"):
-	case len(args) == 2 && args[0] == "protocol" && strings.HasPrefix(strings.ToLower(args[1]), "zc-update:"):
+	case len(args) == 2 && args[0] == "protocol" && strings.HasPrefix(strings.ToLower(args[1]), product.WindowsProtocol+":"):
 	default:
-		return "", "", fmt.Errorf("0c-updatew 只由排程與通知按鈕執行（auto、engine、protocol zc-update:…）；其他操作請用 0c-update.exe")
+		return "", "", fmt.Errorf(product.ID + "-updatew 只由排程與通知按鈕執行（auto、engine、protocol " + product.WindowsProtocol + ":…）；其他操作請用 " + product.ID + "-update.exe")
 	}
 	base = filepath.Dir(filepath.Dir(exe))
 	return base, filepath.Join(base, "update", args[0]+"-last.log"), nil

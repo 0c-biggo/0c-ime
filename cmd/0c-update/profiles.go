@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 )
 
@@ -45,7 +46,7 @@ func parseProfileArgs(args []string) (profileOptions, error) {
 		}
 	}
 	if len(positional) != 2 {
-		return o, usageError("用法：0c-update profile select|copy|rename|delete <id> [--name 名稱] [-apply] [-json]")
+		return o, usageError("用法：" + product.ID + "-update profile select|copy|rename|delete <id> [--name 名稱] [-apply] [-json]")
 	}
 	o.action, o.id = positional[0], positional[1]
 	switch o.action {
@@ -67,10 +68,10 @@ func parseProfileArgs(args []string) (profileOptions, error) {
 }
 
 type profileResult struct {
-	Schema   int                  `json:"schema"`
-	OK       bool                 `json:"ok"`
-	Apply    applyView            `json:"apply"`
-	Profiles settings.ProfileView `json:"profiles"`
+	Schema   int                   `json:"schema"`
+	OK       bool                  `json:"ok"`
+	Apply    applyView             `json:"apply"`
+	Profiles *settings.ProfileView `json:"profiles"`
 }
 
 func runProfile(base string, dial autoupdate.Dialer, o profileOptions) (profileResult, error) {

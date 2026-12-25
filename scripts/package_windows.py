@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a Windows x64 bundle on Windows; never install, register, or upload.
+"""Build a Windows x64 bundle on Windows; never install, register, or upload. --product zigen builds 靈犀字根.
 
 The bundle also carries an i686 TSF DLL at x86/0c_tsf.dll for 32-bit applications (#112); the engine,
 candidate window and updater stay x64."""
@@ -19,8 +19,10 @@ import zipfile
 
 from linux_install_helpers import digest, regular
 from collect_notices import collect
-from package_release import ROOT, DATA_FILES, check_licenses, copy_licenses, check_release_docs, copy_release_docs, check_data, copy_neural, copy_english, prepare_shipped_data
+from package_release import (ROOT, DATA_FILES, check_licenses, copy_licenses, check_release_docs, copy_release_docs, check_data,
+                             copy_neural, copy_english, prepare_shipped_data, server_smoke)
 import hf_models
+from products import PRODUCTS, product_option
 
 # 內嵌 Python 的 ._pth 或 PYTHONPATH 指向另一份原始碼時，會打包出那份程式（2026-10-01 曾因沿用舊建置目錄的
 # Python，把 dev.21 的程式標成新版本）。
@@ -32,7 +34,18 @@ TARGET = "x86_64-pc-windows-msvc"
 # 由 x64 那份經 named pipe 服務。兩個 target 的 C 執行階段都靜態連結（.cargo/config.toml）：Visual C++ 可轉散發
 # 套件不一定有裝，x64 也一樣（#261）。
 TARGET32 = "i686-pc-windows-msvc"
-DLL32 = "x86/0c_tsf.dll"  # 與 internal/update 的 WindowsDLL32 相同
+ZHUYIN = PRODUCTS["zhuyin"]
+
+
+def own(name, product=ZHUYIN):
+    """套件裡的檔名：0c-ui.exe 在靈犀字根是 0c-zigen-ui.exe。建置輸出一律是 0c-*，複製時改名。"""
+    return name.replace("0c", product.id, 1)
+
+
+def dll32(product=ZHUYIN):
+    return "x86/" + own("0c_tsf.dll", product)  # 與 internal/update 的 WindowsDLL32 相同
+
+
 PLATFORM = ROOT / "platforms/windows"
 PE_MACHINE = {"x64": b"\x64\x86", "x86": b"\x4c\x01"}
 
@@ -44,24 +57,24 @@ REGISTRATION_EXPORT = "ZcRegistrationSpec"
 REGISTRATION_HEADER = "0c-tsf-registration "
 
 
-def registration_fingerprint(spec, x86):
+def registration_fingerprint(spec, x86, product=ZHUYIN):
     if not spec.startswith(REGISTRATION_HEADER) or not spec.endswith("\n"):
-        raise ValueError("0c_tsf.dll 的註冊內容格式不對")
-    text = spec + (f"x86 {DLL32}\n" if x86 else "")
+        raise ValueError("TSF DLL 的註冊內容格式不對")
+    text = spec + (f"x86 {dll32(product)}\n" if x86 else "")
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def registration_spec(dll):
-    """載入建好的 x64 0c_tsf.dll，讀它的註冊內容。DllMain 只記下模組控制代碼，ZcRegistrationSpec 不碰 COM 與登錄；
+    """載入建好的 x64 TSF DLL，讀它的註冊內容。DllMain 只記下模組控制代碼，ZcRegistrationSpec 不碰 COM 與登錄；
     載入的是暫存複本，釋放後才刪，簽章與打包用的檔案不會被鎖住。"""
     import ctypes
     from ctypes import wintypes
     if struct.calcsize("P") != 8:
-        raise ValueError("要用 64 位元的 Python 才能載入 x64 的 0c_tsf.dll 讀註冊內容")
+        raise ValueError("要用 64 位元的 Python 才能載入 x64 的 TSF DLL 讀註冊內容")
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.FreeLibrary.argtypes = [wintypes.HMODULE]
     with tempfile.TemporaryDirectory(prefix="0c-tsf-spec-") as temp:
-        copy = Path(temp) / "0c_tsf.dll"
+        copy = Path(temp) / "tsf.dll"
         shutil.copyfile(regular(dll), copy)
         library = ctypes.WinDLL(str(copy))
         try:
@@ -166,16 +179,15 @@ def check_static_crt(path):
 # 檔案內容（說明）出現在檔案內容對話框、工作管理員與 SmartScreen／Defender 的報告；發行者與 Artifact Signing 的
 # 法定名稱一致。
 PUBLISHER = "FUNMULA PTE. LTD."
-PRODUCT = "靈犀注音（0c）"
-DESCRIPTIONS = {
-    "0c_tsf.dll": "靈犀注音輸入法（TSF 文字服務）",
-    "0c-ui.exe": "靈犀注音候選窗",
-    "0c-server.exe": "靈犀注音引擎",
-    "0c-neural.exe": "靈犀注音神經推論程式",
-    "0c-update.exe": "靈犀注音安裝與更新工具",
-    "0c-settings.exe": "靈犀注音設定程式",
-    "0c-mcp.exe": "靈犀注音 AI 工具轉接（MCP）",
-    "0c-updatew.exe": "靈犀注音背景更新啟動器",
+DESCRIPTIONS = {  # 前面接產品名稱
+    "0c_tsf.dll": "輸入法（TSF 文字服務）",
+    "0c-ui.exe": "候選窗",
+    "0c-server.exe": "引擎",
+    "0c-neural.exe": "神經推論程式",
+    "0c-update.exe": "安裝與更新工具",
+    "0c-settings.exe": "設定程式",
+    "0c-mcp.exe": " AI 工具轉接（MCP）",
+    "0c-updatew.exe": "背景更新啟動器",
 }
 
 
@@ -184,7 +196,7 @@ def file_version(version):
     return tuple(int(part) for part in version.split("-")[0].split(".")) + (0,)
 
 
-def version_info(name, version, dll):
+def version_info(name, version, dll, product=ZHUYIN):
     """VS_VERSIONINFO 資源（RT_VERSION）：固定欄位＋一個 zh-TW／UTF-16 字串表。"""
     def pad(data):
         return data + b"\0" * (-len(data) % 4)
@@ -202,10 +214,11 @@ def version_info(name, version, dll):
     major, minor, patch, build = file_version(version)
     fixed = struct.pack("<13I", 0xFEEF04BD, 0x00010000, major << 16 | minor, patch << 16 | build,
                         major << 16 | minor, patch << 16 | build, 0x3F, 0, 0x00040004, 2 if dll else 1, 0, 0, 0)
+    description = product.name + DESCRIPTIONS[name.replace(product.id, "0c", 1)]
     strings = b"".join(text(k, v) for k, v in (
-        ("CompanyName", PUBLISHER), ("FileDescription", DESCRIPTIONS[name]), ("FileVersion", version),
+        ("CompanyName", PUBLISHER), ("FileDescription", description), ("FileVersion", version),
         ("InternalName", name.rsplit(".", 1)[0]), ("LegalCopyright", f"© {PUBLISHER}"),
-        ("OriginalFilename", name), ("ProductName", PRODUCT), ("ProductVersion", version)))
+        ("OriginalFilename", name), ("ProductName", f"{product.name}（0c）"), ("ProductVersion", version)))
     table = node("040404B0", children=strings)
     translation = node("Translation", struct.pack("<HH", 0x0404, 1200))
     children = node("StringFileInfo", children=table) + node("VarFileInfo", children=translation)
@@ -240,7 +253,7 @@ def existing_version_languages(path):
     return languages
 
 
-def stamp_version(path, version):
+def stamp_version(path, version, product=ZHUYIN):
     """以 Win32 UpdateResource 寫入版本資訊；必須在簽章與計算雜湊之前。"""
     import ctypes
     from ctypes import wintypes
@@ -251,7 +264,7 @@ def stamp_version(path, version):
     kernel32.UpdateResourceW.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, wintypes.WORD,
                                          ctypes.c_void_p, wintypes.DWORD]
     kernel32.EndUpdateResourceW.argtypes = [wintypes.HANDLE, wintypes.BOOL]
-    data = version_info(path.name, version, path.suffix.lower() == ".dll")
+    data = version_info(path.name, version, path.suffix.lower() == ".dll", product)
     handle = kernel32.BeginUpdateResourceW(str(path), False)
     if not handle:
         raise OSError(ctypes.get_last_error(), f"無法寫入版本資訊：{path}")
@@ -297,13 +310,13 @@ def authenticode_sign(paths, args):
             raise ValueError(f"簽章後核對失敗（發行者不是 {PUBLISHER}）：{path}")
 
 
-def check_settings(directory):
-    """檢查 scripts/build_settings_windows.py 的輸出（0c-settings.exe 與 NOTICES.txt），回傳 (執行檔, 授權文字)。
+def check_settings(directory, product=ZHUYIN):
+    """檢查 scripts/build_settings_windows.py 的輸出（設定程式與 NOTICES.txt），回傳 (執行檔, 授權文字)。
 
     不在打包流程裡建置：Tauri 需要另一個 Rust 工作區與較長的編譯時間，改由事先建好再交給打包；
     這裡只確認它是 Windows x64 的 PE 而不是別的東西。
     """
-    program = regular(Path(directory) / "0c-settings.exe")
+    program = regular(Path(directory) / own("0c-settings.exe", product))
     check_pe(program)
     notices = regular(Path(directory) / "NOTICES.txt").read_text(encoding="utf-8")
     if not notices.strip():
@@ -319,12 +332,15 @@ def server_version(args, binary):
 
 
 def build(args):
+    product = PRODUCTS[args.product]
+    if product.key and args.neural:
+        raise ValueError(product.name + "沒有神經選字，不附模型")
     if sys.platform != "win32" or platform.machine().lower() not in ("amd64", "x86_64"):
         raise ValueError("請在 Windows x64 的建置環境執行")
     data = args.data.resolve()
     manifest = check_data(data, not args.preview)
     check_licenses()
-    release_docs = check_release_docs(getattr(args, "release_docs", None))
+    release_docs = check_release_docs(getattr(args, "release_docs", None), product)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip())
     if dirty and not args.preview:
@@ -333,9 +349,9 @@ def build(args):
     from package_release import valid_version
     if not valid_version(args.version):
         raise ValueError("版本請用 0.1.0-beta.1 形式")
-    settings, settings_notices = check_settings(args.settings) if args.settings else (None, "")
+    settings, settings_notices = check_settings(args.settings, product) if args.settings else (None, "")
     args.out.mkdir(parents=True, exist_ok=True)
-    name = f"0c-{args.version}-windows-amd64" + ("-preview" if args.preview else "")
+    name = f"{product.id}-{args.version}-windows-amd64" + ("-preview" if args.preview else "")
     archive = args.out / (name + ".zip")
     checksum = archive.with_suffix(".zip.sha256")
     if archive.exists() or checksum.exists():
@@ -349,33 +365,37 @@ def build(args):
             shutil.copy2(regular(src), target)
         # Force the documented target even if the shell has another default toolchain. 兩個 target 都由
         # platforms/windows/.cargo/config.toml 靜態連結 C 執行階段（#261），下面 check_static_crt 再核對。
-        subprocess.run([args.cargo, "build", "--locked", "--release", "--target", TARGET], cwd=PLATFORM, check=True)
+        target = PLATFORM / "target" / product.key  # 兩套的輸出同名，不共用目錄
+        cargo = [args.cargo, "build", "--locked", "--release", "--target-dir", str(target), *(["--features", product.key] if product.key else [])]
+        subprocess.run([*cargo, "--target", TARGET], cwd=PLATFORM, check=True)
         for binary in ("0c_tsf.dll", "0c-ui.exe"):
-            copy(PLATFORM / "target" / TARGET / "release" / binary, binary)
-        subprocess.run([args.cargo, "build", "--locked", "--release", "--target", TARGET32, "-p", "zuin-tsf"],
-                       cwd=PLATFORM, check=True)
-        copy(PLATFORM / "target" / TARGET32 / "release" / "0c_tsf.dll", DLL32)
+            copy(target / TARGET / "release" / binary, own(binary, product))
+        subprocess.run([*cargo, "--target", TARGET32, "-p", "zuin-tsf"], cwd=PLATFORM, check=True)
+        copy(target / TARGET32 / "release" / "0c_tsf.dll", dll32(product))
         native = Path(temp) / "native"
         native_env = dict(os.environ, ZC_NATIVE_VERSION=server_version(args, "0c-server"),
-                          ZC_NATIVE_E2E="1" if args.e2etest else "0")
+                          ZC_NATIVE_E2E="1" if args.e2etest else "0", ZC_PRODUCT=product.key)
         subprocess.run([str(ROOT / "scripts/build_native_windows.cmd"), str(native)],
                        cwd=ROOT, env=native_env, check=True)
-        copy(native / "0c-server.exe", "0c-server.exe")
+        server = own("0c-server.exe", product)
+        copy(native / "0c-server.exe", server)
         env = dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
         # 0c-mcp：只支援 stdio 的 AI 工具用的轉接（#126）；0c-update 安裝時把它複製到不隨版本變動的
         # %LOCALAPPDATA%\Zuin\bin\0c-mcp.exe（穩定副本），設定程式把那個路徑填進範例。
-        for binary in ("0c-update", "0c-mcp"):
-            tags = ["-tags", "e2etest"] if args.e2etest and binary == "0c-update" else []
+        for binary in ("0c-update", *(() if product.key else ("0c-mcp",))):  # 字根版沒有自訂詞彙
+            tags = product.tags + (["e2etest"] if args.e2etest and binary == "0c-update" else [])
+            tags = ["-tags", ",".join(tags)] if tags else []
             subprocess.run([args.go, "build", "-trimpath", *tags, "-ldflags", f"-X main.buildVersion={args.version}",
-                            "-o", str(stage / (binary + ".exe")), f"./cmd/{binary}"],
+                            "-o", str(stage / own(binary + ".exe", product)), f"./cmd/{binary}"],
                            cwd=ROOT, env=env, check=True)
         # 0c-updatew：排程與通知按鈕執行的啟動器（#289），GUI 子系統、沒有主控台，取代 conhost --headless。
-        subprocess.run([args.go, "build", "-trimpath", "-ldflags", "-H windowsgui", "-o", str(stage / "0c-updatew.exe"),
+        launcher = stage / own("0c-updatew.exe", product)
+        subprocess.run([args.go, "build", "-trimpath", "-tags", product.key, "-ldflags", "-H windowsgui", "-o", str(launcher),
                         "./cmd/0c-updatew"], cwd=ROOT, env=env, check=True)
-        if pe_subsystem(stage / "0c-updatew.exe") != PE_SUBSYSTEM_GUI:
-            raise ValueError("0c-updatew.exe 必須是 GUI 子系統，否則排程會閃出主控台視窗")
+        if pe_subsystem(launcher) != PE_SUBSYSTEM_GUI:
+            raise ValueError(f"{launcher.name} 必須是 GUI 子系統，否則排程會閃出主控台視窗")
         if settings:
-            copy(settings, "0c-settings.exe")
+            copy(settings, settings.name)
         # copy_neural 會讀取套件內的 data/manifest.json 核對模型與字典配對。
         for filename in DATA_FILES:
             copy(data / filename, "data/" + filename)
@@ -383,40 +403,41 @@ def build(args):
             # 原生推論 worker（scripts/prepare_neural.py --platform windows-amd64 放進 neural/）跟我們的其他執行檔一樣
             # 靜態連結 C 執行階段、寫版本資訊、簽章。
             copy_neural(args.neural, stage)
-        ours = [stage / b for b in ("0c_tsf.dll", "0c-ui.exe", "0c-server.exe", "0c-update.exe", "0c-mcp.exe", "0c-updatew.exe")
-                + (("0c-settings.exe",) if settings else ()) + (("neural/0c-neural.exe",) if args.neural else ())]
+        ours = [p for p in stage.iterdir() if p.suffix in (".exe", ".dll")] + ([stage / "neural/0c-neural.exe"] if args.neural else [])
         for binary in ours:
             check_pe(binary)
-        check_pe(stage / DLL32, "x86")
-        ours.append(stage / DLL32)
+        check_pe(stage / dll32(product), "x86")
+        ours.append(stage / dll32(product))
         for binary in ours:
             check_static_crt(binary)
         for binary in ours:
-            stamp_version(binary, args.version)
+            stamp_version(binary, args.version, product)
         # 先寫版本資訊再簽章；之後才計算 release.json 與 SHA256SUMS 的雜湊。
         if args.sign:
             authenticode_sign(ours, args)
         copy_english(data, stage / "data", args.go)
-        prepare_shipped_data(stage / "data", stage / "neural" if args.neural else None, public=not args.preview, go=args.go)
+        prepare_shipped_data(stage / "data", stage / "neural" if args.neural else None, public=not args.preview, go=args.go, product=args.product)
         if args.neural and not args.preview:  # #180：公開包內建 Hugging Face 公開版，配對出貨字典
             hf_models.check_shipped(stage / "neural", stage / "data", compact_select=args.compact_select)
-        copy(PLATFORM / "install.ps1", "install.ps1")
-        copy_release_docs(release_docs, stage)
+        if not product.key:  # 字根版只用安裝精靈，ZIP 是更新工具的資產
+            copy(PLATFORM / "install.ps1", "install.ps1")
+        copy_release_docs(release_docs, stage, product)
         copy_licenses(stage)
         (stage / "THIRD_PARTY_NOTICES.txt").write_text(
             collect("windows-amd64", stage / "neural" if args.neural else None, go=args.go, cargo=args.cargo)
             + ("\n" + settings_notices if settings_notices else ""), encoding="utf-8")
         if args.preview:
             (stage / "PREVIEW.txt").write_text("內部驗證包，非公開發行版。\n", encoding="utf-8")
-        subprocess.run([str(stage / "0c-server.exe"), "-check-data", "-data", str(stage / "data")], check=True)
-        release = {"schema": 1, "product": "0c", "name": "靈犀注音", "version": args.version,
+        subprocess.run([str(stage / server), "-check-data", "-data", str(stage / "data")], check=True)
+        server_smoke(str(stage / server), stage / "data", product, args.go)
+        release = {"schema": 1, "product": product.id, "name": product.name, "version": args.version,
                    "channel": "internal-preview" if args.preview else "public-beta", "os": "windows", "arch": "amd64",
                    "revision": revision, "dirty": dirty, "build_platform": platform.platform(),
                    "data_format": manifest["format"], "data_manifest_sha256": digest(stage / "data/manifest.json"),
-                   "tsf_registration": registration_fingerprint(registration_spec(stage / "0c_tsf.dll"), (stage / DLL32).is_file()),
+                   "tsf_registration": registration_fingerprint(registration_spec(stage / own("0c_tsf.dll", product)), (stage / dll32(product)).is_file(), product),
                    "files": {p.relative_to(stage).as_posix(): digest(p) for p in sorted(stage.rglob("*")) if p.is_file()}}
         (stage / "release.json").write_text(json.dumps(release, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        subprocess.run([str(stage / "0c-update.exe"), "verify", "-bundle", str(stage)], check=True)
+        subprocess.run([str(stage / own("0c-update.exe", product)), "verify", "-bundle", str(stage)], check=True)
         (stage / "SHA256SUMS").write_text("".join(f"{digest(p)}  {p.relative_to(stage).as_posix()}\n"
                                                  for p in sorted(stage.rglob("*")) if p.is_file() and p.name != "SHA256SUMS"), encoding="utf-8")
         fd, temporary = tempfile.mkstemp(prefix=".0c-", dir=args.out)
@@ -434,7 +455,7 @@ def build(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="建立靈犀注音 Windows x64 完整套件；不安裝、不註冊、不上傳")
+    parser = argparse.ArgumentParser(description="建立 Windows x64 完整套件；不安裝、不註冊、不上傳")
     parser.add_argument("--release-docs", required=True, type=Path, help="外部文件目錄，須含 INSTALL.md、PRIVACY.md、UPDATING.md")
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--version", required=True)
@@ -443,10 +464,11 @@ def main():
     parser.add_argument("--e2e-fault", choices=["version-mismatch"], help="E2E 故障套件 F：引擎回報不符的版本（須搭配 --e2etest）")
     parser.add_argument("--e2etest", action="store_true", help="E2E 測試版：更新器信任測試金鑰／CA，更新器與引擎包含可控同步點；須搭配 --preview")
     parser.add_argument("--go", default="go")
+    product_option(parser)
     hf_models.selection_options(parser)
     parser.add_argument("--neural", type=Path, help="scripts/prepare_neural.py --platform windows-amd64 產生的 neural/ 目錄")
     parser.add_argument("--cargo", default="cargo")
-    parser.add_argument("--settings", type=Path, help="scripts/build_settings_windows.py 產生的目錄（0c-settings.exe 與 NOTICES.txt）；省略則不內附設定程式")
+    parser.add_argument("--settings", type=Path, help="scripts/build_settings_windows.py 產生的目錄（設定程式與 NOTICES.txt）；省略則不內附設定程式")
     parser.add_argument("--signtool", type=Path, help="Windows SDK x64 signtool.exe")
     parser.add_argument("--sign-dlib", type=Path, help="Artifact Signing 用戶端的 Azure.CodeSigning.Dlib.dll")
     parser.add_argument("--sign-metadata", type=Path, help="Artifact Signing metadata.json（端點、帳戶、憑證設定檔）")

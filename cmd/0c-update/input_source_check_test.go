@@ -337,3 +337,27 @@ func TestLegacyModeMissing(t *testing.T) {
 		}
 	}
 }
+
+// 使用者從只有注音的版本更新上來時，選單的系統程式還留著舊的清單，重啟一次；之後的更新不再重啟（#433）。
+func TestReloadMenuOnlyWhenMethodsChange(t *testing.T) {
+	register := []inputSourceCheckStep{{Step: "register", OK: true}}
+	restarted := append(register, inputSourceCheckStep{Step: "restart_menu_agent", OK: true})
+	for _, c := range []struct {
+		name    string
+		last    *inputSourceCheck
+		steps   []inputSourceCheckStep
+		methods int
+		want    bool
+	}{
+		{"0.9.7 更新上來", &inputSourceCheck{}, nil, 3, true},
+		{"沒有紀錄", nil, register, 3, true},
+		{"之後的更新", &inputSourceCheck{Methods: 3}, nil, 3, false},
+		{"這次檢查已重啟", &inputSourceCheck{}, restarted, 3, false},
+		{"退回只有注音的版本", &inputSourceCheck{Methods: 3}, nil, 0, false},
+	} {
+		check := inputSourceCheck{Steps: c.steps}
+		if got := check.reloadMenu(c.last, c.methods); got != c.want || check.Methods != c.methods {
+			t.Errorf("%s：重啟 %v，記下 %d", c.name, got, check.Methods)
+		}
+	}
+}

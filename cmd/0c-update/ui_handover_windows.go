@@ -12,10 +12,12 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 0c-ui 候選窗的視窗類別（platforms/windows/ui/src/main.rs）；0.1.0-dev.15 以前的 zuin-ui 也用同一個。
-const uiWindowClass = "ZuinCandidateWindow"
+const uiWindowClass = product.WindowsWindow
 
 const wmClose = 0x0010
 
@@ -42,7 +44,7 @@ func handOverUI(wait time.Duration) {
 
 // retireOutdatedUI 回傳請走了幾個舊版 0c-ui。
 func retireOutdatedUI(wait time.Duration) int {
-	current, _ := installedFromReceipt(receiptPath(), basePath(), "0c-ui.exe")
+	current, _ := installedFromReceipt(receiptPath(), basePath(), product.ID+"-ui.exe")
 	if current == "" {
 		return 0
 	}
@@ -78,7 +80,7 @@ func stopUI(wait time.Duration) { retireAndReport("", wait) }
 func retireAndReport(current string, wait time.Duration) int {
 	retired, left := retireUI(uiControlFor(), basePath(), current, wait)
 	if len(left) > 0 {
-		fmt.Println("候選窗程式（0c-ui.exe）正在使用中，沒有換成新版；閒置時會自動換新，不必登出。")
+		fmt.Println("候選窗程式（" + product.ID + "-ui.exe）正在使用中，沒有換成新版；閒置時會自動換新，不必登出。")
 	}
 	return retired
 }
@@ -96,7 +98,7 @@ var restartUI = func() {
 // ensureUI（登入工作，一般權限、一般優先順序）：這個工作階段沒有 0c-ui 時啟動目前版本。
 // 已經有一個就不動，還在忙的舊版由 handOverUI 下次處理；同時啟動時第二個會因單一實例自己退出。
 func ensureUI() {
-	current, _ := installedFromReceipt(receiptPath(), basePath(), "0c-ui.exe")
+	current, _ := installedFromReceipt(receiptPath(), basePath(), product.ID+"-ui.exe")
 	if current == "" || elevatedOK() {
 		return
 	}
@@ -107,7 +109,7 @@ func ensureUI() {
 		return
 	}
 	if err := startUI(current); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 候選窗程式沒有啟動：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 候選窗程式沒有啟動：", err)
 	}
 }
 
