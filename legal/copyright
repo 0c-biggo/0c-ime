@@ -12,11 +12,17 @@ License: AGPL-3
 Files: .github/assets/*
        internal/settingsapp/icon.ico
        internal/settingsapp/icon.png
+       internal/settingsapp/icon-zigen.ico
+       internal/settingsapp/icon-zigen.png
        platforms/linux-fcitx5/icons/*
        platforms/macos/Icon/0c.tiff
+       platforms/macos/Icon/0c-cangjie.tiff
+       platforms/macos/Icon/0c-quick.tiff
        platforms/macos/Icon/AppIcon.icns
+       platforms/macos/Icon/AppIcon-zigen.icns
        platforms/settings/icons/*
        platforms/settings/ui/icon.png
+       platforms/settings/ui/icon-zigen.png
 Copyright: 2026 Funmula Co., Limited
 License: CC-BY-SA-4.0
 Comment: App 圖示的設計原檔是 .github/assets/logo.svg；macOS 的 0c.tiff、AppIcon.icns 由
@@ -99,6 +105,12 @@ Files: platforms/linux-fcitx5/third_party/nlohmann/*
 Copyright: 2013-2023 Niels Lohmann <https://nlohmann.me>
 License: Expat
 Comment: nlohmann/json 3.11.3。
+
+Files: data/zigen/cangjie3.tsv
+       data/zigen/LICENSE.txt
+Copyright: 2025 朱邦復（發明）／倉頡之友·馬來西亞（修訂）／倉頡三代補完計劃（修訂）
+License: Expat
+Comment: 由倉頡三代補完計劃（Cangjie3-Plus）的碼表轉成。
 
 Files: core/native/third_party/yyjson/*
 Copyright: 2020 YaoYuan <ibireme@gmail.com>

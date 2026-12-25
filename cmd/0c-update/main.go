@@ -18,6 +18,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
@@ -66,6 +67,10 @@ func printSettings() error {
 
 // listSettings 寫出每一項設定的值與簡短說明；path 是下次修改儲存的位置。
 func listSettings(w io.Writer, r settings.Report, path string) {
+	if product.Zigen {
+		listItems(w, r, path)
+		return
+	}
 	s := r.Settings
 	fmt.Fprintf(w, "設定檔：%s\nselection=%s（neural：神經選字；statistical：只用統計引擎）\npunctuation=%s（提交時補標點，Beta）\ndocument-context=%s（依自己剛提交的文字選字）\n",
 		r.Path, s.Selection, onOff(s.Punctuation), onOff(s.DocumentContext))
@@ -149,7 +154,7 @@ func setCommand(args []string) error {
 	}
 	notice := func(body string) {
 		if o.notify {
-			if err := notify(autoupdate.Notice{Title: "靈犀注音設定", Body: body}); err != nil {
+			if err := notify(autoupdate.Notice{Title: product.Settings, Body: body}); err != nil {
 				fmt.Fprintln(os.Stderr, "無法顯示設定通知：", err)
 			}
 		}
@@ -157,7 +162,7 @@ func setCommand(args []string) error {
 	res, err := runSet(basePath(), dialEngine, o, notice)
 	for _, p := range o.pairs {
 		if err == nil && p[0] == settings.PreviewRetiredKey { // 舊腳本照常能跑，但說明它已不需要（stdout 的格式不變）
-			fmt.Fprintln(os.Stderr, "0c-update:", settings.PreviewRetiredNote)
+			fmt.Fprintln(os.Stderr, product.ID+"-update:", settings.PreviewRetiredNote)
 		}
 	}
 	if err != nil {
@@ -205,9 +210,12 @@ func onOff(v bool) string {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("用法：0c-update status|settings|profile|set|models|vocab|api|personal|open-settings|engine|auto|finish|mode|pause|resume|snooze|schedule|verify|check|notes|download|download-now|apply|install|rollback|uninstall|bundle [選項]")
+		return errors.New(usage())
 	}
 	action := args[0]
+	if notInProduct(action) {
+		return fmt.Errorf("未知命令：%s", action)
+	}
 	switch action {
 	case "selftest":
 		// #293：新版更新器換上穩定副本前的自我測試。只讀，不經過下面的帳號轉換與交給其他安裝的步驟。
@@ -248,6 +256,8 @@ func run(args []string) error {
 		return personalCommand(args[1:])
 	case "api": // AI 助手的本機 API（#126）
 		return apiCommand(args[1:])
+	case "input-methods": // 倉頡與速成的加入（#433，只有靈犀字根）
+		return inputMethodsCommand(args[1:], os.Stdout)
 	case "open-settings":
 		return openSettings(args[1:])
 	case "download-now":
@@ -350,7 +360,7 @@ func run(args []string) error {
 			if version == "" {
 				version = "（版本未知）"
 			}
-			fmt.Printf("靈犀注音（0c）：%s\n平台：%s/%s\n更新：由系統套件管理員更新\n", version, runtime.GOOS, runtime.GOARCH)
+			fmt.Printf(product.Name+"（"+product.ID+"）：%s\n平台：%s/%s\n更新：由系統套件管理員更新\n", version, runtime.GOOS, runtime.GOARCH)
 			printInstalls(os.Stdout, installList())
 			printModelStatus(os.Stdout, modelStatus(dialEngine))
 			return nil
@@ -358,7 +368,7 @@ func run(args []string) error {
 		if version == "" {
 			version = "尚未有版本收據"
 		}
-		fmt.Printf("靈犀注音（0c）：%s\n平台：%s/%s\n收據：%s\n", version, runtime.GOOS, runtime.GOARCH, receiptPath())
+		fmt.Printf(product.Name+"（"+product.ID+"）：%s\n平台：%s/%s\n收據：%s\n", version, runtime.GOOS, runtime.GOARCH, receiptPath())
 		if line := installIntegrity(); line != "" {
 			fmt.Println(line)
 		}
@@ -418,7 +428,7 @@ func run(args []string) error {
 			return err
 		}
 		if action == "verify" {
-			fmt.Printf("已驗證靈犀注音 %s（%s，%s/%s）\n", r.Version, r.Channel, r.OS, r.Arch)
+			fmt.Printf("已驗證"+product.Name+" %s（%s，%s/%s）\n", r.Version, r.Channel, r.OS, r.Arch)
 			return nil
 		}
 		if err = canInstall(r, *channel, *allowDowngrade); err != nil {
@@ -539,7 +549,7 @@ func main() {
 	flush := installerOutput()
 	err := run(os.Args[1:])
 	if err != nil && !errors.Is(err, errReported) { // JSON 模式已把錯誤輸出到 stdout
-		fmt.Fprintln(os.Stderr, "0c-update:", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update:", err)
 	}
 	launchPrune() // 安裝、回復、解除安裝成功過才有；其餘步驟都做完了，最後才啟動（#179）
 	flush()

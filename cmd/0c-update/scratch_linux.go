@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -16,6 +17,6 @@ func scratchRoot() string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ""
 	}
-	update.RemoveStale(dir, 24*time.Hour, "0c-download-", "0c-install-", "0c-update-")
+	update.RemoveStale(dir, 24*time.Hour, "0c-download-", "0c-install-", product.ID+"-update-")
 	return dir
 }

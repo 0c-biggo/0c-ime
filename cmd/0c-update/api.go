@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/vocabapi"
 )
 
 // api 指令（#126）：設定程式「讓 AI 幫你加詞」的開關、token 與測試連線都經由這裡，WebView 不自己連線。
 
-const apiUsage = "用法：0c-update api status|enable [-port 埠號]|disable|token -regen|test [-json]"
+const apiUsage = "用法：" + product.ID + "-update api status|enable [-port 埠號]|disable|token -regen|test [-json]"
 
 type apiView struct {
 	Schema       int        `json:"schema"`
@@ -149,7 +150,7 @@ func apiTestCall(v apiView) *apiTest {
 	case !v.Enabled:
 		return &apiTest{Reason: "off", Detail: "還沒開啟「讓 AI 幫你加詞」"}
 	case v.State == "engine_not_running":
-		return &apiTest{Reason: "engine_not_running", Detail: "輸入法引擎沒有在執行；切換到靈犀注音打一個字後再試"}
+		return &apiTest{Reason: "engine_not_running", Detail: "輸入法引擎沒有在執行；切換到" + product.Name + "打一個字後再試"}
 	case v.State == "port_in_use":
 		return &apiTest{Reason: "port_in_use", Detail: v.Addr + " 被其他程式占用，請換一個埠號"}
 	}

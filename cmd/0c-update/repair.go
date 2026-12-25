@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 防毒軟體（例如 Defender 的雲端 ML 判定）可能把穩定更新器 bin/0c-update 連同排程一起隔離，之後自動更新就靜默停止
@@ -156,7 +157,7 @@ func repairUpdater(base string, report bool, h repairHooks) error {
 		return err
 	}
 	if !notified.IsZero() {
-		n := autoupdate.Notice{Title: "靈犀注音的自動更新已停止",
+		n := autoupdate.Notice{Title: product.Name + "的自動更新已停止",
 			Body: problemText(problem) + "，可能是防毒軟體誤判。輸入法仍可正常使用，但不會再自動更新。處理方式：" + AntivirusHelpURL}
 		if h.notify(n) != nil {
 			_, err = autoupdate.EditState(base, func(s *autoupdate.State) error {

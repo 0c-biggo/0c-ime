@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/updatew"
 	"golang.org/x/sys/windows"
 )
@@ -34,7 +35,7 @@ func run(args []string) int {
 	if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600); err == nil {
 		defer f.Close()
 		out = f
-		fmt.Fprintf(f, "%s 0c-updatew %s\n", time.Now().Format(time.RFC3339), strings.Join(args, " "))
+		fmt.Fprintf(f, "%s "+product.ID+"-updatew %s\n", time.Now().Format(time.RFC3339), strings.Join(args, " "))
 	}
 	code := updatew.Launch(updatew.Env{
 		Base: base,

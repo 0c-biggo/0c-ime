@@ -39,6 +39,9 @@ type Envelope struct {
 	Req     *proto.Request      `json:"req,omitempty"`
 	Version int                 `json:"version,omitempty"` // 協定版本；open 時檢查
 	Vocab   *proto.VocabRequest `json:"vocab,omitempty"`
+	// Kind 是 open 要的輸入法種類：zhuyin、quick 或 cangjie，空字串是注音。指定時要核對回覆的
+	// Info["input_kind"]，不同就不能收字：舊引擎會忽略這個欄位，開成注音輸入框。
+	Kind string `json:"kind,omitempty"`
 }
 
 // Reply 是 server 的回應。

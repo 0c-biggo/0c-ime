@@ -1,4 +1,5 @@
 #include "session_internal.h"
+#include "zigen.h"
 #include "third_party/yyjson/yyjson.h"
 #include "scalar.h"
 
@@ -44,6 +45,12 @@ bool zc_ms_raw(char key) {
 }
 
 zc_idle_keys zc_style_keys(const zc_options *o) {
+    zc_options root;
+    if (o->kind!=ZC_KIND_ZHUYIN) {
+        root=*o;
+        zc_root_options(&root);
+        o=&root;
+    }
     bool mixed=o->layout==ZC_STANDARD && o->mixed_input && (!o->toneless || o->mixed_with_toneless);
     zc_idle_keys keys={.tone_mark=!mixed};
     size_t n=0,w=0;

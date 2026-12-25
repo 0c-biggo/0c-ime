@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 type event struct {
@@ -89,10 +90,10 @@ func defaultDir() string {
 		return dir
 	}
 	if dir := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(dir) {
-		return filepath.Join(dir, "zuin", "trace")
+		return filepath.Join(dir, product.LinuxState, "trace")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "state", "zuin", "trace")
+	return filepath.Join(home, ".local", "state", product.LinuxState, "trace")
 }
 
 func main() {

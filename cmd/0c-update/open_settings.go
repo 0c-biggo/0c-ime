@@ -6,11 +6,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settingsapp"
 )
 
 // 設定程式不可用時的退路：命令列一樣能看、能改設定（契約見 docs/settings-contract.md）。
-const settingsFallback = "可改用 0c-update settings 查看、0c-update set 修改設定。"
+const settingsFallback = "可改用 " + product.ID + "-update settings 查看、" + product.ID + "-update set 修改設定。"
 
 // settingsOpener 的欄位都可以替換，測試才不需要真實的桌面、函式庫檢查與通知。
 type settingsOpener struct {
@@ -29,7 +30,7 @@ type settingsOpener struct {
 // openSettings 實作 0c-update open-settings [頁面]：外殼的選單、捷徑與通知共用的穩定入口。
 func openSettings(args []string) error {
 	if len(args) > 1 {
-		return fmt.Errorf("用法：0c-update open-settings [%s]", strings.Join(settingsapp.Pages, "|"))
+		return fmt.Errorf("用法："+product.ID+"-update open-settings [%s]", strings.Join(settingsapp.Pages, "|"))
 	}
 	page := ""
 	if len(args) == 1 {
@@ -64,6 +65,6 @@ func (o settingsOpener) open(page string) error {
 }
 
 func (o settingsOpener) fail(message string) error {
-	o.notify("靈犀注音設定無法開啟", message)
+	o.notify(product.Settings+"無法開啟", message)
 	return errors.New(message)
 }

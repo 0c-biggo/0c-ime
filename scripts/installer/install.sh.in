@@ -1,13 +1,13 @@
 #!/bin/sh
-# 靈犀注音（0c）一行安裝：curl -fsSL @SELF_URL@ | sh
-# 下載 0c-update 並以下方固定的 SHA-256 核對，再由它讀取已簽章的更新索引、下載並核對完整套件後安裝。
+# @NAME@（@ID@）一行安裝：curl -fsSL @SELF_URL@ | sh
+# 下載 @ID@-update 並以下方固定的 SHA-256 核對，再由它讀取已簽章的更新索引、下載並核對完整套件後安裝。
 # 全部安裝在使用者自己的目錄，不需要 sudo。原始碼：scripts/installer/install.sh.in
 set -eu
 
 FEED='@FEED@'
 CHANNEL='@CHANNEL@'
 
-fail() { printf '靈犀注音安裝失敗：%s\n' "$1" >&2; exit 1; }
+fail() { printf '@NAME@安裝失敗：%s\n' "$1" >&2; exit 1; }
 
 [ "$(id -u)" != 0 ] || fail '請以一般使用者執行，不要使用 sudo。'
 MACHINE=$(uname -m)
@@ -26,7 +26,7 @@ esac
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT INT TERM
-BIN="$TMP/0c-update"
+BIN="$TMP/@ID@-update"
 if command -v curl >/dev/null 2>&1; then
     curl -fsSL --proto '=https' --tlsv1.2 @CURL_EXTRA@-o "$BIN" "$URL" || fail '無法下載安裝工具，請確認網路連線。'
 elif command -v wget >/dev/null 2>&1; then

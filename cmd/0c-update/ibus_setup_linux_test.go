@@ -120,6 +120,18 @@ func TestRestoreIBusOnlyWhenTheShellWasActiveAndRegistered(t *testing.T) {
 	}
 }
 
+func TestEngineNameUnwrapsNestedVariants(t *testing.T) {
+	desc := dbus.MakeVariant([]interface{}{"IBusEngineDesc", map[string]dbus.Variant{}, "0c-cangjie", "靈犀倉頡"})
+	for _, v := range []dbus.Variant{desc, dbus.MakeVariant(desc)} { // GetEnginesByNames 一層，GlobalEngine 屬性兩層
+		if got := engineName(v); got != "0c-cangjie" {
+			t.Errorf("engineName(%v) = %q", v, got)
+		}
+	}
+	if got := engineName(dbus.MakeVariant("")); got != "" {
+		t.Errorf("不是 engine 的值讀出 %q", got)
+	}
+}
+
 func TestIBusToolkitsSyncOnlyWhenRegistered(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

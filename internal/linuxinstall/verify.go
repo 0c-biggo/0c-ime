@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // Release 是套件的 release.json（安裝工具用到的欄位）。
@@ -48,7 +50,7 @@ func Verify(bundle string) (*Release, error) {
 	if err = json.Unmarshal(raw, &r); err != nil {
 		return nil, fmt.Errorf("release.json：%v", err)
 	}
-	if r.Schema != 1 || r.Product != "0c" {
+	if r.Schema != 1 || r.Product != product.ID {
 		return nil, fmt.Errorf("不支援的套件格式")
 	}
 	files := r.Files
@@ -161,7 +163,7 @@ func RuntimeCheck(bundle string, r *Release) error {
 	if r.Machine == "" || machine() != r.Machine {
 		return fmt.Errorf("此套件需要 Linux %s", r.Machine)
 	}
-	ibusShell := isFile(filepath.Join(bundle, "bin/0c-ibus"))
+	ibusShell := isFile(filepath.Join(bundle, "bin/"+product.ID+"-ibus"))
 	fcitx := which("fcitx5")
 	if !fcitx && !(ibusShell && which("ibus-daemon")) {
 		if ibusShell {
@@ -169,7 +171,7 @@ func RuntimeCheck(bundle string, r *Release) error {
 		}
 		return fmt.Errorf("請先安裝 Fcitx5 與 fcitx5-configtool")
 	}
-	for _, name := range []string{"bin/0c-server", "bin/0c-trace"} {
+	for _, name := range []string{"bin/" + product.ID + "-server", "bin/" + product.ID + "-trace"} {
 		program := filepath.Join(bundle, name)
 		if _, err := mustRun(time.Minute, program, "-h"); err != nil {
 			// 標準錯誤沒有收下，缺函式庫時只看得到結束碼 127（#455）。
@@ -180,7 +182,7 @@ func RuntimeCheck(bundle string, r *Release) error {
 		}
 	}
 	if ibusShell {
-		if _, err := mustRun(time.Minute, filepath.Join(bundle, "bin/0c-ibus"), "-version"); err != nil {
+		if _, err := mustRun(time.Minute, filepath.Join(bundle, "bin/"+product.ID+"-ibus"), "-version"); err != nil {
 			return err
 		}
 	}
@@ -200,14 +202,14 @@ func RuntimeCheck(bundle string, r *Release) error {
 			return err
 		}
 	}
-	if _, err := mustRun(10*time.Minute, filepath.Join(bundle, "bin/0c-server"), "-check-data", "-data", filepath.Join(bundle, "data")); err != nil {
+	if _, err := mustRun(10*time.Minute, filepath.Join(bundle, "bin/"+product.ID+"-server"), "-check-data", "-data", filepath.Join(bundle, "data")); err != nil {
 		return err
 	}
 	if !fcitx {
 		return nil // 只用 IBus：Fcitx5 外殼照樣裝，但這台電腦沒有它的函式庫也不影響輸入。
 	}
 	// -r 另外解析符號：Fcitx5 函式庫找得到但版本太舊時，ldd 不加 -r 看不出來，Fcitx5 會靜默載入失敗。
-	out, err := mustRun(time.Minute, "ldd", "-r", filepath.Join(bundle, "lib/lib0c.so"))
+	out, err := mustRun(time.Minute, "ldd", "-r", filepath.Join(bundle, "lib/lib"+product.ID+".so"))
 	if err != nil {
 		return err
 	}
@@ -338,7 +340,7 @@ func isTerminal(f *os.File) bool {
 
 // settingsDependencies：設定程式缺函式庫時說明並（在互動終端、使用者同意時）以 sudo 安裝；任何情況都不讓安裝失敗。
 func settingsDependencies(home string) bool {
-	program := filepath.Join(home, optionalDst("bin/0c-settings"))
+	program := filepath.Join(home, optionalDst("bin/"+product.ID+"-settings"))
 	if !isFile(program) {
 		return false
 	}
@@ -348,8 +350,8 @@ func settingsDependencies(home string) bool {
 	}
 	osRelease, _ := os.ReadFile(osReleasePath)
 	command := webkitInstallCommand(string(osRelease))
-	show("輸入法已安裝；但「靈犀注音設定」需要這台電腦還沒有的函式庫：%s", strings.Join(missing, "、"))
-	show("沒有它也能正常輸入，之後可用 0c-update settings 與 0c-update set 查看、修改設定。")
+	show("輸入法已安裝；但「"+product.Settings+"」需要這台電腦還沒有的函式庫：%s", strings.Join(missing, "、"))
+	show("沒有它也能正常輸入，之後可用 " + product.ID + "-update settings 與 " + product.ID + "-update set 查看、修改設定。")
 	if command == nil {
 		show("請安裝 WebKitGTK 4.1（libwebkit2gtk-4.1）。")
 		return true

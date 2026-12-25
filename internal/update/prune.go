@@ -26,6 +26,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/atomicfile"
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 var (
@@ -39,7 +40,7 @@ const pruneTrash = ".removing-"
 
 // PruneWarn 記錄清理失敗或因使用中而保留的目錄；預設寫到標準錯誤，測試可替換。
 var PruneWarn = func(path string, err error) {
-	fmt.Fprintf(os.Stderr, "0c-update: 舊版暫不刪除 %s：%v\n", path, err)
+	fmt.Fprintf(os.Stderr, product.ID+"-update: 舊版暫不刪除 %s：%v\n", path, err)
 }
 
 // errInUse：目錄仍在使用，這次保留。

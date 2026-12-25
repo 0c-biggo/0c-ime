@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""在 Ubuntu 22.04 容器裡建置「靈犀注音設定」（Tauri），輸出 0c-settings 與第三方授權聲明。
+"""在 Ubuntu 22.04 容器裡建置設定程式（Tauri），輸出 0c-settings 與第三方授權聲明；--product zigen 是靈犀字根的 0c-zigen-settings。
 
 打包機不需要 Rust 或 WebKitGTK 開發套件：scripts/package_release.py --settings 只收這裡的輸出。
 建置不改任何 shell 設定檔，也不寫進家目錄；快取（Cargo 套件與編譯結果）放在輸出目錄旁。
 
   python3 scripts/build_settings_linux.py --version 0.1.0-dev.43
   python3 scripts/build_settings_linux.py --version 0.1.0-dev.43 --test   # 另外跑 Rust 單元測試
+  python3 scripts/build_settings_linux.py --version 0.1.0 --product zigen
 """
 import argparse
 import os
@@ -14,6 +15,8 @@ import platform
 import shutil
 import subprocess
 import sys
+
+from products import PRODUCTS, product_option
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "platforms/settings"
@@ -44,6 +47,7 @@ def build(args):
     for sub in ("cargo", "target", "work"):
         (cache / sub).mkdir(parents=True, exist_ok=True)
     image = ensure_image(args.rust)
+    product = PRODUCTS[args.product]
     work = cache / "work/settings"
     if work.exists():
         shutil.rmtree(work)
@@ -56,13 +60,13 @@ def build(args):
         "export CARGO_HOME=/cache/cargo CARGO_TARGET_DIR=/cache/target HOME=/tmp/home && mkdir -p $HOME",
         # 沒有 Cargo.lock 時（第一次）才允許解析；之後一律 --locked，建置結果由 lock 檔決定。
         'LOCKED=--locked; [ -f Cargo.lock ] || LOCKED=""',
-        "cargo build --release $LOCKED --features tauri/custom-protocol",
+        f"cargo build --release $LOCKED --features {product.settings_features}",
     ]
     if args.test:
-        script.append("cargo test --release $LOCKED")
+        script.append(f"cargo test --release $LOCKED --features {product.settings_features}")
     script += [
         "mkdir -p /out",
-        "install -m 0755 /cache/target/release/0c-settings /out/0c-settings",
+        f"install -m 0755 /cache/target/release/0c-settings /out/{product.settings_program}",
         f"python3 /src/scripts/collect_notices.py rust --workspace /work/settings --target {TARGETS[machine]} > /out/NOTICES.txt",
         "cp Cargo.lock /out/Cargo.lock",
     ]
@@ -87,6 +91,7 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "build/settings")
     parser.add_argument("--rust", default="1.99.0", help="Rust 工具鏈版本（Tauri 2.12 需要 1.90 以上）")
     parser.add_argument("--test", action="store_true", help="另外執行 Rust 單元測試")
+    product_option(parser)
     args = parser.parse_args()
     try:
         print(build(args))

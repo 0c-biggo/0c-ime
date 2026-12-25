@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // refreshStableMCP 讓 %LOCALAPPDATA%\Zuin\bin\0c-mcp.exe 跟上目前版本（見 syncStableMCP）。在安裝、回復、解除安裝、
@@ -12,10 +14,10 @@ func refreshStableMCP(base string) {
 	source, want := currentMCP(base, receiptPath())
 	switch changed, err := syncStableMCP(source, want, stableMCP(base)); {
 	case err != nil:
-		fmt.Fprintln(os.Stderr, "0c-update: AI 工具用的 0c-mcp 未更新：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: AI 工具用的 "+product.ID+"-mcp 未更新：", err)
 	case changed && source != "":
-		fmt.Println("已更新 AI 工具用的 0c-mcp：" + stableMCP(base))
+		fmt.Println("已更新 AI 工具用的 " + product.ID + "-mcp：" + stableMCP(base))
 	case changed:
-		fmt.Println("已移除 AI 工具用的 0c-mcp：" + stableMCP(base)) // 解除安裝，或回復到沒有附它的版本
+		fmt.Println("已移除 AI 工具用的 " + product.ID + "-mcp：" + stableMCP(base)) // 解除安裝，或回復到沒有附它的版本
 	}
 }

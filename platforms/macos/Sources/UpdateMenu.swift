@@ -49,12 +49,12 @@ struct UpdateMenuStatus: Decodable {
         switch blocked?.reason {
         case "needs_relogin":
             // 正在執行的外殼就是更新目標：已經生效，只是更新器還沒確認，不要叫使用者再登出一次（#77）。
-            if let shell, !shell.isEmpty, shell == target?.version { return "靈犀注音 \(shell)" }
-            return "靈犀注音 \(version) · 重新登入後生效"
-        case "health_failed", "install_failed": return "靈犀注音 \(version) · 更新未完成"
+            if let shell, !shell.isEmpty, shell == target?.version { return "\(Product.name) \(shell)" }
+            return "\(Product.name) \(version) · 重新登入後生效"
+        case "health_failed", "install_failed": return "\(Product.name) \(version) · 更新未完成"
         default:
             if let target = target { return "有新版本 \(target.version)" }
-            return "靈犀注音 \(version)"
+            return "\(Product.name) \(version)"
         }
     }
 
@@ -258,8 +258,8 @@ final class UpdateMenuMonitor {
 
     private static func runUpdater(_ args: [String], done: @escaping (Result<Data, Error>) -> Void) {
         DispatchQueue.global(qos: .utility).async {
-            guard let executable = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("0c-update") else {
-                done(.failure(NSError(domain: "0c.update", code: 1))); return
+            guard let executable = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(Product.id + "-update") else {
+                done(.failure(NSError(domain: Product.agent, code: 1))); return
             }
             let process = Process()
             let output = Pipe()
@@ -278,7 +278,7 @@ final class UpdateMenuMonitor {
                 process.waitUntilExit()
                 deadline.cancel()
                 if process.terminationStatus == 0 { done(.success(data)) }
-                else { done(.failure(NSError(domain: "0c.update", code: Int(process.terminationStatus)))) }
+                else { done(.failure(NSError(domain: Product.agent, code: Int(process.terminationStatus)))) }
             } catch { done(.failure(error)) }
         }
     }

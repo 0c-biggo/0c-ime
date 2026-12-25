@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"slices"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // MCP（Model Context Protocol）的 Streamable HTTP 傳輸：用戶端以 POST 送 JSON-RPC 訊息，
@@ -14,7 +16,7 @@ import (
 // mcpVersions 是支援的協定版本，新的在前；用戶端要求的版本在清單裡就照它，否則回最新的。
 var mcpVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
-const mcpInstructions = "管理使用者在靈犀注音（注音輸入法）親手加入的自訂詞與「我的片語」。" +
+const mcpInstructions = "管理使用者在" + product.Name + "（注音輸入法）親手加入的自訂詞與「我的片語」。" +
 	"加詞前先用 suggest_readings 查注音；破音字（chars 裡 ambiguous 為 true）或查不到的字（unknown），依語境挑不出來就問使用者，確認後再用 add_words 一次加入，最後告訴使用者加了哪些。" +
 	"每次修改是一個批次，可用 undo_batch 撤回。看不到自動學到的詞與輸入紀錄。"
 
@@ -88,7 +90,7 @@ func (s *Server) rpc(req rpcRequest) rpcResponse {
 		resp.Result = map[string]any{
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": "0c-vocab", "title": "靈犀注音個人詞庫", "version": s.Version},
+			"serverInfo":      map[string]any{"name": "0c-vocab", "title": product.Name + "個人詞庫", "version": s.Version},
 			"instructions":    mcpInstructions,
 		}
 	case "ping":

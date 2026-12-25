@@ -99,7 +99,7 @@ final class LingxiInputController: IMKInputController {
         // 冷啟動／排隊時快照仍可能是舊的，與 Shift 一樣不先猜測提示。
         guard session.modeSwitchHint, !queued.isProcessing, queued.isEmpty, let mode = snapshot?.mode else { return }
         hint.level = panel.level
-        hint.showHint(mode == "english" ? "英" : "中", at: caretRect(client))
+        hint.showHint(mode == "english" ? "英" : session.kind.indicator, at: caretRect(client))
     }
 
     private func handleFlags(_ event: NSEvent, client: IMKTextInput) -> Bool {
@@ -204,9 +204,16 @@ final class LingxiInputController: IMKInputController {
             let at = menu.items.firstIndex(where: \.isSeparatorItem) ?? menu.items.count
             menu.insertItem(item, at: at)
         }
-        menu.addItem(.separator())
+        if session.refused {
+            let item = NSMenuItem(title: session.kind.name + "無法使用", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.insertItem(item, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
         ModelStatusMonitor.shared.refreshForMenu()
-        for title in ModelStatusMonitor.shared.labels {
+        let models = ModelStatusMonitor.shared.labels
+        if !models.isEmpty { menu.addItem(.separator()) }
+        for title in models {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             item.isEnabled = false
             menu.addItem(item)
@@ -286,6 +293,8 @@ final class LingxiInputController: IMKInputController {
         pendingContext = nil
         lastCaret = nil
         session.reset()
+        session.use(.current)
+        kindWarned = false
         panel.orderOut(nil)
         // 從設定程式改完切換鍵回到 App 時，在背景先把新設定讀進快取；單按 Shift 不在主執行緒上問引擎（#148）。
         ModelStatusMonitor.shared.refresh()
@@ -296,6 +305,25 @@ final class LingxiInputController: IMKInputController {
         let started = ShellStats.shared.mark()
         defer { ShellStats.shared.noteStall("deactivate", since: started) }
         ShellStats.shared.noteDeactivate()
+        leave(sender as? IMKTextInput)
+    }
+
+    /// 系統通知目前的輸入模式：每次切過來在 activateServer 之後，以及在靈犀注音、倉頡、速成之間切換時。
+    override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
+        if tag == Int(kTextServiceInputModePropertyTag), let mode = value as? String {
+            let kind = InputKind(mode: mode)
+            InputKind.current = kind
+            if kind != session.kind {
+                leave(sender as? IMKTextInput)
+                session.use(kind)
+                kindWarned = false
+            }
+        }
+        super.setValue(value, forTag: tag, client: sender)
+    }
+
+    /// 送出組字，忘掉這個欄位的狀態。
+    private func leave(_ client: IMKTextInput?) {
         dropQueued()
         capsMode = false
         capsViaMode = false
@@ -303,7 +331,7 @@ final class LingxiInputController: IMKInputController {
         rightShift.reset()
         leftShift.reset()
         hint.orderOut(nil)
-        if let client = sender as? IMKTextInput { commitNow(client) }
+        if let client { commitNow(client) }
         floating.reset()
         dropQueued() // callbacks from the old client must not survive focus loss
         pendingContext = nil
@@ -338,7 +366,7 @@ final class LingxiInputController: IMKInputController {
             shownMarked = nil // App 已經把組字留成文字，App 裡沒有組字了
             let field = floating.sticky && !wasSticky
             ShellStats.shared.noteFloating(bundle: client.bundleIdentifier(), field: field)
-            NSLog("0c: the app ended the composition; showing it in the panel%@", field ? " (field switched to floating)" : "")
+            Product.log("the app ended the composition; showing it in the panel%@", field ? " (field switched to floating)" : "")
             if let snapshot, !rendering { showPanel(snapshot, client: client) }
         case .commit:
             commitNow(client)
@@ -439,16 +467,26 @@ final class LingxiInputController: IMKInputController {
                 self.retry = nil
                 self.replay(client)
             } else if ProcessInfo.processInfo.systemUptime - started > 5 {
-                NSLog("0c: engine did not start; dropped %d queued keys", self.queued.count)
+                Product.log("engine did not start; dropped %d queued keys", self.queued.count)
                 self.dropQueued()
             }
         }
     }
 
+    // 開不了這一種輸入法的提示，每次切過來只出現一次。
+    private var kindWarned = false
+
+    private func warnUnavailable(_ client: IMKTextInput) {
+        guard !kindWarned else { return }
+        kindWarned = true
+        hint.level = panel.level
+        hint.showHint(session.kind.name + "無法使用", at: caretRect(client), for: 1.6)
+    }
+
     private func replay(_ client: IMKTextInput) {
         guard !queued.isProcessing, !bypassSecureInput(client) else { return }
-        NSLog("0c: replay started (%d requests)", queued.count)
-        defer { NSLog("0c: replay ended (%d pending requests)", queued.count) }
+        Product.log("replay started (%d requests)", queued.count)
+        defer { Product.log("replay ended (%d pending requests)", queued.count) }
         do {
             try queued.drain { item in
                 guard !bypassSecureInput(client) else { return }
@@ -463,8 +501,15 @@ final class LingxiInputController: IMKInputController {
             }
         } catch EngineError.starting {
             scheduleReplay(client)
+        } catch EngineError.kindUnavailable {
+            // 引擎啟動完才知道開不了：暫存的按鍵照原本的字交給 App。
+            let text = queued.characters
+            _ = fail(EngineError.kindUnavailable, client: client)
+            rendering = true
+            if !text.isEmpty { client.insertText(text, replacementRange: replacement) }
+            rendering = false
         } catch {
-            NSLog("0c: replay failed (%@)", String(describing: error))
+            Product.log("replay failed (%@)", String(describing: error))
             dropQueued()
         }
     }
@@ -512,7 +557,7 @@ final class LingxiInputController: IMKInputController {
     private func enqueue(_ request: Request, characters: String?, client: IMKTextInput) {
         let wasEmpty = queued.isEmpty
         queued.append(request, characters: characters)
-        if wasEmpty { NSLog("0c: requests queued") }
+        if wasEmpty { Product.log("requests queued") }
         if !queued.isProcessing && !rendering { scheduleReplay(client) }
     }
 
@@ -570,7 +615,7 @@ final class LingxiInputController: IMKInputController {
                 // Caps Lock 帶來的英文（#219）用 caps_lock 還原，關掉 Caps Lock 才會回到開啟前的模式。
                 if snapshot?.capsEnglish == true { restoreMode = Request(type: "caps_lock", on: true) }
                 else if snapshot?.mode == "english" { restoreMode = Request(type: "mode", on: true) }
-                NSLog("0c: engine restarted; reconnecting")
+                Product.log("engine restarted; reconnecting")
             } catch EngineError.starting {
                 if let mode = restoreMode { enqueue(mode, characters: nil, client: client) }
                 // 沒有組字、也沒有排隊中的按鍵時，Enter、Backspace、方向鍵這類具名鍵引擎一定不處理：
@@ -614,7 +659,11 @@ final class LingxiInputController: IMKInputController {
         rendering = false
         // A callback during the fallback must not resurrect old requests.
         dropQueued()
-        NSLog("0c: engine unavailable (%@)", String(describing: error))
+        if case EngineError.kindUnavailable = error {
+            warnUnavailable(client)
+            return false
+        }
+        Product.log("engine unavailable (%@)", String(describing: error))
         return false
     }
 
@@ -653,7 +702,7 @@ final class LingxiInputController: IMKInputController {
         EngineSession.note(next) // 「輸出簡體字」在別處切換後跟上（#169）
         if next.bell == true {
             NSSound.beep() // 打錯注音時提示（#300）：系統的提示音（NSBeep），照使用者的音效設定
-            NSLog("0c: bell")
+            Product.log("bell")
         }
         if !wasComposing, next.composing {
             var line: NSRect?, caret: Int?
@@ -750,7 +799,7 @@ final class LingxiInputController: IMKInputController {
         let range = FloatingComposition.leftoverRange(leftover, selection: client.selectedRange()) {
             client.attributedSubstring(from: $0)?.string
         }
-        if range == nil { NSLog("0c: the text the app kept from the composition is no longer before the caret; leaving it") }
+        if range == nil { Product.log("the text the app kept from the composition is no longer before the caret; leaving it") }
         return range
     }
 }

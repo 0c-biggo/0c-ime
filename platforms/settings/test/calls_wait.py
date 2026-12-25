@@ -6,7 +6,7 @@
   calls_wait.py 紀錄檔 起點行數 ready|saved 上限秒數 [設定程式的行程編號]
 
 ready：起點之後讀過一次設定（settings 結束），而且沒有進行中的呼叫——畫面已經拿到資料、畫好。
-saved：起點之後有一個會改東西的呼叫（status、settings 以外的指令）結束，接著畫面重讀設定（之後開始的 settings 也結束），
+saved：起點之後有一個會改東西的呼叫（status、settings、input-methods 以外的指令）結束，接著畫面重讀設定（之後開始的 settings 也結束），
        而且沒有進行中的呼叫——儲存完成、開關已經恢復可以按。
 條件成立後再看 0.3 秒仍然沒有進行中的呼叫才算數（畫面重畫、焦點還原在同一輪事件裡做完）。
 逾時結束碼 1，把起點之後的紀錄印到 stderr。
@@ -14,7 +14,7 @@ saved：起點之後有一個會改東西的呼叫（status、settings 以外的
 import sys
 import time
 
-READS = {"status", "settings"}
+READS = {"status", "settings", "input-methods"}  # input-methods：總覽的「倉頡與速成」，查詢與加入都不重讀設定（#433）
 
 
 def parse(path, mark, app=None):

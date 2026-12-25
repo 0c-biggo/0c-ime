@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/godbus/dbus/v5"
 )
 
@@ -48,7 +49,7 @@ const (
 	keyISOLeftTab  = 0xfe20
 	keySpace       = 0x20
 	modifiedMask   = maskControl | maskMod1 | maskMod4 | maskSuper | maskHyper | maskMeta
-	settingsLabel  = "⚙ 靈犀注音設定"
+	settingsLabel  = "⚙ " + product.Settings
 	vocabLabel     = "我的詞彙…"
 	propInputMode  = "InputMode"
 	propSettings   = "settings"
@@ -259,6 +260,7 @@ type engine struct {
 	left    shiftTap
 	context documentContext
 	active  bool
+	title   string // 倉頡與速成的輸入法名稱；注音是空字串
 
 	caps, purpose, hints uint32
 	surrounding          docText
@@ -274,6 +276,8 @@ type engine struct {
 	tableAt   int
 	ids       []int // 目前候選頁的候選 ID
 	english   bool
+
+	unavailable bool // 頂列已經寫「無法使用」；下一次成功的快照改回來
 }
 
 func (e *engine) private() bool {
@@ -408,10 +412,20 @@ func (e *engine) processKey(keyval, keycode, state uint32) bool {
 		e.context.clear()
 	}
 	if !snap.ok { // server 不可用：放行按鍵，不得卡住應用程式
+		e.showUnavailable()
 		return false
 	}
 	e.render(snap) // 先送出提交的文字，再決定是否把按鍵交還應用程式，順序才不會顛倒
 	return snap.Handled
+}
+
+// showUnavailable：引擎不支援倉頡或速成、或資料包沒有它的詞庫時，讓頂列與選單寫「無法使用」。切過來時若引擎還沒執行，
+// 要到第一個按鍵才知道；FocusIn 時就知道的已經登錄過（registerProperties）。
+func (e *engine) showUnavailable() {
+	if e.session.kindFailed && !e.unavailable {
+		e.unavailable = true
+		e.emit("UpdateProperty", e.modeProperty().variant())
+	}
 }
 
 // syncCaps 把 Caps Lock 狀態告訴引擎（#173）：只在引擎回報 caps_lock_english（認得 caps_lock、設定開著），
@@ -683,7 +697,12 @@ func (e *engine) modeProperty() property {
 	hint := map[string]string{"": "右 Shift", "right": "右 Shift", "both": "Shift", "left": "左 Shift"}[e.session.toggleKey()]
 	// 頂列的指示同 Windows 的輸入指示器：中文模式「中」、英文「英」（#357）。選單的文字照鍵盤排列寫「注音」或「拼音」（#324）。
 	name := "注音"
-	if e.session.pinyin() {
+	switch {
+	case e.title != "":
+		if name = e.title; e.session.kindFailed {
+			return property{key: propInputMode, typ: propNormal, sensitive: true, symbol: "！", label: name + "無法使用"}
+		}
+	case e.session.pinyin():
 		name = "拼音"
 	}
 	p := property{key: propInputMode, typ: propNormal, sensitive: true, symbol: "中", label: name}
@@ -705,10 +724,10 @@ func (e *engine) modeProperty() property {
 }
 
 func (e *engine) updateMode(english bool) {
-	if english == e.english {
+	if english == e.english && !e.unavailable {
 		return
 	}
-	e.english = english
+	e.english, e.unavailable = english, false
 	if e.svc.focused == e {
 		e.emit("UpdateProperty", e.modeProperty().variant())
 	}

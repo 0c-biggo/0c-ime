@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -33,7 +34,7 @@ func refreshStaleUpdater(source, want, stable string, reinstall func(source stri
 		return false, err
 	}
 	if got != want {
-		return false, fmt.Errorf("目前版本的 0c-update 與安裝紀錄不符")
+		return false, fmt.Errorf("目前版本的 " + product.ID + "-update 與安裝紀錄不符")
 	}
 	if err = reinstall(source); err != nil {
 		return false, err

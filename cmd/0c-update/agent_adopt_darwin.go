@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
 // adoptSchedule 保留每份 App 的完整簽章（#213）。舊版外殼可能把 SMAppService 登記拉回備份（#205），
@@ -95,7 +96,7 @@ func adoptCurrentShell(base, app string, foreground bool) (ready, pulled bool) {
 	if err != nil || r == nil || !r.Active {
 		return false, false
 	}
-	current := filepath.Join(app, "Contents/MacOS/0c")
+	current := update.MacShell(app)
 	identity := agentInstallIdentity(base, current)
 	if identity == "" || macInstallLocked(base) {
 		return false, false

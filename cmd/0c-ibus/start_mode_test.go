@@ -41,7 +41,7 @@ func TestStartEnglishNative(t *testing.T) {
 	if !e.english {
 		t.Fatal("native：重新取得焦點回到開始時的英文")
 	}
-	b := &engine{svc: e.svc, path: enginePrefix + "2", session: newSession(e.svc.client, false)}
+	b := &engine{svc: e.svc, path: enginePrefix + "2", session: newSession(e.svc.client, false, "")}
 	e.svc.engines = map[dbus.ObjectPath]*engine{e.path: e, b.path: b}
 	focus(e, false)
 	focus(b, true)

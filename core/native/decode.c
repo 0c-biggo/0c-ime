@@ -162,7 +162,7 @@ zc_decode_status zc_use_rows(zc_decoder *d, const zc_reading_row *rows, size_t n
             return ZC_DECODE_INVALID;
         for (size_t j=0; j<r.count; ++j) {
             const zc_hypothesis *h=r.items+j;
-            if (!zc_valid(&h->reading) || !isfinite(h->cost) || h->cost<0) return ZC_DECODE_INVALID;
+            if (!zc_reading_token(&h->reading) || !isfinite(h->cost) || h->cost<0) return ZC_DECODE_INVALID;
             for (size_t k=0; k<j; ++k)
                 if (!strcmp(h->reading.text,r.items[k].reading.text)) return ZC_DECODE_INVALID;
         }
@@ -358,7 +358,7 @@ zc_decode_status zc_forward(zc_decoder *d, const zc_syllable *input, size_t n, s
                             const char *left, size_t beam) {
     if (!d || (n && !input) || n >= SIZE_MAX / sizeof(row) || stop > n) return ZC_DECODE_INVALID;
     for (size_t i = 0; !d->widths && i < n; ++i)
-        if (!zc_valid(input+i)) return ZC_DECODE_INVALID;
+        if (!zc_reading_token(input+i)) return ZC_DECODE_INVALID;
     if (!prepare(d, n)) return ZC_DECODE_NO_MEMORY;
     if (!left || !*left) left = "<s>";
     if (d->widths) {

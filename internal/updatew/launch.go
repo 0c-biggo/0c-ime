@@ -5,6 +5,8 @@ import (
 	"io"
 	"path/filepath"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // Env 是 Launch 需要的平台動作；測試時替換。
@@ -28,7 +30,7 @@ func Launch(env Env, args []string) int {
 	}
 	logf := func(format string, a ...any) {
 		if env.Log != nil {
-			fmt.Fprintf(env.Log, "%s 0c-updatew: %s\n", env.Now().Format(time.RFC3339), fmt.Sprintf(format, a...))
+			fmt.Fprintf(env.Log, "%s "+product.ID+"-updatew: %s\n", env.Now().Format(time.RFC3339), fmt.Sprintf(format, a...))
 		}
 	}
 	bin := filepath.Join(env.Base, "bin")
@@ -55,9 +57,9 @@ func Launch(env Env, args []string) int {
 	}
 	switch {
 	case probe:
-		logf("0c-update 查詢更新已連續失敗超過 %d 小時，這次以上一版（%s）測試", int(probeAfter.Hours()), PreviousName)
+		logf(product.ID+"-update 查詢更新已連續失敗超過 %d 小時，這次以上一版（%s）測試", int(probeAfter.Hours()), PreviousName)
 	case target == targetPrev:
-		logf("0c-update 已判定異常（%s），改執行上一版 %s", s.Fallback.Reason, PreviousName)
+		logf(product.ID+"-update 已判定異常（%s），改執行上一版 %s", s.Fallback.Reason, PreviousName)
 	}
 
 	code := 0

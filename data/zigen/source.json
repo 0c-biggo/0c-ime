@@ -1,0 +1,12 @@
+{
+  "source": {
+    "name": "倉頡三代補完計劃（Cangjie3-Plus）",
+    "version": "26a3e71f6328ab3aa0505304803bb8d8092ee785",
+    "url": "https://github.com/Arthurmcarthur/Cangjie3-Plus",
+    "sha256": "0473363b09e1e58d686ef07bb5e3d3bd204fe85e7c200250d0af87032095fcec",
+    "license": "MIT",
+    "attribution": "朱邦復（發明）／倉頡之友·馬來西亞（修訂）／倉頡三代補完計劃（修訂）"
+  },
+  "table_sha256": "f9e3bd7aa394e3bfac9b6af203a32d1aed0494a61894474561ae399a08387d0a",
+  "license_sha256": "4a8820e0f68cc6fa95586fd211172cc20d6de23a5e44fb451ed67563444f8461"
+}

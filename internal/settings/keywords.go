@@ -1,5 +1,7 @@
 package settings
 
+import "github.com/0c-biggo/0c-ime/internal/product"
+
 // keywords 是設定程式搜尋用的關鍵字（Item.Keywords，#363）：使用者找這一項時會打、但名稱、說明、選項名稱與
 // 選項提示裡都沒有的詞（同義詞、別的輸入法的叫法、相關的鍵名）。已經寫在那些文字裡的詞不必列，搜尋本來就找得到。
 // 每項 0–6 個、每個不超過 8 個字，各平台相同；規則由 TestKeywords* 把關。
@@ -92,6 +94,9 @@ func keywords(key string) []string {
 	case "style-page-size":
 		return []string{"選字", "數量"}
 	case "style-punctuation":
+		if product.Zigen {
+			return []string{"逗號", "句號"}
+		}
 		return []string{"微軟注音", "逗號", "句號"}
 	case "style-shift-letter":
 		return []string{"大小寫", "臨時英文"}

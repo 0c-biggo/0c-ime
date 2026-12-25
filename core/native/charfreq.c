@@ -51,7 +51,7 @@ static stat_slot *char_slot(zc_charfreq *f, zc_entry word, zc_syllable y) {
     uint32_t ch=0;
     memcpy(&ch,word.surface,word.bytes);
     y.text[strlen(y.text)/3*3]=0;
-    uint32_t hash=ch;
+    uint32_t hash=ch*2654435761u; // 字根碼沒有讀音可打散，先把字本身打散
     for (size_t i=0; y.text[i]; ++i) hash=(hash^(unsigned char)y.text[i])*16777619u;
     size_t i=(hash^(hash>>16))&(f->size-1);
     while (f->slots[i].top && (ch!=f->slots[i].ch || strcmp(y.text,f->slots[i].base.text)))
@@ -127,6 +127,11 @@ void zc_charfreq_free(zc_charfreq *f) { free(f); }
 
 bool zc_charfreq_matches(const zc_charfreq *f, const zc_lexicon *lex, const zc_lm *lm) {
     return f && f->lex==lex && f->lm==lm;
+}
+
+double zc_char_mass(const zc_charfreq *f, zc_entry word, zc_syllable y) {
+    const stat_slot *s=char_slot((zc_charfreq *)f,word,y);
+    return s && s->top ? s->mass : 0;
 }
 
 double zc_char_uni(const zc_decoder *d, zc_entry word, double uni) {

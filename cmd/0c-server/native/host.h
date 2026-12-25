@@ -1,6 +1,7 @@
 #ifndef ZC_HOST_H
 #define ZC_HOST_H
 #include "models.h"
+#include "product.h"
 #include "service.h"
 #include "settings_file.h"
 #ifndef _WIN32

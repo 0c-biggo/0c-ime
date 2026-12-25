@@ -20,6 +20,7 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/filelock"
 	"github.com/0c-biggo/0c-ime/internal/models"
 	"github.com/0c-biggo/0c-ime/internal/neural/bundle"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 	"github.com/0c-biggo/0c-ime/internal/settingsapp"
 	"github.com/0c-biggo/0c-ime/internal/update"
@@ -326,7 +327,7 @@ func modelsLockHeldBy(base string, pid int) bool {
 // ---- 命令 ----
 
 func modelsUsage() error {
-	return usageError("用法：0c-update models status|download|cancel|remove [-json]；models remind [-committed]")
+	return usageError("用法：" + product.ID + "-update models status|download|cancel|remove [-json]；models remind [-committed]")
 }
 
 // modelsCommand 處理 0c-update models …。
@@ -603,7 +604,7 @@ func (e modelsEnv) remind(committed bool) error {
 		case errors.Is(err, filelock.ErrLocked):
 			busy = true // 正在下載或另一個 remind 在配對：它完成時狀態會改變，這次不記
 		case err != nil:
-			fmt.Fprintln(os.Stderr, "0c-update: 模型重新配對失敗：", err)
+			fmt.Fprintln(os.Stderr, product.ID+"-update: 模型重新配對失敗：", err)
 		default:
 			repaired = true
 			if snap, err = e.snapshot(); err != nil {
@@ -630,7 +631,7 @@ func (e modelsEnv) remind(committed bool) error {
 			return
 		}
 		if err := sendModelsNotice(); err != nil {
-			fmt.Fprintln(os.Stderr, "0c-update: 無法顯示下載模型的提醒：", err)
+			fmt.Fprintln(os.Stderr, product.ID+"-update: 無法顯示下載模型的提醒：", err)
 			r.NotDelivered(now)
 			return
 		}
@@ -661,7 +662,7 @@ func (e modelsEnv) repair(snap modelsSnapshot) error {
 
 // 提醒通知的文字與按鈕（#180）。
 var modelsNotice = autoupdate.Notice{
-	Title: "靈犀注音：下載選字模型",
+	Title: product.Name + "：下載選字模型",
 	Body:  "目前使用統計選字。下載神經選字與補標點模型（約 260 MB）後，選字更準確，也能自動補標點。",
 }
 
@@ -725,19 +726,19 @@ func printModels(w io.Writer, st modelsStatus) {
 	}
 	switch {
 	case st.CanDownload && st.Need == "download":
-		fmt.Fprintf(w, "可以下載（約 %d MB）：0c-update models download\n", mb(st.DownloadSize))
+		fmt.Fprintf(w, "可以下載（約 %d MB）："+product.ID+"-update models download\n", mb(st.DownloadSize))
 	case st.CanDownload && st.Need == "redownload" && st.Source == bundle.SourceUser:
 		// 這份字典的配對還在，引擎照常載入（bundle.Find 不看 paired.json）；下載並配對成功才換掉（#306）。
-		fmt.Fprintf(w, "上游模型已更新，下載完成前照常使用目前的模型；重新下載（約 %d MB）：0c-update models download\n", mb(st.DownloadSize))
+		fmt.Fprintf(w, "上游模型已更新，下載完成前照常使用目前的模型；重新下載（約 %d MB）："+product.ID+"-update models download\n", mb(st.DownloadSize))
 	case st.CanDownload && st.Need == "redownload":
-		fmt.Fprintf(w, "上游模型已更新，舊的模型已不能用；重新下載（約 %d MB）：0c-update models download\n", mb(st.DownloadSize))
+		fmt.Fprintf(w, "上游模型已更新，舊的模型已不能用；重新下載（約 %d MB）："+product.ID+"-update models download\n", mb(st.DownloadSize))
 	case st.Need == "repair":
 		fmt.Fprintln(w, "字典或模型格式已更新，下次引擎啟動時會在本機重新配對（不必下載）")
 	case !st.CanDownload && st.DisabledReason != modelsDisabledBundled:
 		fmt.Fprintln(w, modelsDisabledMessage(st.DisabledReason))
 	}
 	if !st.Runtime.OK {
-		fmt.Fprintln(w, "缺少推論程式 0c-neural，模型裝好也無法使用；請重新安裝靈犀注音")
+		fmt.Fprintln(w, "缺少推論程式 0c-neural，模型裝好也無法使用；請重新安裝"+product.Name)
 	}
 	if st.LastError != nil {
 		fmt.Fprintf(w, "上一次失敗：%s\n", st.LastError.Message)

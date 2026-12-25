@@ -105,7 +105,10 @@ func hashOf(path string) (string, error) {
 
 // knownPaths 是回復時接受的路徑：所有版本的安裝工具可能寫進交易的檔案。
 func knownPaths() map[string]bool {
-	known := map[string]bool{receiptPath: true, neuralDir: true, kimpanelIndicator: true, kimpanelRecord: true, addonEnv: true}
+	known := map[string]bool{receiptPath: true, neuralDir: true, kimpanelIndicator: true, kimpanelRecord: true}
+	if addonEnv != "" {
+		known[addonEnv] = true
+	}
 	for _, p := range payload {
 		known[p.dst] = true
 	}
@@ -652,7 +655,10 @@ func Uninstall(home string) ([]string, error) {
 		return nil, err
 	}
 	// addonEnv：0.1.0-dev.59 以前的收據記有它；新版安裝不再寫入。
-	allowed := map[string]bool{addonEnv: true}
+	allowed := map[string]bool{}
+	if addonEnv != "" {
+		allowed[addonEnv] = true
+	}
 	for _, p := range append(append([]pair{}, payload...), optional...) {
 		if !strings.HasPrefix(p.src, "data/") {
 			allowed[p.dst] = true

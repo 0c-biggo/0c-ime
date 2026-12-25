@@ -100,7 +100,9 @@ void zc_ipc_disconnect(zc_ipc_client *c) {
     free(c);
 }
 
-struct zc_ipc_info { doc *d; value *obj; };
+struct zc_ipc_info { doc *d; value *obj; zc_input_kind kind; };
+
+zc_input_kind zc_ipc_info_kind(const zc_ipc_info *info) { return info->kind; }
 
 bool zc_ipc_info_set(zc_ipc_info *info, const char *key, const char *text) {
     value *k=yyjson_mut_strcpy(info->d,key), *v=yyjson_mut_strcpy(info->d,text);
@@ -113,9 +115,10 @@ static bool decimal(zc_ipc_info *info, const char *key, uint64_t n) {
     return zc_ipc_info_set(info,key,text);
 }
 
-static bool metadata(zc_ipc_server *s, doc *d, value *reply, bool health) {
-    zc_ipc_info info={d,yyjson_mut_obj(d)};
-    if (!info.obj || (s->opt.info && !s->opt.info(s->opt.host,&info))) return false;
+static bool metadata(zc_ipc_server *s, doc *d, value *reply, const char *name, zc_input_kind kind, bool health) {
+    zc_ipc_info info={d,yyjson_mut_obj(d),kind};
+    if (!info.obj || (s->opt.info && !s->opt.info(s->opt.host,&info)) ||
+        (name && !zc_ipc_info_set(&info,"input_kind",name))) return false;
     if (health) {
         size_t composing, total=zc_engine_sessions(s->engine,&composing);
         uint64_t idle=(s->opt.now(s->opt.host)-s->last_key)/1000000000;
@@ -134,11 +137,17 @@ static bool failure(doc *d, value *reply, const char *error) {
 }
 
 static bool dispatch(zc_ipc_client *c, doc *d, value *reply, const char *op, uint64_t id,
-                     int64_t version, zc_request *r, bool simplified, field *vocab) {
+                     int64_t version, zc_request *r, bool simplified, field *vocab, field *kind) {
     zc_ipc_server *s=c->server;
     zc_ipc_options *o=&s->opt;
     if (!strcmp(op,"open")) {
         if (version) return failure(d,reply,"協定版本不符");
+        // 外殼指定種類時，要看到回覆的 input_kind 相同才能收字。舊引擎不認得 kind，會當成注音且不回報。
+        const char *name=yyjson_get_str(kind);
+        static const char *const kinds[]={"zhuyin","quick","cangjie"};
+        size_t opened=0;
+        if (kind) while (opened<sizeof(kinds)/sizeof(*kinds) && (!name || strcmp(name,kinds[opened]))) ++opened;
+        if (opened==sizeof(kinds)/sizeof(*kinds)) return failure(d,reply,"不支援的輸入法種類");
         if (c->count==c->capacity) {
             if (c->capacity>SIZE_MAX/2/sizeof(*c->ids)) return false;
             size_t n=c->capacity ? 2*c->capacity : 4;
@@ -147,10 +156,10 @@ static bool dispatch(zc_ipc_client *c, doc *d, value *reply, const char *op, uin
             c->ids=ids;
             c->capacity=n;
         }
-        id=zc_engine_open(s->engine);
-        if (!id) return false;
+        id=zc_engine_open(s->engine,(zc_input_kind)opened);
+        if (!id) return opened && failure(d,reply,"無法使用字根資料");
         c->ids[c->count++]=id;
-        if (!yyjson_mut_obj_add_uint(d,reply,"session",id) || !metadata(s,d,reply,false)) return false;
+        if (!yyjson_mut_obj_add_uint(d,reply,"session",id) || !metadata(s,d,reply,name,(zc_input_kind)opened,false)) return false;
     } else if (!strcmp(op,"handle") || !strcmp(op,"close")) {
         size_t i=0;
         while (i<c->count && c->ids[i]!=id) ++i;
@@ -184,13 +193,14 @@ static bool dispatch(zc_ipc_client *c, doc *d, value *reply, const char *op, uin
             // 原提交可能已經存檔。成功復原後重新排程，明確刪除則立即存檔。
             bool removed=r->action==ZC_FORGET || (r->action==ZC_UNLEARN && *r->key && !strchr(r->key,'\t'));
             bool restored=r->action==ZC_UNDO_LEARN && v.handled;
-            if ((*v.commit || v.personal_changed || removed || restored) && o->on_commit) o->on_commit(o->host);
-            if ((v.forgot || removed) && o->on_forget) o->on_forget(o->host);
+            bool learns=zc_engine_kind(s->engine,id)==ZC_KIND_ZHUYIN;
+            if (learns && (*v.commit || v.personal_changed || removed || restored) && o->on_commit) o->on_commit(o->host);
+            if (learns && (v.forgot || removed) && o->on_forget) o->on_forget(o->host);
             if (v.vocab_changed && o->on_vocab) o->on_vocab(o->host);
         }
     } else if (!strcmp(op,"health") || !strcmp(op,"drain") || !strcmp(op,"apply_settings")) {
         if (strcmp(op,"health")) zc_ipc_drain(s,!strcmp(op,"apply_settings"));
-        if (!metadata(s,d,reply,true)) return false;
+        if (!metadata(s,d,reply,NULL,ZC_KIND_ZHUYIN,true)) return false;
     } else if (!strcmp(op,"reset_personal") && o->reset_personal) {
         const char *error=o->reset_personal(o->host);
         if (error) return failure(d,reply,error);
@@ -232,7 +242,7 @@ static bool respond(zc_ipc_client *c) {
     if (!input) return false;
     field *obj=yyjson_doc_get_root(input);
     field *op=member(obj,"op"), *id=member(obj,"session"), *version=member(obj,"version");
-    field *req=member(obj,"req"), *vocab=member(obj,"vocab");
+    field *req=member(obj,"req"), *vocab=member(obj,"vocab"), *kind=member(obj,"kind");
     zc_request r={0};
     bool simplified=false;
     bool valid=(yyjson_is_obj(obj) || yyjson_is_null(obj)) && (!id || yyjson_is_uint(id)) &&
@@ -246,7 +256,7 @@ static bool respond(zc_ipc_client *c) {
     if (reply && (c->api ? zc_api_dispatch(c->api,c->server->engine,&c->server->opt,
                                           c->server->draining,d,reply,obj) :
                    dispatch(c,d,reply,op ? yyjson_get_str(op) : "",yyjson_get_uint(id),
-                            yyjson_get_sint(version),req ? &r : NULL,simplified,vocab))) {
+                            yyjson_get_sint(version),req ? &r : NULL,simplified,vocab,kind))) {
         yyjson_mut_doc_set_root(d,reply);
         json=yyjson_mut_write(d,0,&n);
     }

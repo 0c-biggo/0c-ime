@@ -67,7 +67,7 @@ receive(#"{"installed":"0.1.0-dev.41","mode":"ask","stage":"pending","blocked":{
 precondition(statusLine(menu())!.contains("重新登入後生效") && !menu().items.contains { $0.title.hasPrefix("立即安裝") }, "installed pending runtime must not be presented as active or finishable")
 // #77：正在執行的外殼已是目標版本時不再要求重新登入；其他版本或開發建置照舊提示。
 let relogin = try! JSONDecoder().decode(UpdateMenuStatus.self, from: Data(#"{"installed":"0.1.0-dev.59","stage":"pending","target":{"version":"0.1.0-dev.59"},"blocked":{"reason":"needs_relogin"}}"#.utf8))
-precondition(relogin.label(shell: "0.1.0-dev.59") == "靈犀注音 0.1.0-dev.59", "running target shell is already active")
+precondition(relogin.label(shell: "0.1.0-dev.59") == "\(Product.name) 0.1.0-dev.59", "running target shell is already active")
 precondition(relogin.label(shell: "0.1.0-dev.58").contains("重新登入後生效") && relogin.label(shell: nil).contains("重新登入後生效"), "older or unknown shell still asks for a new login")
 let resume = item("恢復更新")
 app.sendAction(resume.action!, to: resume.target, from: resume)

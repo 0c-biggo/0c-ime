@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -19,9 +20,9 @@ import (
 
 func mcpName() string {
 	if runtime.GOOS == "windows" {
-		return "0c-mcp.exe"
+		return product.ID + "-mcp.exe"
 	}
-	return "0c-mcp"
+	return product.ID + "-mcp"
 }
 
 // stableMCP 是 Windows 上 AI 工具設定填的 0c-mcp 位置，與穩定更新器同一個目錄。

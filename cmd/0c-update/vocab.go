@@ -14,12 +14,13 @@ import (
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // vocab 指令（#122）：自訂詞彙的管理，設定程式、本機 API 與測試共用。
 // 修改交給執行中的引擎（唯一的寫入者）；引擎沒有執行時拿個人資料目錄的寫入者鎖直接讀寫 vocab.json。
 
-const vocabUsage = `用法：0c-update vocab <指令> [參數] [-json] [-source manual|compose|assistant]
+const vocabUsage = `用法：` + product.ID + `-update vocab <指令> [參數] [-json] [-source manual|compose|assistant]
   status                         版本與數量
   list [-query 文字或注音] [-offset N] [-limit N]
   add 詞 讀音 [詞 讀音 ...]       讀音的音節以空白分隔（一個讀音一個參數，例如 "ㄔㄣˊ ㄧˊ ㄐㄩㄣ"）

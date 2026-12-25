@@ -33,7 +33,11 @@ typedef struct {
     bool caps_lower, horizontal, reopen_tone, up_cycle, space_select, enter_commit;
 } zc_input_style;
 
+// 輸入法種類，與使用者選的注音鍵盤排列無關。詞庫種類不合時 zc_session_new 回傳 NULL。
+typedef enum { ZC_KIND_ZHUYIN, ZC_KIND_QUICK, ZC_KIND_CANGJIE } zc_input_kind;
+
 typedef struct {
+    zc_input_kind kind;
     zc_layout layout;
     zc_input_style style;
     bool esc_keep_composition, space_inserts_space, advance_after_select;
@@ -44,7 +48,7 @@ typedef struct {
     bool disable_emoji, hide_equals; // 預設等號開啟 Emoji，第一項可選回等號
     bool mixed_input, vocab_keys; // vocab_keys 對應 Preview02 的組字加詞與反悔鍵
     const zc_english *dictionary;
-    zc_charfreq *chars; // NULL 時聲調選填會在建立 session 時自行建表
+    zc_charfreq *chars; // NULL 時由 engine 建一份共用，直接建立 session 則自行建表
     double document_weight; // 文件末詞和句首機率混合的權重，桌面 0.1，(0,1] 外停用
     bool document_context_off; // 忽略宿主的前文確認
     bool output_simplified; // 送出時依 tw2s 和詞條讀音轉成簡體
@@ -65,6 +69,8 @@ typedef struct {
     const zc_tuning *tuning; // 建立時複製，NULL 沿用桌面預設
     bool english_context; // 觸控混打可將組字內緊鄰的英文詞當成中文的前詞（APP#33）
 } zc_options;
+// 關掉只對注音有意義的選項，建立速成或倉頡輸入框時會套用。新增注音專屬選項時也要列進去。
+void zc_root_options(zc_options *o);
 
 typedef enum {
     ZC_KEY, ZC_VIEW, ZC_CANCEL, ZC_COMMIT, ZC_TOGGLE, ZC_MODE, ZC_CAPS_LOCK, ZC_PAUSE,
@@ -123,7 +129,8 @@ typedef struct {
     size_t cursor, utf16;
     uint64_t revision, context_id; // 本次提交可確認時才附 context_id
     bool handled, composing, english, bell, paused, caps_lock, caps_english, output_simplified, full_width;
-    size_t page, pages, highlight, start, length, count, first_id;
+    size_t page, pages, start, length, count, first_id;
+    int highlight; // 反白的候選在這一頁的位置，-1 是沒有
     const char *kind; // emoji、kaomoji、phrases、start，其他為 NULL
     size_t ids[10]; // 選取用的固定 ID，first_id 僅代表本頁在清單中的起點
     const char *items[10], *notes[10], *labels[10];
@@ -131,6 +138,7 @@ typedef struct {
     const char *title;
     unsigned columns;
     bool step_keys; // 可用 j／k 移到相鄰詞
+    bool auto_listed; // 速成打完字自動列出、還沒在選字：空白翻頁，方向鍵照舊移動游標
     const zc_range *corrected; // 自動修正區段，Unicode 字元位置 [begin,end)
     size_t corrected_count;
     zc_range marked; // 組字加詞的標示範圍 [begin,end)，優先於 corrected

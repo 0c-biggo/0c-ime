@@ -15,9 +15,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
-const cacheDropInMark = "# 0c-ibus："
+const cacheDropInMark = "# " + product.ID + "-ibus："
 
 var (
 	// 測試換成暫存目錄。
@@ -28,7 +30,7 @@ var (
 )
 
 func cacheDropIn(home, unit string) string {
-	return filepath.Join(home, ".config/systemd/user", unit+".d", "0c-ibus.conf")
+	return filepath.Join(home, ".config/systemd/user", unit+".d", product.ID+"-ibus.conf")
 }
 
 // refreshExecStart 從服務檔取出啟動指令並加上 --cache=refresh；看不懂（多行、多個、沒有 ibus-daemon）
@@ -65,7 +67,7 @@ func syncCacheDropIns(home string, on bool) (bool, error) {
 			}
 		}
 		if on && exec != "" {
-			wrote, err := writeFile(path, cacheDropInMark+"系統的 IBus 登錄快取不含使用者目錄的元件，啟動時重新讀取（0c-ibus unregister 會移除）。\n"+
+			wrote, err := writeFile(path, cacheDropInMark+"系統的 IBus 登錄快取不含使用者目錄的元件，啟動時重新讀取（"+product.ID+"-ibus unregister 會移除）。\n"+
 				"[Service]\nExecStart=\n"+exec+"\n")
 			if err != nil {
 				return changed, err

@@ -259,3 +259,22 @@ func TestPinyinShowsReadingsInPinyin(t *testing.T) {
 		t.Errorf("選原樣項目照字面留下：%q", snap.Text())
 	}
 }
+
+// 字頻表由引擎建一份給所有輸入框共用，關掉其中一個輸入框不能影響其他的。
+func TestPinyinBoxesShareCharacterFrequency(t *testing.T) {
+	first := openBox(t, sessiontest.Pinyin, ipcPinyinLayout)
+	want := first.typeKeys("hao").Text()
+	e := first.engine
+	second := &sessionBox{engine: e, id: e.open(proto.ModeZhuyin)}
+	e.close(first.id)
+	third := &sessionBox{engine: e, id: e.open(proto.ModeZhuyin)}
+	for _, s := range []*sessionBox{second, third} {
+		s.typeKeys("ni3hao")
+		if snap := s.key(proto.KeyEnter); snap.Commit != "你好" {
+			t.Errorf("送出 %q", snap.Commit)
+		}
+		if got := s.typeKeys("hao").Text(); got != want {
+			t.Errorf("組字 %q，應為 %q", got, want)
+		}
+	}
+}

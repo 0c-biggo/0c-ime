@@ -9,8 +9,10 @@ final class ModelStatusMonitor {
     private var runtime = "unknown"
     private var info: [String: String] = [:]
 
+    /// 靈犀字根沒有模型，選單不列。
     var labels: [String] {
-        ["神經選字：" + Self.label(info["selection_state"], runtime: runtime, fallback: "統計引擎"),
+        guard InputKind.offered.contains(.zhuyin) else { return [] }
+        return ["神經選字：" + Self.label(info["selection_state"], runtime: runtime, fallback: "統計引擎"),
          "補標點：" + Self.label(info["punctuation_state"], runtime: runtime, fallback: "原文提交")]
     }
 
@@ -47,8 +49,7 @@ final class ModelStatusMonitor {
     func refresh() {
         guard !querying else { return }
         querying = true
-        let path = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Caches/0c/engine.sock").path
+        let path = Product.engineSocket.path
         DispatchQueue.global(qos: .utility).async {
             let connection = EngineConnection(path: path, timeout: 0.5)
             var runtime = "not_running"

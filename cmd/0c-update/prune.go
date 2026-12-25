@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 舊版本目錄與備份的清理（#179，Windows）。安裝、回復、解除安裝不再同步清理：第一次升級要刪的舊版可達數 GB、
@@ -28,7 +30,7 @@ func launchPrune() {
 		return
 	}
 	if err := startPrune(exe); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 背景清理舊版未啟動，下次自動更新檢查時再清：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 背景清理舊版未啟動，下次自動更新檢查時再清：", err)
 	}
 }
 

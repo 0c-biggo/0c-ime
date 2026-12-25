@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 引擎服務（#120，Linux）。三個平台一致：不新增自動啟動項目，沿用既有的——Linux 是 0c-update-login.service
@@ -29,7 +30,7 @@ func ensureEngineService(base string) {
 		return
 	}
 	if err := startEngine(base); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 引擎沒有啟動（外殼會在下一個按鍵自己啟動）：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 引擎沒有啟動（外殼會在下一個按鍵自己啟動）：", err)
 	}
 }
 
@@ -51,7 +52,7 @@ func drainEngineForInstaller() {
 	if !engineAccepting() {
 		return
 	}
-	if pids, err := inputProcesses("fcitx5", "0c-ibus"); err != nil || len(pids) > 0 {
+	if pids, err := inputProcesses("fcitx5", product.ID+"-ibus"); err != nil || len(pids) > 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -65,7 +66,7 @@ func drainEngineForInstaller() {
 var (
 	engineStartWait    = 5 * time.Second
 	engineProcessAlive = func() bool {
-		pids, err := inputProcesses("0c-server", "zuin-server")
+		pids, err := inputProcesses(product.LinuxServers...)
 		return err == nil && len(pids) > 0
 	}
 )

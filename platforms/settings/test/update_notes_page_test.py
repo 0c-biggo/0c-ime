@@ -189,6 +189,40 @@ class UpdateNotesTests:
         self.assertEqual(self.calls("update_notes"), 1)  # 每秒的輪詢不重讀
         self.assertEqual(self.errors, [])
 
+    def test_polling_while_a_button_is_held_does_not_lose_the_click(self):
+        self.open(status(target=None, installed="0.2.19"), {"schema": 1, "ok": True, "notes": None})
+        poll = """async (installed) => { window.testStatus.installed = window.testStatus.update.installed = installed; await window.testPoll(); }"""
+        shown = "(text) => document.getElementById('page-update').textContent.includes(text)"
+        check = self.page.locator('[data-focus="check"]')
+
+        box = check.bounding_box()
+        self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.page.mouse.down()
+        self.page.evaluate(poll, "0.2.20")
+        self.page.mouse.up()
+        self.page.evaluate("window.testSettle()")
+        self.assertEqual(self.calls("check_update"), 1)
+        self.assertTrue(self.page.evaluate(shown, "0.2.20"))
+
+        check.focus()
+        self.page.keyboard.down("Space")
+        self.page.evaluate(poll, "0.2.21")
+        self.page.keyboard.up("Space")
+        self.page.evaluate("window.testSettle()")
+        self.assertEqual(self.calls("check_update"), 2)
+
+        # 按下後移開再放掉：不算點到，但按著時讀到的狀態要補畫，之後照常每秒重畫。
+        self.page.mouse.down()
+        self.page.evaluate(poll, "0.2.22")
+        self.page.mouse.move(5, 5)
+        self.page.mouse.up()
+        self.page.evaluate("window.testSettle()")
+        self.assertEqual(self.calls("check_update"), 2)
+        self.assertTrue(self.page.evaluate(shown, "0.2.22"))
+        self.page.evaluate(poll, "0.2.23")
+        self.assertTrue(self.page.evaluate(shown, "0.2.23"))
+        self.assertEqual(self.errors, [])
+
     def test_becomes_this_version_after_the_update_is_installed(self):
         self.open(status(), update_notes())
         self.page.locator(".notes-box").wait_for()

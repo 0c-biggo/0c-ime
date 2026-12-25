@@ -2,7 +2,6 @@ package settingsapp
 
 import (
 	"bytes"
-	_ "embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,23 +9,19 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 const (
 	// DesktopFile 是應用程式選單的項目（使用者層級，不需要管理員權限）。檔名必須是設定程式向桌面宣告的
 	// app id：GTK 在 Wayland 上宣告的是程式名稱 0c-settings（在 GNOME 50 實測 xdg_toplevel.set_app_id），
 	// 不是 Tauri 的 identifier；GNOME 依它把視窗和這個項目對起來，才有正確的圖示與分組。
-	DesktopFile   = "0c-settings.desktop"
+	DesktopFile   = product.ID + "-settings.desktop"
 	desktopMarker = "X-0c-Managed=true" // 只更新、移除帶這一行的檔案；使用者自己建立的同名檔案不碰
-	iconName      = "0c-settings"
+	iconName      = product.ID + "-settings"
 	iconPath      = "icons/hicolor/128x128/apps/" + iconName + ".png"
 )
-
-// icon 與 platforms/settings/icons/128x128.png 相同（測試核對）；寫到使用者的圖示目錄，
-// 應用程式選單、Dock 與切換視窗才會顯示品牌圖示。
-//
-//go:embed icon.png
-var icon []byte
 
 // DataHome 是使用者的 XDG 資料目錄。
 func DataHome() string {
@@ -51,14 +46,14 @@ func desktopContent(updater string) (string, error) {
 	return fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Version=1.0
-Name=靈犀注音設定
-Comment=設定靈犀注音輸入法
+Name=`+product.Settings+`
+Comment=設定`+product.Name+`輸入法
 Exec="%s" open-settings
 Icon=%s
 Terminal=false
 Categories=Settings;
 StartupNotify=false
-StartupWMClass=0c-settings
+StartupWMClass=`+product.ID+`-settings
 %s
 `, updater, iconName, desktopMarker), nil
 }
@@ -71,7 +66,7 @@ func replaceFile(path string, data []byte, perm os.FileMode) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".0c-settings-")
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+product.ID+"-settings-")
 	if err != nil {
 		return false, err
 	}

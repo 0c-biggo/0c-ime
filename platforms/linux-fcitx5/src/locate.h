@@ -8,11 +8,13 @@
 #include <string>
 #include <vector>
 
+#include "product.h"
+
 #ifndef ZC_SYSTEM_LIBEXECDIR
-#define ZC_SYSTEM_LIBEXECDIR "/usr/libexec/0c"
+#define ZC_SYSTEM_LIBEXECDIR "/usr/libexec/" ZC_PRODUCT_ID
 #endif
 #ifndef ZC_SYSTEM_DATADIR
-#define ZC_SYSTEM_DATADIR "/usr/share/0c"
+#define ZC_SYSTEM_DATADIR "/usr/share/" ZC_PRODUCT_ID
 #endif
 
 namespace zuin {

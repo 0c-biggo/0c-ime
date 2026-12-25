@@ -6,11 +6,14 @@ package main
 // (型別名稱, 附件 a{sv}, 欄位...) 的 struct，包在 variant 裡。欄位順序照
 // libibus 的 *_serialize（ibustext.c、ibuslookuptable.c、ibusproperty.c）。
 
-import "github.com/godbus/dbus/v5"
+import (
+	"github.com/godbus/dbus/v5"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
+)
 
 const (
-	componentName = "org.biggo.ime.IBus"
-	engineName    = "0c"
+	componentName = product.Bus + ".IBus"
 	factoryPath   = dbus.ObjectPath("/org/freedesktop/IBus/Factory")
 	enginePrefix  = "/org/freedesktop/IBus/Engine/"
 
@@ -130,10 +133,10 @@ func newText(s string, attrs ...attribute) dbus.Variant {
 		Attrs: dbus.MakeVariant(list)})
 }
 
-// newLookupTable 只放目前這一頁：翻頁與反白由核心決定，頁碼放在提示列。
+// newLookupTable 只放目前這一頁：翻頁與反白由核心決定（cursor 是 -1 時不反白），頁碼放在提示列。
 func newLookupTable(candidates, labels []string, cursor int, horizontal ...bool) dbus.Variant {
 	t := ibusLookupTable{Name: "IBusLookupTable", Attach: map[string]dbus.Variant{},
-		PageSize: uint32(max(len(candidates), 1)), Cursor: uint32(max(cursor, 0)), CursorVisible: true,
+		PageSize: uint32(max(len(candidates), 1)), Cursor: uint32(max(cursor, 0)), CursorVisible: cursor >= 0,
 		Orientation: orientationVertical, Candidates: []dbus.Variant{}, Labels: []dbus.Variant{}}
 	if len(horizontal) > 0 && horizontal[0] {
 		t.Orientation = 0

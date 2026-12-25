@@ -2,6 +2,7 @@
 #include "api_config.h"
 #include "child_windows.h"
 #include "files.h"
+#include "product.h"
 #include <wchar.h>
 
 void zc_windows_api_stop(host *h) {
@@ -19,7 +20,7 @@ void zc_windows_api_start(host *h, zc_pipes *p) {
     char *dir=zc_api_parent(h->user);
     if (!zc_api_config(dir,&h->api.status)) { free(dir); return; }
     char *bin=h->executable ? zc_api_parent(h->executable) : NULL;
-    char *file=zc_pack_path(bin,"0c-update.exe");
+    char *file=zc_pack_path(bin,ZC_PRODUCT_ID "-update.exe");
     wchar_t *exe=file ? zc_wide(file) : NULL, *base=zc_wide(dir), *version=zc_wide(ZC_BUILD_VERSION);
     wchar_t *cmd=malloc(32768*sizeof(*cmd));
     HANDLE reader,writer;

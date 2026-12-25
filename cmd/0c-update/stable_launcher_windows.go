@@ -10,6 +10,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // refreshStableLauncher（核心更新生效、schedule repair）：讓 bin\0c-updatew.exe 跟上目前版本（#289）。
@@ -22,7 +24,7 @@ func refreshStableLauncher(base string) {
 	source, want := currentStableSource(base, receiptPath(), launcherName)
 	switch changed, err := syncStableLauncher(source, want, stableLauncher(base)); {
 	case err != nil:
-		fmt.Fprintln(os.Stderr, "0c-update: 排程用的啟動器未更新：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 排程用的啟動器未更新：", err)
 	case changed:
 		fmt.Println("已更新排程用的啟動器：" + stableLauncher(base))
 	}

@@ -13,11 +13,12 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 	"github.com/0c-biggo/0c-ime/internal/installs"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settingsapp"
 )
 
 // 完整安裝放設定程式的位置（相對家目錄，也是安裝收據記錄雜湊的鍵）。
-const installedSettings = ".local/bin/0c-settings"
+const installedSettings = ".local/bin/" + product.ID + "-settings"
 
 func newSettingsOpener() settingsOpener {
 	base := basePath()
@@ -31,7 +32,7 @@ func newSettingsOpener() settingsOpener {
 		// 系統套件（#181）：設定程式是 <bin>/0c-settings，應用程式選單的項目由套件放在系統目錄，不另外寫到家目錄。
 		entry = func() {}
 		locate = func() (settingsapp.Location, error) {
-			return settingsapp.LocateSystem(filepath.Join(installs.Default().Bin, "0c-settings"))
+			return settingsapp.LocateSystem(filepath.Join(installs.Default().Bin, product.ID+"-settings"))
 		}
 	}
 	return settingsOpener{
@@ -81,7 +82,7 @@ func ensureSettingsEntry() {
 		_ = settingsapp.RemoveDesktopEntry(settingsapp.DataHome())
 		return
 	}
-	for _, updater := range []string{stableUpdater(base), filepath.Join(home, ".local/bin/0c-update")} {
+	for _, updater := range []string{stableUpdater(base), filepath.Join(home, ".local/bin/"+product.ID+"-update")} {
 		if st, err := os.Stat(updater); err == nil && st.Mode().IsRegular() {
 			if wrote, _ := settingsapp.EnsureDesktopEntry(settingsapp.DataHome(), updater); wrote {
 				iconsChanged()

@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use zuin_win_common::parse_font_size;
 
 use crate::ipc::Client;
+use crate::kind::Kind;
 use crate::log::zlog;
 
 pub const PROTOCOL_VERSION: i64 = 0;
@@ -31,6 +32,7 @@ pub struct Snapshot {
     /// 英文模式（只有自動補字候選，數字是文字）為空字串、不畫。
     pub candidate_keys: Vec<String>,
     pub columns: usize,
+    pub auto_listed: bool,
     pub candidate_kind: String,
     pub candidate_title: String,
     pub page: i64,
@@ -176,6 +178,10 @@ pub struct Session {
     // 候選字大小（#396）：health／open 的 candidate_font_size（候選字幾像素，96 DPI 時），照送進候選窗的訊息。
     // 設定一改引擎就重啟、這個程式下一個按鍵重開 session（open）時拿到新值；舊引擎沒有這一項時是 0（標準大小）。
     candidate_font_size: u32,
+    // 倉頡與速成（kind.rs）：open 請求帶的種類。
+    kind: Kind,
+    // 引擎開不了 kind（舊引擎不認得、資料包沒有詞庫）時是哪一代連線；按鍵一律交還宿主，不用注音代打。
+    kind_failed: Option<u32>,
 }
 
 /// 重開 session（引擎重啟、斷線）時要不要送「設定模式」還原外殼記得的模式（#160）。新 session 從開始時的模式起：
@@ -213,7 +219,9 @@ fn initial_english(info: &Value) -> Option<bool> {
 
 impl Session {
     pub fn new() -> Session {
-        Session::with_client(Client::new())
+        let mut session = Session::with_client(Client::new());
+        session.kind = Kind::default();
+        session
     }
 
     /// 測試：換掉用戶端（模擬引擎斷線）。
@@ -251,6 +259,8 @@ impl Session {
             idle_info: None,
             idle_generation: 0,
             candidate_font_size: 0,
+            kind: Kind::Zhuyin, // 測試的假引擎只會開這一種
+            kind_failed: None,
         }
     }
 
@@ -258,6 +268,52 @@ impl Session {
     #[cfg(test)]
     pub(crate) fn swap_client(&mut self, client: Client) -> Client {
         std::mem::replace(&mut self.client, client)
+    }
+
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// 換成另一種輸入法。呼叫端先收掉組字；舊種類的 session 與按鍵設定都不沿用。
+    pub fn set_kind(&mut self, kind: Kind) {
+        if self.kind != kind {
+            self.reset();
+            self.kind = kind;
+            self.idle_info = None;
+            self.vocab_keys = false;
+        }
+    }
+
+    /// 引擎開不了目前的種類；輸入指示器寫「無法使用」。
+    pub fn unavailable(&self) -> bool {
+        self.kind_failed.is_some()
+    }
+
+    fn refuse(&mut self) {
+        self.kind_failed = Some(self.client.generation());
+        self.idle_info = None;
+    }
+
+    /// 這一代連線已經說過開不了。引擎重啟（更新、換資料包）後連線換代，再問一次。
+    fn refused(&mut self) -> bool {
+        self.kind_failed.is_some() && self.client.alive() && self.kind_failed == Some(self.client.generation())
+    }
+
+    /// 切過來或換欄位時先確認引擎開得了目前的種類，指示器不必等第一個按鍵。不為此啟動引擎，查完不留連線（同 learn_mode）。
+    pub fn check_kind(&mut self) {
+        if self.kind.wire().is_none() {
+            return;
+        }
+        let probe = !self.client.connected();
+        if probe && !self.client.connect_existing() {
+            return;
+        }
+        self.kind_failed = None;
+        self.ensure_open();
+        if probe {
+            self.close_session();
+            self.client.release();
+        }
     }
 
     /// 候選窗的候選字字級（#396，UiMessage.font_size）；0 是標準。
@@ -427,38 +483,57 @@ impl Session {
     /// 這裡說不吃的字母卻直接以英文打進文件（改設定後的第一個字）。沿用上一次問到的答案；從沒問到過就照沒有設定資訊的
     /// 舊推算（字母交給引擎，同 0.2.4 的本地判斷）。不記代數，下一個鍵重新問。英文模式、Ctrl／Alt 組合不會走到這裡（wants_key）。
     pub fn style_shift_space(&mut self) -> bool {
-        let _ = self.idle_key("");
+        self.learn_idle();
         matches!(self.idle_info.as_ref().and_then(|v| v["input_style_shift_space"].as_str()), Some("fullwidth" | "space" | "single"))
     }
 
     pub fn style_caps_lower(&mut self) -> bool {
-        let _ = self.idle_key("");
+        self.learn_idle();
         self.idle_info.as_ref().is_some_and(|v| v["input_style_caps_letter"] == "lower")
     }
 
     pub fn idle_key(&mut self, key: &str) -> bool {
-        let fresh = self.idle_info.is_some()
-            && self.client.connected()
-            && self.idle_generation == self.client.generation()
-            && self.client.alive();
         // 字寬是 session 的狀態（Shift＋空白，#278），跟著最近一次快照；換欄位清掉 english_state 時引擎也開新的半形 session。
         let full_width = self.english_state.full_width;
-        if !fresh {
-            match self.client.call(&json!({"op": "health"})).filter(|r| r["ok"] == true) {
-                Some(reply) => {
-                    self.idle_info = Some(reply["info"].clone());
-                    self.idle_generation = self.client.generation();
-                }
-                None => return idle_key_from(self.idle_info.as_ref().unwrap_or(&Value::Null), key, full_width),
+        if !self.learn_idle() {
+            if self.unavailable() {
+                return false;
+            }
+            if self.kind != Kind::Zhuyin && self.idle_info.is_none() {
+                // 倉頡與速成都用全部字母；其他鍵等問到引擎再收。
+                return key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase();
             }
         }
-        self.idle_info.as_ref().is_some_and(|info| idle_key_from(info, key, full_width))
+        idle_key_from(self.idle_info.as_ref().unwrap_or(&Value::Null), key, full_width)
+    }
+
+    /// 確認 idle_info 是這一代連線的；回傳 false 是這次問不到，idle_info 維持上一次的。
+    fn learn_idle(&mut self) -> bool {
+        if self.idle_info.is_some()
+            && self.client.connected()
+            && self.idle_generation == self.client.generation()
+            && self.client.alive()
+        {
+            return true;
+        }
+        if self.kind != Kind::Zhuyin {
+            return self.ensure_open(); // health 回報的是注音的按鍵；倉頡與速成看 open 的回覆
+        }
+        let Some(reply) = self.client.call(&json!({"op": "health"})).filter(|r| r["ok"] == true) else {
+            return false;
+        };
+        self.idle_info = Some(reply["info"].clone());
+        self.idle_generation = self.client.generation();
+        true
     }
 
     /// 「用快捷鍵切換簡體字」開著、引擎也能即時切換（health 的 simplified_hotkey 與 output_simplified_live，#192）。
     /// 只在按下 Ctrl＋Shift＋F11 時查詢（同 ctrl_punctuation），設定套用（引擎重啟）後第一次按就照新設定；
     /// 順便記下引擎目前的「輸出簡體字」，切換的方向才對。引擎不可用或舊版引擎沒有這一項時為 false，照舊交給應用程式。
     pub fn simplified_hotkey(&mut self) -> bool {
+        if self.kind != Kind::Zhuyin && !self.ensure_open() {
+            return false;
+        }
         let Some(reply) = self.client.call(&json!({"op": "health"})).filter(|r| r["ok"] == true) else {
             return false;
         };
@@ -469,6 +544,9 @@ impl Session {
     /// 引擎是否認得 Ctrl＋標點的鍵名 `key` 而且設定開著（health 的 ctrl_punctuation 與 ctrl_punctuation_keys，#168、#231）。
     /// 只在按下 Ctrl＋標點鍵時查詢，設定套用（引擎重啟）後立即生效；引擎不可用或舊版引擎沒有這一項時為 false，照舊交給應用程式。
     pub fn ctrl_punctuation(&mut self, key: &str) -> bool {
+        if self.kind != Kind::Zhuyin && !self.ensure_open() {
+            return false;
+        }
         self.client.call(&json!({"op": "health"})).is_some_and(|reply| {
             reply["ok"] == true
                 && reply["info"]["ctrl_punctuation"] == "true"
@@ -491,32 +569,51 @@ impl Session {
     }
 
     /// server 是否可用。上次失敗後只做一次快速的連線嘗試（有速率限制，不會等啟動），
-    /// 連得上才恢復吃鍵；連不上就讓宿主自己處理按鍵。
+    /// 連得上才恢復吃鍵；連不上就讓宿主自己處理按鍵。引擎開不了目前的種類時也一樣。
     pub fn available(&mut self) -> bool {
         if self.down && self.client.connect() {
             self.down = false;
         }
-        !self.down
+        !self.down && !self.refused()
     }
 
     fn ensure_open(&mut self) -> bool {
         if self.id != 0 && self.generation == self.client.generation() {
             return true;
         }
-        let reply = self
-            .client
-            .call(&json!({"op": "open", "version": PROTOCOL_VERSION}));
-        let Some(reply) = reply else {
-            self.id = 0;
+        if self.refused() {
+            return false;
+        }
+        let mut open = json!({"op": "open", "version": PROTOCOL_VERSION});
+        if let Some(kind) = self.kind.wire() {
+            open["kind"] = Value::from(kind);
+        }
+        self.id = 0;
+        let Some(reply) = self.client.call(&open) else {
             return false;
         };
         if !reply["ok"].as_bool().unwrap_or(false) {
             zlog!("open: {}", reply["error"].as_str().unwrap_or("?"));
-            self.id = 0;
+            // 「引擎正在切換」時 call 已經關掉連線，那是暫時的，不算開不了。
+            if self.kind != Kind::Zhuyin && self.client.connected() {
+                self.refuse();
+            }
             return false;
         }
         self.id = reply["session"].as_u64().unwrap_or(0);
         self.generation = self.client.generation();
+        if let Some(kind) = self.kind.wire() {
+            // 舊引擎不認得 kind，會開成注音而且不回報 input_kind。
+            if reply["info"]["input_kind"] != kind {
+                zlog!("open: 引擎不支援 {}", kind);
+                self.close_session();
+                self.refuse();
+                return false;
+            }
+            self.idle_info = Some(reply["info"].clone());
+            self.idle_generation = self.generation;
+        }
+        self.kind_failed = None;
         self.vocab_keys = reply["info"]["vocab_keys"] == "true";
         self.shared = reply["info"]["mode_memory"] == "shared";
         self.caps_lock_english = reply["info"]["caps_lock_english"] == "true";
@@ -615,6 +712,9 @@ impl Session {
                 std::thread::sleep(Duration::from_millis(20));
             }
             if !self.client.connect() || !self.ensure_open() {
+                if self.refused() {
+                    return Snapshot::default();
+                }
                 continue;
             }
             if !self.vocab_keys {
@@ -689,6 +789,11 @@ impl Session {
         if self.shared {
             self.mode_known = false;
         }
+        self.kind_failed = None; // 換欄位時再確認一次
+        self.close_session();
+    }
+
+    fn close_session(&mut self) {
         if self.id != 0 && self.generation == self.client.generation() {
             let _ = self
                 .client
@@ -734,11 +839,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        if self.id != 0 && self.generation == self.client.generation() {
-            let _ = self
-                .client
-                .call(&json!({"op": "close", "session": self.id}));
-        }
+        self.close_session();
     }
 }
 
@@ -792,6 +893,7 @@ fn parse(reply: &Value) -> Snapshot {
     s.cursor_utf16 = j["cursor"]["utf16"].as_u64().unwrap_or(0) as usize;
     if let Some(c) = j.get("candidates") {
         s.columns = c["columns"].as_u64().unwrap_or(0).min(10) as usize;
+        s.auto_listed = c["auto_listed"].as_bool().unwrap_or(false);
         s.candidate_kind = c["kind"].as_str().unwrap_or("").to_string();
         s.candidate_title = c["title"].as_str().unwrap_or("").to_string();
         s.page = c["page"].as_i64().unwrap_or(0);
@@ -1290,6 +1392,39 @@ mod tests {
         assert!(other.learn_mode(true) && other.english(), "另一個新開的程式從英文開始");
     }
 
+    // 真引擎（ZUIN_TEST_KIND_PIPE：scripts/native_toy.go 的資料包，字碼見該檔）：同一個程式輪流用三種輸入法。
+    #[test]
+    fn kinds_on_real_engine() {
+        let Ok(pipe) = std::env::var("ZUIN_TEST_KIND_PIPE") else {
+            return;
+        };
+        let mut s = Session::with_client(Client::with_pipe(&pipe));
+        let keys = |s: &mut Session, keys: &str| {
+            for k in keys.chars() {
+                assert!(s.key(&k.to_string()).handled, "{k}");
+            }
+            s.english_state.text()
+        };
+        s.set_kind(Kind::Cangjie);
+        s.check_kind();
+        assert!(!s.unavailable() && !s.client.connected(), "查完不留連線");
+        assert!(s.idle_key("h") && s.idle_key(",") && !s.idle_key("7"), "倉頡的數字交還應用程式");
+        assert_eq!(keys(&mut s, "hqi"), "竹手戈");
+        assert_eq!(s.key(" ").commit, "我");
+        // 引擎重啟：重開的 session 仍是倉頡，組字接得上。
+        assert_eq!(keys(&mut s, "hq"), "竹手");
+        s.client.disconnect_for_test();
+        assert_eq!(keys(&mut s, "i"), "竹手戈");
+        assert_eq!(s.handle(json!({"type": "commit"})).commit, "我");
+        s.set_kind(Kind::Quick);
+        assert_eq!(keys(&mut s, "hiaf"), "風景");
+        assert_eq!(s.key("Enter").commit, "風景");
+        s.set_kind(Kind::Zhuyin);
+        assert!(s.idle_key("1"), "注音的數字是注音符號");
+        assert_eq!(keys(&mut s, "j"), "ㄨ");
+        s.reset();
+    }
+
     // #169：選單切換「輸出簡體字」即時生效（ZUIN_TEST_SIMPLIFIED_PIPE：testdata/toy、暫存個人資料的獨立引擎；
     // 這個測試會改它的設定，不和其他測試共用引擎）。另一個程式已經在組字區的字照新的設定送出；切換不記進重播紀錄。
     #[test]
@@ -1614,10 +1749,11 @@ mod tests {
                         r.send(()).unwrap();
                     }
                     let connected = unsafe { ConnectNamedPipe(handle, None) };
-                    assert!(connected.is_ok() || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED);
+                    let error_code = unsafe { GetLastError() };
                     if stopping.load(Ordering::SeqCst) {
-                        break;
+                        break; // finish 的喚醒連線可能已經關掉（ERROR_NO_DATA）
                     }
+                    assert!(connected.is_ok() || error_code == ERROR_PIPE_CONNECTED);
                     loop {
                         let mut header = [0; 4];
                         if file.read_exact(&mut header).is_err() {
@@ -1705,6 +1841,32 @@ mod tests {
         assert!(snap.ok && snap.handled, "OnKeyDown 等交接結束才送");
         drop(s);
         assert_eq!(server.finish(), 1, "新引擎收到這個鍵一次");
+    }
+
+    // 引擎開不了倉頡時按鍵交還宿主，不等待，也不用注音代打。「引擎正在切換」不算開不了。
+    #[test]
+    fn refused_kind_gives_keys_back() {
+        let ms = std::time::Duration::from_millis;
+        for (error, until) in [("資料包沒有 cangjie 詞庫", None), ("舊引擎開成注音，沒有回報 input_kind", Some(ms(0)))] {
+            let server = HandoffServer::new(error, until);
+            let mut s = Session::with_client(Client::with_pipe(&server.name));
+            s.set_kind(Kind::Cangjie);
+            let start = std::time::Instant::now();
+            assert!(s.available(), "還沒問過");
+            assert!(!s.idle_key("a") && s.unavailable() && !s.available(), "{error}");
+            assert!(!s.key("a").ok && !s.ctrl_punctuation("Ctrl+,") && !s.style_shift_space());
+            assert!(start.elapsed() < ms(500), "同一個引擎不重問、不等待");
+            s.set_kind(Kind::Zhuyin);
+            assert!(s.available() && !s.unavailable(), "換回注音");
+            drop(s);
+            assert_eq!(server.finish(), 0, "引擎不能收到按鍵");
+        }
+        let server = HandoffServer::new("引擎正在切換", Some(ms(300)));
+        let mut s = Session::with_client(Client::with_pipe(&server.name));
+        s.set_kind(Kind::Quick);
+        assert!(s.idle_key("a") && !s.idle_key("1") && !s.idle_key("Enter") && !s.unavailable(), "切換中先收字母");
+        drop(s);
+        server.finish();
     }
 
     #[test]

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 	"github.com/0c-biggo/0c-ime/internal/updatew"
 )
@@ -37,7 +38,7 @@ const (
 
 // selftestSince 是第一個有 selftest 的版本；更舊的版本（例如回復到舊版時的更新器）不會有這個命令，不擋。
 // 用 -dev.0 讓 0.2.15 的開發與測試建置也走自我測試。
-const selftestSince = "0.2.15-dev.0"
+var selftestSince = product.Since("0.2.15-dev.0")
 
 type selftestCheck struct {
 	Name   string `json:"name"`
@@ -149,7 +150,7 @@ func selftestCommand(args []string) error {
 	asJSON := false
 	for _, a := range args {
 		if !isJSONFlag(a) {
-			return fmt.Errorf("用法：0c-update selftest [-json]")
+			return fmt.Errorf("用法：" + product.ID + "-update selftest [-json]")
 		}
 		asJSON = true
 	}
@@ -178,7 +179,7 @@ var (
 )
 
 func printSelftest(w io.Writer, r selftestReport) {
-	fmt.Fprintf(w, "0c-update %s 自我測試：%s\n", r.Version, r.Result)
+	fmt.Fprintf(w, product.ID+"-update %s 自我測試：%s\n", r.Version, r.Result)
 	for _, c := range r.Checks {
 		mark := "通過"
 		if !c.OK {

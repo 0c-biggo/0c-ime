@@ -167,17 +167,25 @@ unsafe fn clear_attributes(ec: u32, range: &ITfRange) {
 }
 
 /// 宿主終止組字時（#322），用 OnCompositionTerminated 給的寫入 cookie 留下 `keep`，
-/// 不移動插入點。即使不必改寫文字也要清除顯示屬性，否則 WPF 失焦後會留下組字底線。
+/// 插入點原本在組字裡就移到 `keep` 之後，不然 WPF 會留在 `keep` 前面，換輸入法接著打的字會插到它前面；
+/// 使用者已經點到別處時不移動。即使不必改寫文字也要清除顯示屬性，否則 WPF 失焦後會留下組字底線。
 /// 呼叫端先確認範圍裡還是外殼最後顯示的組字（`shows`）。
 pub(crate) unsafe fn settle_terminated(ec: u32, range: &ITfRange, keep: &[u16]) -> Settled {
     let settled = if holds(ec, range, keep).unwrap_or(false) {
         Settled::Kept
     } else {
+        let ctx = range.GetContext().ok().filter(|ctx| caret_inside(ctx, ec, range).unwrap_or(false));
         if let Err(e) = range.SetText(ec, 0, if keep.is_empty() { no_text() } else { keep }) {
             // 寫入後才回報失敗的宿主（#88）：讀回確認。
             if !holds(ec, range, keep).unwrap_or(false) {
                 return Settled::Failed(e.code());
             }
+        }
+        if let Some(ctx) = ctx {
+            let _ = range.Clone().and_then(|caret| {
+                caret.Collapse(ec, TF_ANCHOR_END)?;
+                select(&ctx, ec, &caret)
+            });
         }
         Settled::Rewritten
     };
@@ -199,6 +207,25 @@ unsafe fn selection_caret(ctx: &ITfContext, ec: u32) -> windows_core::Result<ITf
     let range = range.ok_or_else(|| windows_core::Error::from(windows::Win32::Foundation::E_FAIL))?;
     range.Collapse(ec, TF_ANCHOR_END)?;
     Ok(range)
+}
+
+/// 插入點是否在範圍裡，不含範圍的開頭。
+unsafe fn caret_inside(ctx: &ITfContext, ec: u32, range: &ITfRange) -> windows_core::Result<bool> {
+    let caret = selection_caret(ctx, ec)?;
+    Ok(caret.CompareStart(ec, range, TF_ANCHOR_START)? > 0 && caret.CompareStart(ec, range, TF_ANCHOR_END)? <= 0)
+}
+
+unsafe fn select(ctx: &ITfContext, ec: u32, range: &ITfRange) -> windows_core::Result<()> {
+    let mut sel = TF_SELECTION {
+        range: ManuallyDrop::new(Some(range.clone())),
+        style: TF_SELECTIONSTYLE {
+            ase: TF_AE_NONE,
+            fInterimChar: false.into(),
+        },
+    };
+    let r = ctx.SetSelection(ec, std::slice::from_ref(&sel));
+    ManuallyDrop::drop(&mut sel.range);
+    r
 }
 
 /// 目前選取插入點的螢幕矩形。
@@ -489,23 +516,6 @@ impl Apply {
         Ok(comp)
     }
 
-    unsafe fn select(
-        &self,
-        ec: u32,
-        range: &windows::Win32::UI::TextServices::ITfRange,
-    ) -> windows_core::Result<()> {
-        let mut sel = TF_SELECTION {
-            range: ManuallyDrop::new(Some(range.clone())),
-            style: TF_SELECTIONSTYLE {
-                ase: TF_AE_NONE,
-                fInterimChar: false.into(),
-            },
-        };
-        let r = self.ctx.SetSelection(ec, std::slice::from_ref(&sel));
-        ManuallyDrop::drop(&mut sel.range);
-        r
-    }
-
     /// 組字範圍的內容是否正好是提交文字（SetText 回報失敗時確認宿主到底寫了沒）。
     unsafe fn holds_commit(&self, ec: u32, range: &ITfRange) -> windows_core::Result<bool> {
         holds(ec, range, &self.commit)
@@ -592,7 +602,7 @@ impl Apply {
             self.step.set("commit.caret");
             let placed = range.Clone().and_then(|caret| {
                 caret.Collapse(ec, TF_ANCHOR_END)?;
-                self.select(ec, &caret)
+                select(&self.ctx, ec, &caret)
             });
             if let Err(e) = placed {
                 zlog!("提交後放置游標失敗：{}", e.code());
@@ -632,7 +642,7 @@ impl Apply {
                 }
             }
             let caret = composition_caret(ec, &comp, self.cursor)?;
-            self.select(ec, &caret)?;
+            select(&self.ctx, ec, &caret)?;
             // 游標的螢幕座標：候選窗定位用，直接用剛放好的插入點。拿不到就記下原因，由外殼退回其他來源
             // 或等 OnLayoutChange。
             *self.caret.borrow_mut() = text_ext(&self.ctx, ec, &caret);
@@ -714,6 +724,8 @@ pub(crate) mod tests {
         text: RefCell<Vec<u16>>,
         caret: Cell<usize>,
         pub(crate) sync: Cell<Sync>,
+        /// 同 WPF：查得到插入點；改寫插入點所在的範圍時，插入點落在新文字的前面。false 是查不到插入點的宿主。
+        pub(crate) wpf_caret: Cell<bool>,
         fail_end: Cell<bool>,
         fail_select: Cell<bool>,
         fail_set_text: Cell<Option<SetTextFailure>>,
@@ -768,6 +780,12 @@ pub(crate) mod tests {
         /// 下一次 SetText 沒寫入就回報失敗（#322：宿主終止組字時不讓外殼改寫範圍）。
         pub(crate) fn drop_next_set_text(&self) {
             self.fail_set_text.set(Some(SetTextFailure::Dropped));
+        }
+        pub(crate) fn caret(&self) -> usize {
+            self.caret.get()
+        }
+        pub(crate) fn move_caret(&self, to: usize) {
+            self.caret.set(to);
         }
         /// 結束組字、文字留在文件裡成為已提交（系統相容層替程式完成組字，#66）。
         pub(crate) fn end_composition(&self) {
@@ -845,13 +863,15 @@ pub(crate) mod tests {
             let (s, e) = (self.span.start.get(), self.span.end.get());
             self.doc.text.borrow_mut().splice(s..e, new.iter().copied());
             self.span.end.set(s + new.len());
-            // 插入點跟著文字移動（真的文字儲存也是）：在改寫範圍之後就平移，在範圍裡就落到新文字的結尾。
+            // 插入點跟著文字移動（真的文字儲存也是）：在改寫範圍之後就平移，在範圍裡就落到新文字的結尾（WPF 是開頭）。
             let caret = self.doc.caret.get();
-            if caret >= e {
-                self.doc.caret.set(caret - (e - s) + new.len());
-            } else if caret > s {
-                self.doc.caret.set(s + new.len());
-            }
+            self.doc.caret.set(if self.doc.wpf_caret.get() && caret > s && caret <= e {
+                s
+            } else if caret >= e {
+                caret - (e - s) + new.len()
+            } else {
+                caret.min(s + new.len())
+            });
             match failure {
                 Some(SetTextFailure::Written) => Err(E_FAIL.into()),
                 _ => Ok(()),
@@ -909,8 +929,10 @@ pub(crate) mod tests {
         fn IsEqualEnd(&self, _: u32, _: Ref<'_, ITfRange>, _: TfAnchor) -> windows_core::Result<BOOL> {
             Err(E_NOTIMPL.into())
         }
-        fn CompareStart(&self, _: u32, _: Ref<'_, ITfRange>, _: TfAnchor) -> windows_core::Result<i32> {
-            Err(E_NOTIMPL.into())
+        fn CompareStart(&self, _: u32, other: Ref<'_, ITfRange>, anchor: TfAnchor) -> windows_core::Result<i32> {
+            let other: &FakeRange = unsafe { other.ok()?.as_impl() };
+            let to = if anchor == TF_ANCHOR_START { other.span.start.get() } else { other.span.end.get() };
+            Ok(self.span.start.get().cmp(&to) as i32)
         }
         fn CompareEnd(&self, _: u32, _: Ref<'_, ITfRange>, _: TfAnchor) -> windows_core::Result<i32> {
             Err(E_NOTIMPL.into())
@@ -1030,9 +1052,17 @@ pub(crate) mod tests {
         fn InWriteSession(&self, _: u32) -> windows_core::Result<BOOL> {
             Err(E_NOTIMPL.into())
         }
-        fn GetSelection(&self, _: u32, _: u32, _: u32, _: *mut TF_SELECTION, _: *mut u32) -> windows_core::Result<()> {
+        fn GetSelection(&self, _: u32, _: u32, _: u32, out: *mut TF_SELECTION, fetched: *mut u32) -> windows_core::Result<()> {
             self.doc.selections.set(self.doc.selections.get() + 1);
-            Err(E_NOTIMPL.into())
+            if !self.doc.wpf_caret.get() {
+                return Err(E_NOTIMPL.into());
+            }
+            let caret = self.doc.caret.get();
+            unsafe {
+                (*out).range = ManuallyDrop::new(Some(range(&self.doc, span(caret, caret))));
+                *fetched = 1;
+            }
+            Ok(())
         }
         fn SetSelection(&self, _: u32, count: u32, selection: *const TF_SELECTION) -> windows_core::Result<()> {
             if self.doc.fail_select.get() || count != 1 {
@@ -1188,6 +1218,7 @@ pub(crate) mod tests {
             text: RefCell::new("前".encode_utf16().collect()),
             caret: Cell::new(1),
             sync: Cell::new(sync),
+            wpf_caret: Cell::new(false),
             fail_end: Cell::new(false),
             fail_select: Cell::new(false),
             fail_set_text: Cell::new(None),

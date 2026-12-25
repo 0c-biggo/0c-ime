@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::product::{NAME, ZIGEN};
+
 /// DLL 與 0c-ui 之間選單管道的請求：`status` 取狀態、`run` 執行白名單內的命令。
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct MenuRequest {
@@ -25,6 +27,9 @@ pub struct UpdateStatus {
     pub detail: String,
     pub action: String,
     pub paused_until: String,
+    /// 最近一次成功查詢的時間、最近一次查詢的錯誤；都沒有就是還沒查過，不能說成已是最新。
+    pub last_success: String,
+    pub last_error: String,
     /// 自動更新元件被移除（`updater_missing`／`schedule_missing`，通常是防毒軟體誤判）；空字串為正常。
     pub updater: String,
     pub selection: String,
@@ -55,6 +60,8 @@ impl Default for UpdateStatus {
             detail: String::new(),
             action: String::new(),
             paused_until: String::new(),
+            last_success: String::new(),
+            last_error: String::new(),
             updater: String::new(),
             selection: "neural".into(),
             runtime: String::new(),
@@ -84,6 +91,8 @@ pub fn parse_status(json: &str) -> UpdateStatus {
     s.engine = text(&v, "engine");
     s.action = text(&v, "action");
     s.paused_until = text(&v, "paused_until");
+    s.last_success = text(&v, "last_success");
+    s.last_error = text(&v, "last_error");
     s.updater = text(&v, "updater");
     if let Some(m) = v.get("mode").and_then(Value::as_str) {
         s.mode = m.into();
@@ -151,7 +160,7 @@ pub fn model_label(state: &str, runtime: &str, fallback: &str) -> String {
         "fallback" => format!("已退回{fallback}"),
         "disabled_by_setting" => "依設定關閉".into(),
         "not_installed" => format!("未附模型，使用{fallback}"),
-        "runtime_missing" => format!("缺少推論程式（請重新安裝靈犀注音），使用{fallback}"),
+        "runtime_missing" => format!("缺少推論程式（請重新安裝{NAME}），使用{fallback}"),
         "closed" => format!("已停止，使用{fallback}"),
         _ => "狀態未知".into(),
     }
@@ -164,7 +173,7 @@ pub fn model_fallback(s: &UpdateStatus) -> bool {
 /// 選單第一列：目前版本或待辦（與 Linux 選單相同）。
 pub fn status_label(s: &UpdateStatus) -> String {
     if !s.ok {
-        return "靈犀注音：無法讀取更新狀態".into();
+        return format!("{NAME}：無法讀取更新狀態");
     }
     if !s.updater.is_empty() {
         return "自動更新已停止（可能被防毒軟體移除）— 修復".into();
@@ -193,7 +202,14 @@ pub fn status_label(s: &UpdateStatus) -> String {
     if engine_behind(s) {
         return format!("{v}：已安裝，閒置時換上這一版的引擎，不必登出");
     }
-    format!("靈犀注音 {} · 已是最新", if v.is_empty() { "（未知版本）" } else { v })
+    let state = if !s.last_error.is_empty() {
+        "更新查詢失敗，稍後再試"
+    } else if s.last_success.is_empty() {
+        "尚未檢查更新"
+    } else {
+        "已是最新"
+    };
+    format!("{NAME} {} · {state}", if v.is_empty() { "（未知版本）" } else { v })
 }
 
 fn current_version(s: &UpdateStatus) -> &str {
@@ -257,11 +273,15 @@ pub fn menu_items(s: &UpdateStatus) -> Vec<MenuItem> {
             ("恢復自動更新".into(), false, false, args(&["resume"]))
         },
         (String::new(), false, true, vec![]),
-        (format!("神經選字：{}", model_label(&s.selection_state, &s.runtime, "統計引擎")), s.selection == "neural", false,
-         args(&["set", "selection", if s.selection == "neural" { "statistical" } else { "neural" }, "-apply"])),
-        (format!("補標點：{}", model_label(&s.punctuation_state, &s.runtime, "原文提交")), s.punctuation, false, args(&["set", "punctuation", onoff(s.punctuation), "-apply"])),
-        ("依前文選字".into(), s.document_context, false, args(&["set", "document-context", onoff(s.document_context), "-apply"])),
     ]);
+    if !ZIGEN { // 靈犀字根沒有模型
+        v.extend([
+            (format!("神經選字：{}", model_label(&s.selection_state, &s.runtime, "統計引擎")), s.selection == "neural", false,
+             args(&["set", "selection", if s.selection == "neural" { "statistical" } else { "neural" }, "-apply"])),
+            (format!("補標點：{}", model_label(&s.punctuation_state, &s.runtime, "原文提交")), s.punctuation, false, args(&["set", "punctuation", onoff(s.punctuation), "-apply"])),
+        ]);
+    }
+    v.push(("依前文選字".into(), s.document_context, false, args(&["set", "document-context", onoff(s.document_context), "-apply"])));
     // 「輸出簡體字」（#169）：0c-update 回報這項設定時才有；DLL 能直接請引擎即時切換時改用 IPC（langbar）。
     if let Some(on) = s.output_simplified {
         v.push(("輸出簡體字".into(), on, false, simplified_command(!on)));
@@ -318,6 +338,7 @@ mod tests {
         assert!(parse_status(r#"{"settings":{"punctuation":true}}"#).punctuation);
     }
 
+    #[cfg(not(feature = "zigen"))]
     #[test]
     fn failed_model_is_visible_without_changing_preference() {
         let s = parse_status(r#"{"settings":{"selection":"neural","punctuation":true},"runtime":{"state":"running","selection_state":"fallback","punctuation_state":"ready"}}"#);
@@ -328,7 +349,7 @@ mod tests {
         assert!(needs_attention(&s));
         assert_eq!(model_label("ready", "not_running", "統計引擎"), "引擎未執行");
         assert_eq!(model_label("", "", "統計引擎"), "狀態未知");
-        assert_eq!(model_label("runtime_missing", "running", "統計引擎"), "缺少推論程式（請重新安裝靈犀注音），使用統計引擎");
+        assert_eq!(model_label("runtime_missing", "running", "統計引擎"), format!("缺少推論程式（請重新安裝{NAME}），使用統計引擎"));
     }
 
     // #244：「自動更新：手動」語意矛盾；這三列是更新方式，勾選跟著實際設定、選了送的值不變。
@@ -372,14 +393,18 @@ mod tests {
 
     #[test]
     fn labels_follow_status() {
-        let idle = parse_status(r#"{"installed":"0.1.0-dev.18","engine":"0.1.0-dev.19","mode":"auto","settings":{"selection":"statistical","punctuation":false}}"#);
-        assert_eq!(status_label(&idle), "靈犀注音 0.1.0-dev.19 · 已是最新");
+        let idle = parse_status(r#"{"installed":"0.1.0-dev.18","engine":"0.1.0-dev.19","mode":"auto","last_success":"2026-10-05T10:00:00Z","settings":{"selection":"statistical","punctuation":false}}"#);
+        assert_eq!(status_label(&idle), format!("{NAME} 0.1.0-dev.19 · 已是最新"));
         assert!(!idle.punctuation && idle.document_context && idle.selection == "statistical");
+        // 剛裝好還沒查過、最近一次查詢失敗，都不是已是最新（和 Linux 選單、設定程式相同）。
+        assert_eq!(status_label(&parse_status(r#"{"installed":"0.9.8"}"#)), format!("{NAME} 0.9.8 · 尚未檢查更新"));
+        assert_eq!(status_label(&parse_status(r#"{"installed":"0.9.8","last_success":"2026-10-05T10:00:00Z","last_error":"離線"}"#)),
+                   format!("{NAME} 0.9.8 · 更新查詢失敗，稍後再試"));
         let consent = parse_status(r#"{"mode":"ask","target":{"version":"0.1.0-dev.19"},"blocked":{"reason":"needs_consent"},"action":"finish"}"#);
         assert_eq!(status_label(&consent), "有新版本 0.1.0-dev.19 — 立即安裝");
         assert!(needs_attention(&consent));
         assert_eq!(menu_items(&consent)[2].args, vec!["finish", "-notify"]);
-        assert_eq!(status_label(&parse_status("x")), "靈犀注音：無法讀取更新狀態");
+        assert_eq!(status_label(&parse_status("x")), format!("{NAME}：無法讀取更新狀態"));
         let paused = parse_status(r#"{"paused_until":"2026-10-06T10:00:00Z"}"#);
         assert_eq!(status_label(&paused), "自動更新暫停至 2026-10-06");
         assert_eq!(menu_items(&paused)[8].label, "恢復自動更新");
@@ -413,14 +438,14 @@ mod tests {
         assert_eq!(status_label(&behind), "0.2.8：已安裝，閒置時換上這一版的引擎，不必登出");
         assert_eq!(menu_items(&behind)[2].args, vec!["finish", "-notify"]);
         assert!(!needs_attention(&behind));
-        let same = parse_status(r#"{"installed":"0.2.8","engine":"","runtime":{"state":"running","version":"0.2.8"}}"#);
-        assert_eq!(status_label(&same), "靈犀注音 0.2.8 · 已是最新");
+        let same = parse_status(r#"{"installed":"0.2.8","engine":"","last_success":"x","runtime":{"state":"running","version":"0.2.8"}}"#);
+        assert_eq!(status_label(&same), format!("{NAME} 0.2.8 · 已是最新"));
         assert_eq!(menu_items(&same)[2].args, vec!["auto", "-now", "-notify"]);
         // 核心更新後以指標版本為準；引擎沒在跑不算落後。
-        let core = parse_status(r#"{"installed":"0.2.7","engine":"0.2.8","runtime":{"state":"running","version":"0.2.8"}}"#);
-        assert_eq!(status_label(&core), "靈犀注音 0.2.8 · 已是最新");
-        let stopped = parse_status(r#"{"installed":"0.2.8","engine":"","runtime":{"state":"not_running"}}"#);
-        assert_eq!(status_label(&stopped), "靈犀注音 0.2.8 · 已是最新");
+        let core = parse_status(r#"{"installed":"0.2.7","engine":"0.2.8","last_success":"x","runtime":{"state":"running","version":"0.2.8"}}"#);
+        assert_eq!(status_label(&core), format!("{NAME} 0.2.8 · 已是最新"));
+        let stopped = parse_status(r#"{"installed":"0.2.8","engine":"","last_success":"x","runtime":{"state":"not_running"}}"#);
+        assert_eq!(status_label(&stopped), format!("{NAME} 0.2.8 · 已是最新"));
     }
 
     #[test]
@@ -444,6 +469,16 @@ mod tests {
         // 只有恰好沒有引數的 open-settings 被接受：不讓選單替沙箱內的宿主傳頁面或其他旗標。
         assert!(allowed_command(&["open-settings".to_string()]));
         assert!(!allowed_command(&["open-settings".to_string(), "about".to_string()]));
+    }
+
+    // 靈犀字根沒有神經選字、補標點與自訂詞彙；其餘項目照常。
+    #[cfg(feature = "zigen")]
+    #[test]
+    fn zigen_menu_leaves_out_what_it_does_not_have() {
+        let labels: Vec<String> = menu_items(&parse_status(r#"{"installed":"1.0.0","settings":{"output_simplified":false}}"#))
+            .into_iter().filter(|i| !i.separator).map(|i| i.label).collect();
+        assert_eq!(labels, ["設定…", "靈犀字根 1.0.0 · 尚未檢查更新", "檢查更新", "更新方式：自動更新（建議）", "更新方式：下載後詢問",
+                            "更新方式：手動更新", "暫停自動更新 7 天", "依前文選字", "輸出簡體字"]);
     }
 
     #[test]

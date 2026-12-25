@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -66,7 +68,7 @@ func mappedMacShell(out, executable string, inode uint64) bool {
 	return false
 }
 
-// macShellProcess 是正在執行的靈犀注音外殼（0c.app，或 0.1.0-dev.21 以前的 Zuin.app），不論在哪個位置。
+// macShellProcess 是正在執行的這套輸入法的外殼（0c.app、0c-zigen.app，或 0.1.0-dev.21 以前的 Zuin.app），不論在哪個位置。
 type macShellProcess struct {
 	PID string
 	Exe string // 執行檔完整路徑
@@ -85,9 +87,10 @@ func macShellProcesses(ps string) []macShellProcess {
 			continue
 		}
 		exe := strings.Join(fields[1:], " ")
-		for _, suffix := range []string{".app/Contents/MacOS/0c", ".app/Contents/MacOS/Zuin"} {
-			if strings.HasSuffix(exe, suffix) {
-				app := strings.TrimSuffix(exe, suffix[len(".app"):])
+		for _, name := range update.MacApps {
+			// App 可能被改過名（備份、副本），只看裡面執行檔的名稱。
+			suffix := strings.TrimPrefix(update.MacShell(name), name)
+			if app := strings.TrimSuffix(exe, suffix); app != exe && strings.HasSuffix(app, ".app") {
 				out = append(out, macShellProcess{PID: fields[0], Exe: exe, App: app})
 				break
 			}
@@ -102,7 +105,7 @@ func macShellProcesses(ps string) []macShellProcess {
 func staleMacShells(procs []macShellProcess, installed string, current func(pid string) (bool, error)) ([]string, error) {
 	var stale []string
 	for _, p := range procs {
-		if !strings.HasSuffix(p.Exe, "/Contents/MacOS/0c") {
+		if filepath.Base(p.Exe) != product.ID {
 			continue // 0.1.0-dev.21 以前的 Zuin.app 是另一個輸入來源，不是這次更新的外殼
 		}
 		if p.Exe == installed {

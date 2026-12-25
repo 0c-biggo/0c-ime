@@ -42,7 +42,8 @@ use windows_core::{implement, w, AsImpl, Interface, Ref, BSTR, GUID, PCWSTR};
 use zuin_win_common::menu::{menu_items, needs_attention, opens_window, parse_status, simplified_target, MenuItem, MenuRequest, UpdateStatus};
 use zuin_win_common::{frame, menu_pipe, wide, MAX_FRAME};
 
-use crate::guids::{CLSID_ZUIN, DESCRIPTION};
+use crate::guids::CLSID_TIP;
+use crate::kind::Kind;
 use crate::ipc::spawn_sibling;
 use crate::log::zlog;
 
@@ -141,7 +142,7 @@ fn grant_foreground(pipe: HANDLE) {
 /// 問 0c-ui 一次（阻塞，只在背景執行緒呼叫）。`user_asked`：使用者正在選單上操作，0c-ui 不在時要啟動它。
 fn ask(req: &MenuRequest, user_asked: bool) -> Option<String> {
     let sandboxed = crate::ui::sandboxed();
-    let start = || when_ui_missing(user_asked, sandboxed, || spawn_sibling("0c-ui.exe", "").is_some());
+    let start = || when_ui_missing(user_asked, sandboxed, || spawn_sibling("ui", "").is_some());
     let Some(h) = connect_or_start(connect_menu_pipe, start, UI_START_WAIT, UI_POLL, UI_RESTART) else {
         zlog!("langbar: 連不上 0c-ui，{} 沒有執行 sandboxed={} user_asked={}", req.op, sandboxed, user_asked);
         return None;
@@ -425,31 +426,37 @@ fn text_icon(text: &str) -> Option<HICON> {
     }
 }
 
-/// 輸入指示器的字（#169）：英文「英」；中文「中」，送出時轉成簡體的話是「简」（簡體字形，一眼看得出是簡體輸出）。
-pub fn indicator_text(english: bool, simplified: bool) -> &'static str {
-    match (english, simplified) {
-        (true, _) => "英",
-        (false, true) => "简",
-        (false, false) => "中",
+/// 輸入指示器的字（#169）：英文「英」；中文「中」（倉頡「倉」、速成「速」），送出時轉成簡體的話是「简」
+/// （簡體字形，一眼看得出是簡體輸出）；引擎開不了這種輸入法時是「！」。
+pub fn indicator_text(kind: Kind, unavailable: bool, english: bool, simplified: bool) -> &'static str {
+    match (unavailable, english, simplified) {
+        (true, ..) => "！",
+        (_, true, _) => "英",
+        (_, false, true) => "简",
+        (_, false, false) => kind.indicator(),
     }
 }
 
 /// 滑鼠停在輸入指示器上的說明。
-pub fn tooltip_text(english: bool, simplified: bool, attention: bool) -> String {
-    let mode = match (english, simplified) {
-        (true, _) => "英文",
-        (false, true) => "中・簡體輸出",
-        (false, false) => "中文",
+pub fn tooltip_text(kind: Kind, unavailable: bool, english: bool, simplified: bool, attention: bool) -> String {
+    let mode = match (unavailable, english, simplified) {
+        (true, ..) => "無法使用",
+        (_, true, _) => "英文",
+        (_, false, true) => "中・簡體輸出",
+        (_, false, false) => "中文",
     };
+    let name = kind.name();
     if attention {
-        format!("靈犀注音（{mode}）：有待辦，按右鍵查看")
+        format!("{name}（{mode}）：有待辦，按右鍵查看")
     } else {
-        format!("靈犀注音（{mode}）")
+        format!("{name}（{mode}）")
     }
 }
 
 #[implement(ITfLangBarItemButton, ITfLangBarItem, ITfSource)]
 pub struct LangBarButton {
+    kind: Cell<Kind>,
+    unavailable: Cell<bool>,
     english: Cell<bool>,
     /// 「輸出簡體字」（#169）：引擎能即時切換時是它目前的值（Some），否則 None（選單看 0c-update 的狀態）。
     simplified: Cell<Option<bool>>,
@@ -467,6 +474,8 @@ pub struct LangBarButton {
 
 impl LangBarButton {
     pub fn create(
+        kind: Kind,
+        unavailable: bool,
         english: bool,
         simplified: Option<bool>,
         toggle: Box<dyn Fn()>,
@@ -477,6 +486,8 @@ impl LangBarButton {
         let status = Arc::new(Mutex::new(UpdateStatus::default()));
         let _ = refresh(status.clone(), false);
         LangBarButton {
+            kind: Cell::new(kind),
+            unavailable: Cell::new(unavailable),
             english: Cell::new(english),
             simplified: Cell::new(simplified),
             status,
@@ -497,13 +508,18 @@ impl Drop for LangBarButton {
 }
 
 /// 中英狀態或「輸出簡體字」改變時更新圖示與文字（「中」／「简」／「英」，#169）。
-pub fn set_state(button: &ITfLangBarItemButton, english: bool, simplified: Option<bool>) {
+pub fn set_state(button: &ITfLangBarItemButton, kind: Kind, unavailable: bool, english: bool, simplified: Option<bool>) {
     let this = unsafe { button.as_impl() };
-    let shown = |e: bool, s: Option<bool>| (e, e || s.unwrap_or(false));
-    let before = shown(this.english.get(), this.simplified.get());
+    let shown = || {
+        let simplified = this.simplified.get().unwrap_or(false);
+        tooltip_text(this.kind.get(), this.unavailable.get(), this.english.get(), simplified, false)
+    };
+    let before = shown();
+    this.kind.set(kind);
+    this.unavailable.set(unavailable);
     this.english.set(english);
     this.simplified.set(simplified);
-    if before != shown(english, simplified) {
+    if before != shown() {
         // 先取出再通知：OnUpdate 期間宿主可能回頭呼叫 AdviseSink／UnadviseSink。
         let sink = this.sink.try_borrow().ok().and_then(|s| s.clone());
         if let Some(sink) = sink {
@@ -515,6 +531,10 @@ pub fn set_state(button: &ITfLangBarItemButton, english: bool, simplified: Optio
 }
 
 impl LangBarButton_Impl {
+    fn indicator(&self) -> &'static str {
+        indicator_text(self.kind.get(), self.unavailable.get(), self.english.get(), self.simplified.get().unwrap_or(false))
+    }
+
     fn items(&self) -> Vec<MenuItem> {
         // 這個程式可能已經開了好幾天，快取是當時的狀態：安裝完新版後第一次開選單還顯示舊版號，看起來像更新失敗（#244）。
         // 開選單前等一下新狀態，等不到才用快取；0c-ui 有 15 秒快取，通常立刻回來，只有快取過期時要多跑一次 0c-update。
@@ -609,13 +629,13 @@ impl ITfLangBarItem_Impl for LangBarButton_Impl {
                 return Err(E_POINTER.into());
             }
             let mut info = TF_LANGBARITEMINFO {
-                clsidService: CLSID_ZUIN,
+                clsidService: CLSID_TIP,
                 guidItem: GUID_LBI_INPUTMODE,
                 dwStyle: TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY,
                 ulSort: 0,
                 szDescription: [0; 32],
             };
-            for (i, c) in DESCRIPTION.encode_utf16().take(31).enumerate() {
+            for (i, c) in self.kind.get().name().encode_utf16().take(31).enumerate() {
                 info.szDescription[i] = c;
             }
             unsafe { pinfo.write(info) };
@@ -632,7 +652,7 @@ impl ITfLangBarItem_Impl for LangBarButton_Impl {
         crate::guarded("LangBar.GetTooltipString", || {
             let attention = needs_attention(&lock(&self.status));
             let simplified = self.simplified.get().unwrap_or(false);
-            Ok(BSTR::from(tooltip_text(self.english.get(), simplified, attention)))
+            Ok(BSTR::from(tooltip_text(self.kind.get(), self.unavailable.get(), self.english.get(), simplified, attention)))
         })
     }
 }
@@ -669,12 +689,12 @@ impl ITfLangBarItemButton_Impl for LangBarButton_Impl {
     }
     fn GetIcon(&self) -> windows_core::Result<HICON> {
         crate::guarded("LangBar.GetIcon", || {
-            text_icon(indicator_text(self.english.get(), self.simplified.get().unwrap_or(false))).ok_or_else(windows_core::Error::from_win32)
+            text_icon(self.indicator()).ok_or_else(windows_core::Error::from_win32)
         })
     }
     fn GetText(&self) -> windows_core::Result<BSTR> {
         crate::guarded("LangBar.GetText", || {
-            Ok(BSTR::from(indicator_text(self.english.get(), self.simplified.get().unwrap_or(false))))
+            Ok(BSTR::from(self.indicator()))
         })
     }
 }
@@ -706,7 +726,7 @@ impl ITfSource_Impl for LangBarButton_Impl {
 
 #[cfg(test)]
 mod tests {
-    use super::{connect_or_start, indicator_text, light_color, tooltip_text, when_ui_missing, MenuPipe};
+    use super::{connect_or_start, indicator_text, light_color, tooltip_text, when_ui_missing, Kind, MenuPipe};
     use std::cell::Cell;
     use std::time::Duration;
 
@@ -843,13 +863,18 @@ mod tests {
 
     #[test]
     fn indicator_marks_simplified_output() {
-        assert_eq!(indicator_text(false, false), "中");
-        assert_eq!(indicator_text(false, true), "简");
-        assert_eq!(indicator_text(true, true), "英", "英文模式維持「英」");
-        assert_eq!(tooltip_text(false, true, false), "靈犀注音（中・簡體輸出）");
-        assert_eq!(tooltip_text(false, false, false), "靈犀注音（中文）");
-        assert_eq!(tooltip_text(true, true, false), "靈犀注音（英文）");
-        assert_eq!(tooltip_text(false, true, true), "靈犀注音（中・簡體輸出）：有待辦，按右鍵查看");
+        assert_eq!(indicator_text(Kind::Zhuyin, false, false, false), "中");
+        assert_eq!(indicator_text(Kind::Zhuyin, false, false, true), "简");
+        assert_eq!(indicator_text(Kind::Zhuyin, false, true, true), "英", "英文模式維持「英」");
+        assert_eq!(indicator_text(Kind::Cangjie, false, false, false), "倉");
+        assert_eq!(indicator_text(Kind::Quick, false, false, false), "速");
+        assert_eq!(indicator_text(Kind::Quick, true, true, true), "！");
+        assert_eq!(tooltip_text(Kind::Cangjie, true, false, false, false), "靈犀倉頡（無法使用）");
+        assert_eq!(tooltip_text(Kind::Quick, false, false, false, false), "靈犀速成（中文）");
+        assert_eq!(tooltip_text(Kind::Zhuyin, false, false, true, false), "靈犀注音（中・簡體輸出）");
+        assert_eq!(tooltip_text(Kind::Zhuyin, false, false, false, false), "靈犀注音（中文）");
+        assert_eq!(tooltip_text(Kind::Zhuyin, false, true, true, false), "靈犀注音（英文）");
+        assert_eq!(tooltip_text(Kind::Zhuyin, false, false, true, true), "靈犀注音（中・簡體輸出）：有待辦，按右鍵查看");
     }
 
     #[test]

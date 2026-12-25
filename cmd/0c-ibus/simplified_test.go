@@ -102,7 +102,7 @@ func TestSimplifiedToggleSwitchesLive(t *testing.T) {
 		t.Fatalf("%v %v", svc.simplified, eng.simplifiedRequests())
 	}
 	// 設定程式在別處切換：下一個快照就跟上（不必等狀態輪詢）。
-	other := newSession(e.session.client, false)
+	other := newSession(e.session.client, false, "")
 	other.ensureOpen()
 	other.outputSimplified(true)
 	typeKeys(e, "j")

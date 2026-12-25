@@ -1,0 +1,120 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
+	"github.com/0c-biggo/0c-ime/internal/update"
+)
+
+// 倉頡與速成（#433）由已安裝的 App 自己查詢與加入：系統詢問「要允許…」時寫的是呼叫的程式，要顯示成靈犀字根。
+
+const (
+	listMethodsFlag = "--input-methods"
+	addMethodFlag   = "--add-input-method"
+)
+
+func platformInputMethods() (map[string]bool, error) {
+	out, err := inputMethodTool(10*time.Second, listMethodsFlag)
+	if err != nil {
+		return nil, err
+	}
+	var added map[string]bool
+	if err := json.Unmarshal(out, &added); err != nil {
+		return nil, fmt.Errorf("看不懂輸入法的查詢結果：%w", err)
+	}
+	return added, nil
+}
+
+// platformAddInputMethod：App 每送一個要求最多等 20 秒（InputMethodAddition.window），第一次加入要送兩個。加入前重啟輸入法選單的系統程式：它在
+// App 更新前就載入了輸入法的名稱，不重讀的話新加入的在選單裡是一列空白（見 inputSourceCheck.reloadMenu；更新後的檢查
+// 可能還沒輪到）。
+func platformAddInputMethod(kind string) (string, error) {
+	added, err := platformInputMethods()
+	if err != nil || added[kind] {
+		return "", err
+	}
+	if err := reloadInputMenu(); err != nil {
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 無法重新載入輸入法選單：", err)
+	}
+	out, err := inputMethodTool(90*time.Second, addMethodFlag, kind)
+	if err != nil {
+		return "", err
+	}
+	return addMethodNote(out)
+}
+
+// reloadInputMenu 測試替換用：不重啟這台機器的輸入法選單。
+var reloadInputMenu = restartTextInputMenuAgent
+
+// addMethodNote：out 是 App 的輸出。
+func addMethodNote(out []byte) (string, error) {
+	var r struct {
+		Added        bool `json:"added"`
+		SettingsOpen bool `json:"settings_open"`
+	}
+	if err := json.Unmarshal(out, &r); err != nil {
+		return "", fmt.Errorf("看不懂加入輸入法的結果：%w", err)
+	}
+	switch {
+	case r.Added:
+		return "", nil
+	case r.SettingsOpen:
+		// 「系統設定」開著時系統不跳詢問，也不回報錯誤（macOS 27.2.1）。
+		return "請先關閉「系統設定」，再加入一次。", nil
+	}
+	return "請在系統的詢問中按「允許」。", nil
+}
+
+// helperAddsMethods：這個 0c 執行檔認得這兩個參數。更早的 0c 會把不認得的參數當成輸入法程式啟動，不能呼叫。
+// 只找 addMethodFlag：Swift 把 15 bytes 以內的字串（listMethodsFlag）直接編進指令，執行檔裡找不到。
+func helperAddsMethods(binary []byte) bool { return bytes.Contains(binary, []byte(addMethodFlag)) }
+
+// installedMethods 是 tool 這個 0c 提供幾種可以加入的輸入法；只有一種（靈犀注音）時是 0，不必重讀輸入法選單。
+func installedMethods(tool string) int {
+	if len(inputMethodNames) < 2 {
+		return 0
+	}
+	if b, err := os.ReadFile(tool); err != nil || !helperAddsMethods(b) {
+		return 0
+	}
+	return len(inputMethodNames)
+}
+
+// inputMethodTool 執行 App 內附的 0c。
+func inputMethodTool(timeout time.Duration, flag string, args ...string) ([]byte, error) {
+	app := installedApp()
+	tool := update.MacShell(app)
+	binary, err := os.ReadFile(tool)
+	if err != nil {
+		return nil, fmt.Errorf("找不到已安裝的"+product.Name+"：%w", err)
+	}
+	if !helperAddsMethods(binary) {
+		return nil, errors.New("目前安裝的版本沒有倉頡與速成，請先更新")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, tool, append([]string{flag, app}, args...)...)
+	cmd.WaitDelay = 2 * time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, errors.New("系統的輸入方式設定沒有回應，請稍後再試")
+	}
+	if err != nil {
+		if message := strings.TrimSpace(stderr.String()); message != "" {
+			return nil, errors.New(message)
+		}
+		return nil, err
+	}
+	return out, nil
+}

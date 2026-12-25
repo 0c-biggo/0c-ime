@@ -31,6 +31,7 @@ Session::Session(Client &client, Trace *trace, bool documentContextEnabled)
 
 Snapshot Session::activate() {
     traceEvent("activate");
+    kindFailed_ = false; // 每次切過來重新確認一次
     // 只用現有連線：焦點事件不為此啟動 0c-server（引擎不在時第一個按鍵照常連線，新 session 從開始時的模式起，
     // 核心也會跟上共用的模式）。目前是英文時照舊連線（以前就會為了回到注音而連線）。引擎因設定套用重啟過時連上新的引擎，
     // 重開的 session 帶新設定（鍵盤排列，#357）。
@@ -120,10 +121,26 @@ int Snapshot::cursorByte() const {
 
 Session::~Session() {
     traceEvent("close");
+    closeSession();
+}
+
+void Session::closeSession() {
     if (id_ != 0 && gen_ == client_.generation()) {
         nlohmann::json reply;
         client_.call({{"op", "close"}, {"session", id_}}, reply);
     }
+    id_ = 0;
+}
+
+void Session::setKind(const std::string &kind) {
+    if (kind == kind_) { return; }
+    closeSession();
+    kind_ = kind;
+    kindFailed_ = composing_ = englishPending_ = toggled_ = english_ = digitPassed_ = false;
+    serverInfo_ = previous_ = nlohmann::json::object();
+    replayView_ = recovered_ = nullptr;
+    log_.clear();
+    cleared_.clear();
 }
 
 ShiftKeys ShiftKeys::from(const nlohmann::json &info) {
@@ -219,14 +236,26 @@ bool Session::ensureOpen() {
     if (id_ != 0 && gen_ == client_.generation()) {
         return true;
     }
-    nlohmann::json reply;
-    if (!client_.call({{"op", "open"}, {"version", 0}}, reply) || !reply.value("ok", false)) {
-        id_ = 0;
+    // 開不了的種類不必每個按鍵都問；引擎重啟（更新、換資料包）後連線換代，再問一次。
+    if (kindFailed_ && gen_ == client_.generation()) { return false; }
+    nlohmann::json open = {{"op", "open"}, {"version", 0}}, reply;
+    if (!kind_.empty()) { open["kind"] = kind_; }
+    id_ = 0;
+    kindFailed_ = false;
+    if (!client_.call(open, reply)) { return false; }
+    gen_ = client_.generation();
+    if (!reply.value("ok", false)) {
+        kindFailed_ = !kind_.empty();
         return false;
     }
     id_ = reply.value("session", uint64_t(0));
     serverInfo_ = reply.value("info", nlohmann::json::object());
-    gen_ = client_.generation();
+    // 舊引擎不認得 kind，會開成注音；不回報 input_kind 就不能用。
+    if (!kind_.empty() && serverInfo_.value("input_kind", "") != kind_) {
+        closeSession();
+        kindFailed_ = true;
+        return false;
+    }
 	// Native panels support vertical and horizontal hints, but not arbitrary grids.
 	// Preserve explicit horizontal styles; flatten other grids to a vertical list.
 	nlohmann::json display;
@@ -301,7 +330,9 @@ Snapshot Session::handle(const nlohmann::json &request) {
     }
     for (int attempt = 0; attempt < 3; attempt++) {
         // 先確認連線：若因此重新連線，代數改變，ensureOpen 會重開 session 並重播
+        if (kindFailed_) { client_.alive(); } // 引擎重啟過就換一代連線，讓 ensureOpen 重新確認
         if (!client_.connect() || !ensureOpen()) {
+            if (kindFailed_) { break; }
             continue;
         }
         if (!recovered_.is_null() && request.value("type", "") == "context") {

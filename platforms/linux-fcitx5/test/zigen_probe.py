@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""在真的 Fcitx5 裡以按鍵走過倉頡與速成的規則，並確認與靈犀注音互相切換時不丟字、不混用。
+
+由 shift_release_test.sh 起私有的 Fcitx5 與引擎；資料包用 scripts/native_toy.go 產生的，字碼見該檔。
+"""
+import json
+import sys
+
+from gi.repository import Gio, GLib
+
+from shift_release_probe import CAP_FORMATTED, CAP_PREEDIT, SHIFT_MASK, SHIFT_R, call, bus, pump, wait_for_fcitx
+
+CAP_PANEL = 1 << 39  # 候選由用戶端畫：Fcitx5 以 UpdateClientSideUI 送出面板內容
+KEYS = {'Space': 0x20, 'Enter': 0xff0d, 'Escape': 0xff1b, 'Backspace': 0xff08, 'Tab': 0xff09, 'Delete': 0xffff,
+        'Left': 0xff51, 'Up': 0xff52, 'Right': 0xff53, 'Down': 0xff54, 'KP1': 0xffb1, 'KP2': 0xffb2, 'Shift_R': SHIFT_R}
+
+
+class Box:
+    """一個輸入欄位；記下送出的文字、組字與候選。"""
+    focused = None
+
+    def __init__(self, name):
+        self.path = call('org.fcitx.Fcitx5', '/org/freedesktop/portal/inputmethod', 'org.fcitx.Fcitx.InputMethod1',
+                         'CreateInputContext', GLib.Variant('(a(ss))', ([('program', name)],)), '(oay)').unpack()[0]
+        self.preedit, self.candidates, self.highlight, self.text, self.passed = '', [], -1, '', []
+        for signal, handler in (('UpdateFormattedPreedit', self._preedit), ('UpdateClientSideUI', self._panel), ('CommitString', self._commit)):
+            bus.signal_subscribe('org.fcitx.Fcitx5', 'org.fcitx.Fcitx.InputContext1', signal, self.path, None,
+                                 Gio.DBusSignalFlags.NONE, handler)
+        self.ic('SetCapability', GLib.Variant('(t)', (CAP_PREEDIT | CAP_FORMATTED | CAP_PANEL,)))
+        self.focus()
+
+    def focus(self):
+        """同應用程式：前一個輸入框先失焦，再聚焦這一個。"""
+        if Box.focused:
+            Box.focused.ic('FocusOut'); pump()
+        Box.focused = self
+        self.ic('FocusIn'); pump()
+
+    def _preedit(self, conn, sender, path, iface, signal, params):
+        self.preedit = ''.join(text for text, _ in params.unpack()[0])
+
+    def _panel(self, conn, sender, path, iface, signal, params):
+        panel = params.unpack()
+        self.candidates, self.highlight = [text for _, text in panel[4]], panel[5]
+
+    def _commit(self, conn, sender, path, iface, signal, params):
+        self.text += params.unpack()[0]
+
+    def ic(self, method, args=None, reply=None):
+        return call('org.fcitx.Fcitx5', self.path, 'org.fcitx.Fcitx.InputContext1', method, args, reply)
+
+    def use(self, im):
+        call('org.fcitx.Fcitx5', '/controller', 'org.fcitx.Fcitx.Controller1', 'SetCurrentIM', GLib.Variant('(s)', (im,)))
+        pump()
+        current = call('org.fcitx.Fcitx5', '/controller', 'org.fcitx.Fcitx.Controller1', 'CurrentInputMethod', None, '(s)').unpack()[0]
+        if current != im:
+            raise RuntimeError(f'目前輸入法是 {current!r}，不是 {im}')
+
+    def press(self, *names):
+        """依序按鍵；交還應用程式的鍵記在 passed。"""
+        for name in names:
+            sym = KEYS.get(name) or ord(name)
+            for release in (False, True):
+                state = SHIFT_MASK if release and name == 'Shift_R' else 0
+                handled = self.ic('ProcessKeyEvent', GLib.Variant('(uuubu)', (sym, 0, state, release, 0)), '(b)').unpack()[0]
+                if not release and not handled:
+                    self.passed.append(name)
+        pump(.04)
+
+    def expect(self, step, text='', preedit='', candidates=None, passed=()):
+        """核對並清掉這一步送出的文字。candidates 為 None 時不核對，否則核對開頭幾項。"""
+        got = (self.text, self.preedit, self.candidates[:len(candidates)] if candidates else [], self.passed)
+        if candidates == [] and self.candidates:
+            got = got[:2] + (self.candidates, self.passed)
+        want = (text, preedit, candidates or [], list(passed))
+        if got != want:
+            raise RuntimeError(f'{step}：（送出、組字、候選、放行）{got}，應為 {want}；候選 {self.candidates}')
+        self.text, self.passed = '', []
+
+
+def cangjie(b, step):
+    b.use('0c-cangjie')
+    b.press('h', 'q', 'i'); b.expect(step('打碼列出字與猜測'), preedit='竹手戈', candidates=['我', '牛 猜測 竹手', '風 猜測 竹弓戈'])
+    b.press('Space'); b.expect(step('空白送出第一個字'), text='我', candidates=[])
+    b.press('h', 'q', 'i', 'KP2'); b.expect(step('數字鍵盤選第二個'), text='牛', candidates=[])
+    b.press('d', 'v', 'p'); b.expect(step('沒有字的碼照收'), preedit='木女心', candidates=[])
+    b.press('Space'); b.expect(step('空白列出猜測，不送出'), preedit='木女心', candidates=['想 猜測 木山心'])
+    b.press('1'); b.expect(step('數字選猜測'), text='想', candidates=[])
+    b.press('d', 'u', 'Backspace'); b.expect(step('退格刪一碼'), preedit='木')
+    b.press('u', 'p', 'Enter'); b.expect(step('Enter 送出字'), text='想', candidates=[])
+    b.press('q', 'q', 'q', 'q', 'q', 'q'); b.expect(step('最多五碼'), preedit='手手手手手')
+    b.press('Escape'); b.expect(step('Esc 清掉碼'), candidates=[])
+    b.press('h', 'q', 'i', ','); b.expect(step('標點先送字'), text='我，', candidates=[])
+    b.press('Space', 'Enter', 'Backspace', 'Left', '7'); b.expect(step('沒有組字時交還按鍵'), passed=['Space', 'Enter', 'Backspace', 'Left', '7'])
+    b.press('h', 'q', 'i', 'Shift_R'); b.expect(step('切英文時送字'), text='我', passed=['Shift_R'], candidates=[])
+    b.press('a'); b.expect(step('英文模式'), passed=['a'])
+    b.press('Shift_R', 'a', 'Escape'); b.expect(step('切回中文'), passed=['Shift_R'], candidates=[])
+
+
+def quick(b, step):
+    b.use('0c-quick')
+    b.press('d', 'p'); b.expect(step('滿兩碼收字'), preedit='想', candidates=['想'])
+    b.press('Enter'); b.expect(step('Enter 送出'), text='想', candidates=[])
+    b.press('h', 'i')
+    step('同碼字')
+    if b.highlight < 0 or b.candidates[b.highlight][0] != b.preedit:
+        raise RuntimeError(f'組字是 {b.preedit!r}，反白第 {b.highlight} 項：{b.candidates}')
+    step('反白組字區裡的字')
+    other = {'我': '風', '風': '我'}[b.preedit]
+    at = [c[0] for c in b.candidates].index(other) + 1
+    b.press(str(at)); b.expect(step('數字選字'), preedit=other)
+    b.press('Backspace'); b.expect(step('退格刪掉整個字'), candidates=[])
+    b.press('z', 'z')
+    page = list(b.candidates)
+    b.press('Space')
+    if not page or b.candidates == page or b.text or not b.preedit:
+        raise RuntimeError(f'空白沒有翻頁：{page} → {b.candidates}、送出 {b.text!r}')
+    step('候選不只一頁時空白翻頁')
+    if b.highlight >= 0:
+        raise RuntimeError(f'{b.preedit!r} 不在這一頁，卻反白第 {b.highlight} 項：{b.candidates}')
+    step('組字區的字不在這一頁時不反白')
+    want = b.candidates[0][0]
+    b.press('1'); b.expect(step('翻頁後選字'), preedit=want)
+    b.press('Enter'); b.expect(step('送出選的字'), text=want, candidates=[])
+    b.press('h', 'i', 'a', 'f'); b.expect(step('整句依詞選字'), preedit='風景')
+    b.press('Enter'); b.expect(step('送出整句'), text='風景', candidates=[])
+
+
+def switching(b, other, step, left='我'):
+    """換輸入法、換輸入框時送出打完的字，之後照新的種類打。left 是倉頡碼還沒選字就換走時送出的字。"""
+    b.use('0c-cangjie'); b.press('h', 'q', 'i')
+    b.use('0c-quick'); b.expect(step('倉頡換速成'), text=left, candidates=[])
+    b.press('d', 'p'); b.expect(step('換成速成'), preedit='想')
+    b.use('zuin'); b.expect(step('速成換注音時送字'), text='想', candidates=[])
+    b.press('j'); b.expect(step('換成注音'), preedit='ㄨ')
+    b.press('Escape'); b.expect(step('注音 Esc'), candidates=[])
+    b.use('0c-cangjie'); b.press('h', 'q', 'i')
+    other.focus(); other.use('0c-cangjie')
+    other.press('d', 'u', 'p', 'Space'); other.expect(step('另一個輸入框'), text='想', candidates=[])
+    b.focus(); b.text, b.passed = '', []
+    b.press('a', 'Escape'); b.expect(step('回到第一個輸入框'), candidates=[])
+
+
+def main():
+    report = {'passed': False, 'checks': []}
+
+    def step(name):
+        report['checks'].append(name)
+        return name
+    try:
+        wait_for_fcitx()
+        box, other = Box('zigen_probe'), Box('zigen_probe_other')
+        box.focus()
+        cangjie(box, step)
+        quick(box, step)
+        switching(box, other, step)
+        report['passed'] = True
+    finally:
+        print(json.dumps(report, ensure_ascii=False, indent=1))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

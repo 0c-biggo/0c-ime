@@ -20,6 +20,7 @@ import (
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/internal/installs"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // requestTimeout 是單次請求的上限；超過就放棄，按鍵交還應用程式，不得卡住宿主。
@@ -43,9 +44,13 @@ func runtimeDir() string {
 func newClient() *client {
 	// 共用規則（#181）：先找官網安裝的 ~/.local/bin/0c-server，再找系統安裝，都沒有時用 PATH。
 	server, args := installs.Default().Server()
-	// 升級過渡期：舊版 zuin-server 仍在執行時它是個人詞庫唯一的寫入者，先接上它。
-	return &client{socket: filepath.Join(runtimeDir(), "0c/0c.sock"),
-		legacy: filepath.Join(runtimeDir(), "zuin/zuin.sock"), server: server, serverArgs: args, startWait: 2 * time.Second}
+	c := &client{socket: filepath.Join(runtimeDir(), product.LinuxRuntime), server: server, serverArgs: args, startWait: 2 * time.Second}
+	if !product.Zigen {
+		// 升級過渡期：舊版 zuin-server 仍在執行時它是個人詞庫唯一的寫入者，先接上它。現在的靈犀注音引擎也在這裡聽，
+		// 所以靈犀字根不能接，會接到靈犀注音的引擎。
+		c.legacy = filepath.Join(runtimeDir(), "zuin/zuin.sock")
+	}
+	return c
 }
 
 func (c *client) connectOnce() bool {
@@ -172,6 +177,8 @@ func viewOf(s proto.Snapshot) []byte {
 type session struct {
 	client                 *client
 	documentContextEnabled bool
+	kind                   string // 引擎的種類（ipc.Envelope.Kind）；空字串是注音
+	kindFailed             bool   // 這一代連線的引擎開不了 kind；按鍵一律放行，不會用注音代打
 
 	id, generation uint64
 	info           map[string]string // open 回覆的引擎資訊；重開 session 時更新
@@ -189,8 +196,8 @@ type session struct {
 	digitPassed bool
 }
 
-func newSession(c *client, documentContext bool) *session {
-	return &session{client: c, documentContextEnabled: documentContext}
+func newSession(c *client, documentContext bool, kind string) *session {
+	return &session{client: c, documentContextEnabled: documentContext, kind: kind}
 }
 
 func (s *session) setPrivate(v bool) { s.private = v }
@@ -350,12 +357,27 @@ func (s *session) ensureOpen() bool {
 	if s.id != 0 && s.generation == s.client.generation {
 		return true
 	}
-	reply, ok := s.client.call(ipc.Envelope{Op: ipc.OpOpen, Version: proto.Version})
-	if !ok || !reply.OK {
-		s.id = 0
+	// 開不了的種類不必每個按鍵都問；引擎重啟（更新、換資料包）後連線換代，再問一次。
+	if s.kindFailed && s.generation == s.client.generation {
 		return false
 	}
-	s.id, s.generation, s.info = reply.Session, s.client.generation, reply.Info
+	s.id, s.kindFailed = 0, false
+	reply, ok := s.client.call(ipc.Envelope{Op: ipc.OpOpen, Version: proto.Version, Kind: s.kind})
+	if !ok {
+		return false
+	}
+	s.generation = s.client.generation
+	if !reply.OK {
+		s.kindFailed = s.kind != ""
+		return false
+	}
+	s.id, s.info = reply.Session, reply.Info
+	// 舊引擎不認得 kind，會開成注音；不回報 input_kind 就不能用。
+	if s.kind != "" && s.info["input_kind"] != s.kind {
+		s.close()
+		s.kindFailed = true
+		return false
+	}
 	// 原生候選窗支援方向提示但沒有格狀版面；保留明確橫排，其他格狀設定回直排。
 	if _, ok := reply.Info["candidate_layout"]; ok && reply.Info["candidate_layout"] != "horizontal" {
 		if _, ok := s.do(proto.Request{Type: proto.Display, Columns: 1}); !ok {
@@ -439,6 +461,7 @@ func (s *session) commitForShortcut() snapshot {
 // 不必等第一個按鍵。焦點事件不為此啟動 0c-server：引擎不在而且目前是注音時不動，第一個按鍵開的 session 本來就從開始時的
 // 模式起；目前是英文時照舊連線（以前就會為了回到注音而連線）。
 func (s *session) activate() snapshot {
+	s.kindFailed = false // 每次切過來重新確認一次
 	// 引擎因設定套用重啟過時連上新的引擎（不為此啟動），重開的 session 帶新設定（鍵盤排列，#357）。
 	if !(s.client.refresh() && s.ensureOpen()) && (!s.english || !s.client.connect() || !s.ensureOpen()) {
 		return snapshot{}
@@ -496,7 +519,13 @@ func (s *session) handle(req proto.Request) snapshot {
 	}
 	for attempt := 0; attempt < 3; attempt++ {
 		// 先確認連線：若因此重新連線，代數改變，ensureOpen 會重開 session 並重播。
+		if s.kindFailed {
+			s.client.alive() // 引擎重啟過就換一代連線，讓 ensureOpen 重新確認
+		}
 		if !s.client.connect() || !s.ensureOpen() {
+			if s.kindFailed {
+				break
+			}
 			continue
 		}
 		if s.recovered != nil {

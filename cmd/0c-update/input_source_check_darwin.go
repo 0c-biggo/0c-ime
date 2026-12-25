@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -61,7 +61,7 @@ func checkInstalledInputSource(base string) {
 		return
 	}
 	app := installedApp()
-	tool := filepath.Join(app, "Contents/MacOS/0c")
+	tool := update.MacShell(app)
 	info, err := os.Stat(tool)
 	if err != nil {
 		return
@@ -96,6 +96,11 @@ func checkInstalledInputSource(base string) {
 		restartMenu: restartTextInputMenuAgent,
 		wait:        time.Sleep,
 	}, r.Version)
+	if check.reloadMenu(gate.Last, installedMethods(tool)) {
+		if err := restartTextInputMenuAgent(); err != nil {
+			fmt.Fprintln(os.Stderr, product.ID+"-update: 無法重新載入輸入法選單：", err)
+		}
+	}
 	saveInputSourceCheck(base, check)
 	outcome, steps := check.Outcome, check.Steps
 	if outcome == "ok" {
@@ -112,7 +117,7 @@ func checkInstalledInputSource(base string) {
 	if outcome == "failed" {
 		// 系統登出前不一定重讀輸入來源的設定（Apple DTS 775526）：交給登入後的補做，狀態摘要的 input_source_pending 也看得到。
 		if err := deferInputSource(tool, app, false); err != nil {
-			fmt.Fprintln(os.Stderr, "0c-update: 無法記下登入後補做輸入來源：", err)
+			fmt.Fprintln(os.Stderr, product.ID+"-update: 無法記下登入後補做輸入來源：", err)
 		}
 	}
 }

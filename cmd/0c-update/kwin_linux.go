@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // KDE Plasma Wayland（#204）：KWin 依 kwinrc [Wayland] InputMethod（「系統設定 → 鍵盤 → 虛擬鍵盤」選的 .desktop）
@@ -383,7 +385,7 @@ func finishKWinIM(base string) {
 	env := kconfigEnv(p.Env)
 	current, err := readKWinIM(env)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 讀不到 kwinrc 的 InputMethod，稍後再補寫：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 讀不到 kwinrc 的 InputMethod，稍後再補寫：", err)
 		return
 	}
 	if current.Value != "" {
@@ -402,10 +404,10 @@ func finishKWinIM(base string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err = restoreKWinIM(ctx, conn, base, p.kwinIM, env); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update:", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update:", err)
 		return
 	}
-	fmt.Fprintln(os.Stderr, "0c-update: 已把 kwinrc 的 InputMethod 寫回", p.Value)
+	fmt.Fprintln(os.Stderr, product.ID+"-update: 已把 kwinrc 的 InputMethod 寫回", p.Value)
 }
 
 // userProcessRunning：目前使用者有符合 match 的行程（dir 為 /proc/PID，comm 已去掉換行）。
@@ -493,7 +495,7 @@ func saveKWinHandback(base string, h kwinHandback) error {
 // noteKWinFallback：交還 KWin 失敗、改為直接啟動。記下這次開機，一次性修復不再重試（否則每次排程都重啟 Fcitx5）。
 func noteKWinFallback() {
 	if err := saveKWinHandback(kwinStateDir(), kwinHandback{Boot: currentBootID(), Phase: "failed"}); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 記錄交還 KWin 失敗：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 記錄交還 KWin 失敗：", err)
 	}
 }
 
@@ -568,7 +570,7 @@ func repairKWinFcitx(base string) {
 		return
 	}
 	if err = saveKWinHandback(base, kwinHandback{Boot: currentBootID(), Phase: "stopping", Restart: restart}); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 記錄交還 KWin：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 記錄交還 KWin：", err)
 		return
 	}
 	answer, err := handbackExit(ctx, conn, kwinHandbackIdle)
@@ -577,10 +579,10 @@ func repairKWinFcitx(base string) {
 		return
 	}
 	if err = waitFcitxStopped(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update:", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update:", err)
 		return // 紀錄留著：Fcitx5 之後退出時由下次喚起接手
 	}
-	fmt.Fprintln(os.Stderr, "0c-update: Fcitx5 由更新器啟動、拿不到 KWin 的輸入法連線；交還 KWin 重新啟動")
+	fmt.Fprintln(os.Stderr, product.ID+"-update: Fcitx5 由更新器啟動、拿不到 KWin 的輸入法連線；交還 KWin 重新啟動")
 	finishKWinHandback(base, restart)
 }
 
@@ -609,7 +611,7 @@ func staleKWinHandback(mark kwinHandback, pids []int) bool {
 func finishKWinHandback(base string, restart *shellRestart) {
 	conn, done, err := kwinBus()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 無法連線桌面，稍後再交還 KWin：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 無法連線桌面，稍後再交還 KWin：", err)
 		return
 	}
 	defer done()
@@ -617,11 +619,11 @@ func finishKWinHandback(base string, restart *shellRestart) {
 	defer cancel()
 	err = handbackRestore(ctx, conn, restart)
 	if errors.Is(err, context.DeadlineExceeded) || (err != nil && !anyFcitx()) {
-		fmt.Fprintln(os.Stderr, "0c-update: 恢復 Fcitx5，稍後再試：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 恢復 Fcitx5，稍後再試：", err)
 		return // 紀錄留著（stopping），下次喚起再啟動
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 恢復輸入法選擇：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 恢復輸入法選擇：", err)
 	}
 	if h := loadKWinHandback(base); h.Phase == "stopping" {
 		os.Remove(kwinHandbackPath(base)) // 交還成功；失敗時 startFcitx 已改記 failed

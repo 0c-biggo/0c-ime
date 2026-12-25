@@ -11,6 +11,8 @@
 #include <fcitx/instance.h>
 #include <nlohmann/json.hpp>
 
+#include "product.h"
+
 #ifndef ZC_SHELL_VERSION
 #define ZC_SHELL_VERSION "development"
 #endif
@@ -28,11 +30,11 @@ public:
             fcitx::EventWatcherPhase::PostInputMethod, [this](fcitx::Event &) { restorePending(); });
         bus_ = std::make_unique<fcitx::dbus::Bus>(fcitx::dbus::BusType::Session);
         // Empty flags also work on Fcitx 5.0, before RequestNameFlag::None.
-        if (!bus_->isOpen() || !bus_->requestName("org.biggo.ime.Update", fcitx::Flags<fcitx::dbus::RequestNameFlag>{})) {
+        if (!bus_->isOpen() || !bus_->requestName(ZC_PRODUCT_BUS ".Update", fcitx::Flags<fcitx::dbus::RequestNameFlag>{})) {
             bus_.reset(); return; // 更新器無法取得保護時不自動重啟。
         }
         bus_->attachEventLoop(&instance_->eventLoop());
-        bus_->addObjectVTable("/update", "org.biggo.ime.Update1", *this);
+        bus_->addObjectVTable("/update", ZC_PRODUCT_BUS ".Update1", *this);
     }
 
     std::string status() {

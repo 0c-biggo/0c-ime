@@ -8,6 +8,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 var (
@@ -25,12 +27,17 @@ var (
 //
 // 安裝後（afterInstall）做；已安裝的使用者由背景更新換到新版時，執行安裝的是舊版的穩定更新器，它的 afterInstall 沒有這一步，
 // 所以新版的登入工作（`0c-update engine`）與候選窗程式的每日檢查（`schedule repair`）也各補一次。沒有安裝時不做。
+//
+// 靈犀字根不自動加：要倉頡、速成還是兩種都要，由使用者在設定程式選（各平台相同）。
 func listInputMethod(base string) {
+	if product.Zigen {
+		return
+	}
 	if version, err := installedVersion(); err != nil || version == "" {
 		return
 	}
 	if err := listInputMethodOnce(base, listsOwnDesktop, addInputMethod); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 未能把靈犀注音加入輸入法清單（可在 Windows 語言設定的「中文（台灣）」新增「靈犀注音」鍵盤）：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 未能把"+product.Name+"加入輸入法清單（可在 Windows 語言設定的「中文（台灣）」新增「"+product.Name+"」鍵盤）：", err)
 	}
 }
 
@@ -55,7 +62,7 @@ func listsOwnDesktop() bool {
 			who = process.sid
 		}
 		// 這時整套安裝都在那個管理員帳號（見 ownsDesktop），不只是清單。
-		fmt.Fprintf(os.Stderr, "0c-update: 系統管理員權限是以另一個帳號（%[1]s）確認的：這次安裝的程式、自動更新與登入啟動都在 %[1]s，"+
+		fmt.Fprintf(os.Stderr, product.ID+"-update: 系統管理員權限是以另一個帳號（%[1]s）確認的：這次安裝的程式、自動更新與登入啟動都在 %[1]s，"+
 			"不在目前桌面使用者（%[2]s），也沒有加入輸入法清單。要給 %[2]s 使用，請以 %[2]s 自己的帳號確認系統管理員權限重新安裝\n",
 			who, session.name)
 	}
@@ -173,18 +180,29 @@ func sessionProcessSID(session, pid uint32) string {
 	return ""
 }
 
-// addInputMethod 以 input.dll 的 InstallLayoutOrTip 把靈犀注音加入目前帳號的語言清單並啟用（小狼毫的安裝程式也這樣做）。
-// 旗標 0：不帶 ILOT_DEFPROFILE，不改預設輸入法，排在「中文（台灣）」原有的鍵盤後面；清單沒有中文（台灣）時一併加入這個語言，
-// 原有的語言與顯示語言不變。已在清單裡時不變動。
+// addInputMethod 把靈犀注音加入目前帳號的語言清單並啟用（小狼毫的安裝程式也這樣做）。靈犀字根見 listInputMethod。
 func addInputMethod() error {
+	if product.Zigen {
+		return nil
+	}
+	return changeTip(inputTip(tipProfiles["zhuyin"]), 0)
+}
+
+// ilotUninstall 是 InstallLayoutOrTip 的 ILOT_UNINSTALL；公開的標頭檔沒有定義。
+const ilotUninstall = 1
+
+// changeTip 以 input.dll 的 InstallLayoutOrTip 把一個輸入法加入（flags 為 0）目前帳號的語言清單，或從清單拿掉（ilotUninstall）。
+// 加入時不帶 ILOT_DEFPROFILE，不改預設輸入法，排在「中文（台灣）」原有的鍵盤後面；清單沒有中文（台灣）時一併加入這個語言，
+// 原有的語言與顯示語言不變。已在清單裡時不變動。
+func changeTip(id string, flags uintptr) error {
 	if err := procInstallLayoutOrTip.Find(); err != nil {
 		return err
 	}
-	tip, err := windows.UTF16PtrFromString(inputTip)
+	tip, err := windows.UTF16PtrFromString(id)
 	if err != nil {
 		return err
 	}
-	ok, _, callErr := procInstallLayoutOrTip.Call(uintptr(unsafe.Pointer(tip)), 0)
+	ok, _, callErr := procInstallLayoutOrTip.Call(uintptr(unsafe.Pointer(tip)), flags)
 	if ok == 0 {
 		return fmt.Errorf("InstallLayoutOrTip 失敗：%v", callErr)
 	}

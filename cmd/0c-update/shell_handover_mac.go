@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -78,7 +79,7 @@ const awayCheckEvery = time.Second
 
 // 目前欄位仍連著舊的 IMKit 外殼。即使新引擎已就緒，結束外殼後同欄位的第一鍵仍可能直接進 App。
 func deferSelectedShell(current string, inspect func(string, string) (inputSourceHealth, error)) bool {
-	if filepath.Base(current) != "0c" {
+	if filepath.Base(current) != product.ID {
 		return false // 移除或回到舊版 Zuin
 	}
 	app := filepath.Dir(filepath.Dir(filepath.Dir(current)))
@@ -219,7 +220,7 @@ func deferredInputSource(b []byte, exists func(string) bool) (tool, app string, 
 		return "", "", false
 	}
 	if tool == "" || !exists(tool) {
-		tool = filepath.Join(app, "Contents/MacOS/0c")
+		tool = update.MacShell(app)
 		if !exists(tool) {
 			return "", "", false
 		}
@@ -461,7 +462,7 @@ func retryInputSource(base string, cur loginStamp, boot time.Time, query bool, a
 			s.Record("input_source_retry_stopped", next.Error)
 			return nil
 		})
-		return fmt.Errorf("已在 %d 次登入後補做仍未啟用，不再自動重試；請在「系統設定 → 鍵盤 → 文字輸入 → 編輯」加入「靈犀注音」並允許（%w）", next.Failed, err)
+		return fmt.Errorf("已在 %d 次登入後補做仍未啟用，不再自動重試；請在「系統設定 → 鍵盤 → 文字輸入 → 編輯」加入「"+product.Name+"」並允許（%w）", next.Failed, err)
 	}
 	return err
 }
@@ -479,7 +480,7 @@ func confirmedInputSource(out string) bool {
 // querySince：App 內附的 0c 從這一版起有只查詢、絕不改選的 --query-input-source（#195）。更早的只有
 // --confirm-input-source，來源已啟用而目前選著靈犀注音的其他來源時會改選，背景排程不能用它；更早的 0c 不認得的參數
 // 還會當成輸入法程式啟動。所以先看版本，太舊的不查。
-const querySince = "0.2.4"
+var querySince = product.Since("0.2.4")
 
 // queryInputSourceSupported：版本 v 的 App 內附的 0c 有 --query-input-source（querySince 起）。
 func queryInputSourceSupported(v string) bool {
@@ -498,6 +499,9 @@ const macNoShiftSince = "0.2.1"
 // macKeepsRightShift：這次安裝是不是從右 Shift 還是預設的版本升級。prev 是升級前的收據（沒有收據時為 nil），
 // appExisted 表示升級前已有 App（沒有收據的原型、或收據遺失）。全新安裝不寫，採 macOS 預設。
 func macKeepsRightShift(prev *update.MacReceipt, appExisted bool) bool {
+	if product.Zigen {
+		return false // 從第一版就是「不用 Shift」
+	}
 	if prev == nil {
 		return appExisted
 	}
@@ -522,7 +526,7 @@ func macUpgradedFromRightShift(support string) bool {
 		return false // 備份已被清掉或讀不到：無法判斷就不改設定
 	}
 	existed := false
-	for _, name := range []string{update.MacApp, update.LegacyMacApp} {
+	for _, name := range update.MacApps {
 		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
 			existed = true
 		}

@@ -1,3 +1,4 @@
+import AppKit
 import Carbon
 import Foundation
 
@@ -26,7 +27,7 @@ enum InputSourceSetup {
     static func plan(_ appPath: String) -> InputSourcePlan? {
         guard let bundle = Bundle(url: URL(fileURLWithPath: appPath)), let id = bundle.bundleIdentifier,
               let info = bundle.infoDictionary else { return nil }
-        return InputSourcePlan(bundle: id, info: info)
+        return InputSourcePlan(bundle: id, info: info, entries: enabledList())
     }
 
     static func error(_ message: String) {
@@ -39,7 +40,7 @@ enum InputSourceSetup {
     static func activate(appPath: String, force: Bool = false) -> Int32 {
         let url = URL(fileURLWithPath: appPath)
         guard let plan = plan(appPath) else {
-            error("不是靈犀注音的 App：\(appPath)")
+            error("不是\(Product.name)的 App：\(appPath)")
             return 1
         }
         // 系統啟動「系統設定」或子行程卡住時也要結束，不讓安裝程式與排程一直等（#238）。
@@ -51,6 +52,10 @@ enum InputSourceSetup {
         if registered != noErr {
             error("無法登記輸入來源（\(registered)）")
             return 2
+        }
+        if plan.awaitingChoice {
+            print("已登記，等使用者選擇要加入的輸入法")
+            return 0
         }
         let start = Date()
         let outcome = InputSourceApproval.run(
@@ -73,7 +78,7 @@ enum InputSourceSetup {
             return 2
         case .unlisted(let id):
             // 啟用清單只有父項（#348）：送模式的要求系統照樣會問，但允許了也不寫進清單，所以不送，請使用者移除再加入。
-            error("\(id) 不在系統的輸入方式清單裡，無法自動加入。請到「系統設定 → 鍵盤 → 文字輸入 → 編輯」，選「靈犀注音」按「−」移除，再按「＋」→「繁體中文」加入「靈犀注音」並允許。")
+            error("\(id) 不在系統的輸入方式清單裡，無法自動加入。請到「系統設定 → 鍵盤 → 文字輸入 → 編輯」，選「\(Product.name)」按「−」移除，再按「＋」→「繁體中文」加入「\(Product.name)」並允許。")
             return 2
         }
         _ = readState(appPath, select: true) // 正在用升級前的父項時改選這一版的模式
@@ -143,7 +148,7 @@ enum InputSourceSetup {
         process.terminationHandler = { _ in done.signal() }
         guard (try? process.run()) != nil else { return nil }
         var data = Data()
-        let reader = DispatchQueue(label: "0c.input-source.read")
+        let reader = DispatchQueue(label: Product.id + ".input-source.read")
         reader.async { data = output.fileHandleForReading.readDataToEndOfFile() }
         if done.wait(timeout: .now() + readTimeout) == .timedOut {
             process.terminate()
@@ -156,6 +161,7 @@ enum InputSourceSetup {
     // 0c --inspect-input-source <App 路徑>（0.2.15 起，#351）：更新交接後 0c-update 檢查輸入來源還能不能用。只查詢，
     // 不登記、不啟用、不改選。輸出一行 JSON，sources 依啟用順序（父項在前，可選取的來源在最後）：
     // {"sources":[{"id":…,"present":…,"enabled":…,"listed":…,"select_capable":…,"selected":…}]}
+    // 使用者還沒加入倉頡或速成時（靈犀字根）多一個 "awaiting_choice":true，這時只登記、沒有啟用是正常的。
     // present：TIS 清單（含未啟用的）有這個來源，也就是系統還登記著這個 App；enabled：TIS 顯示已啟用而且在系統的啟用清單裡
     // （#348）；listed：在啟用清單裡（讀不到清單時省略）；select_capable：可以選取
     // （輸入法選單裡不是灰的）。--query-input-source 的輸出格式舊的 0c-update 也在讀，不能加欄位，所以另開這個參數。
@@ -177,7 +183,9 @@ enum InputSourceSetup {
             if let listed { item["listed"] = listed[id] ?? false }
             items.append(item)
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: ["sources": items], options: [.sortedKeys]) else { return 1 }
+        var report: [String: Any] = ["sources": items]
+        if plan.awaitingChoice { report["awaiting_choice"] = true }
+        guard let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]) else { return 1 }
         print(String(decoding: data, as: UTF8.self))
         return 0
     }
@@ -204,6 +212,59 @@ enum InputSourceSetup {
            TISSelectInputSource(source) == noErr {
             print("\(plan.selectable) selected")
         }
+        return 0
+    }
+
+    // 0c --input-methods <App 路徑>：輸出一行 JSON，各種輸入法在不在系統的啟用清單裡，例如
+    // {"cangjie":true,"quick":false}。讀不到清單時結束碼 2，不猜。
+    static func listMethods(appPath: String) -> Int32 {
+        guard let plan = plan(appPath) else { return 1 }
+        guard let ids = InputMethodAddition.listed(bundle: plan.bundle, parent: plan.parent, entries: enabledList()) else {
+            error("讀不到系統的輸入方式清單")
+            return 2
+        }
+        return printJSON(Dictionary(uniqueKeysWithValues: InputKind.offered.map { ($0.rawValue, ids.contains($0.mode)) }))
+    }
+
+    // 0c --add-input-method <App 路徑> <cangjie|quick>：請系統加入一種，已加入時不送要求。系統用呼叫的 App
+    // 的名稱詢問，所以由 App 自己呼叫，不由 0c-update。輸出一行 JSON：{"added":…,"settings_open":…}；settings_open 是使用者開著
+    // 「系統設定」，這時系統不問，所以沒有送要求（InputMethodAddition.run）。
+    static func addMethod(appPath: String, kind name: String) -> Int32 {
+        guard let plan = plan(appPath), let kind = InputKind(rawValue: name), plan.modes.contains(kind.mode) else {
+            error("這個 App 沒有這種輸入法：\(name)")
+            return 1
+        }
+        func systemSettings() -> [NSRunningApplication] {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences")
+        }
+        let start = Date()
+        let outcome = InputMethodAddition.run(
+            parent: plan.parent, mode: kind.mode,
+            settingsOpen: !systemSettings().isEmpty,
+            listed: { InputMethodAddition.listed(bundle: plan.bundle, parent: plan.parent, entries: enabledList()) },
+            request: { request($0) },
+            closeSettings: {
+                Thread.sleep(forTimeInterval: 1) // 剛寫進清單，讓它把「允許」處理完
+                systemSettings().forEach { $0.terminate() }
+                for _ in 0..<30 where !systemSettings().isEmpty { Thread.sleep(forTimeInterval: 0.1) }
+            },
+            wait: { Thread.sleep(forTimeInterval: $0) },
+            clock: { Date().timeIntervalSince(start) }
+        )
+        switch outcome {
+        case .added, .waiting, .settingsOpen:
+            return printJSON(["added": outcome == .added, "settings_open": outcome == .settingsOpen])
+        case .unreadable:
+            error("讀不到系統的輸入方式清單")
+        case .failed(let message):
+            error(message)
+        }
+        return 2
+    }
+
+    private static func printJSON(_ value: [String: Bool]) -> Int32 {
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) else { return 1 }
+        print(String(decoding: data, as: UTF8.self))
         return 0
     }
 }

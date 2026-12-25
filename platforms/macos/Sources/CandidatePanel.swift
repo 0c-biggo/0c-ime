@@ -200,14 +200,19 @@ final class CandidatePanel: NSPanel {
             if natural, columns > 1 {
                 naturalWidth = min(widest, content) * CGFloat(columns) + CGFloat(columns - 1) * gap + inset.left + inset.right
             }
-            var keys = columns > 1 ? "方向鍵移動 · PgUp/PgDn 翻頁" : "← → 翻頁"
+            // 自動列出的候選（auto_listed）方向鍵不選字，只有空白鍵翻頁；只有一頁時空白照常打空白，不寫。
+            var keys = candidates.autoListed == true ? (candidates.pages > 1 ? "空白鍵翻頁" : "") : columns > 1 ? "方向鍵移動 · PgUp/PgDn 翻頁" : "← → 翻頁"
             // 改字的候選按 j／k 換前後一個字（#193）；按了有沒有作用由核心判斷（step_keys），外殼不自己猜。
             if candidates.stepKeys == true {
                 keys += " · J\u{00A0}K\u{00A0}換\u{2060}字" // 窄的候選窗換行時「J K 換字」整段移到下一行
             }
-            let footer = NSTextField(wrappingLabelWithString: "\(candidates.page + 1) / \(candidates.pages)　\(keys)")
+            let line = "\(candidates.page + 1) / \(candidates.pages)" + (keys.isEmpty ? "" : "　" + keys)
+            // 速成一次一個字，沒有附註的那幾頁比頁尾還窄：不折行，翻頁時視窗的寬度也就差不多。
+            let footer = candidates.autoListed == true ? NSTextField(labelWithString: line) : NSTextField(wrappingLabelWithString: line)
             footer.font = .systemFont(ofSize: 12 * scale)
             stack.addArrangedSubview(footer)
+            // 不折行的頁尾比候選寬時由它撐開面板；NSStackView 不替它留右邊的空白，要自己限制。
+            footer.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -(inset.left + inset.right)).isActive = true
         }
         if let suggestion = snapshot.suggestion, !suggestion.isEmpty {
             // Tab 補全提示（長詞補全、近音修正、神經次佳、英文補全共用）跟候選同字級（#118），⇥ 用次要文字色。

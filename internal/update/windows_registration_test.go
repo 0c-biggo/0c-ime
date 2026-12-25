@@ -302,3 +302,107 @@ func TestPeekReleaseReadsOnlyTheManifest(t *testing.T) {
 		t.Fatal("only .zip bundles are peeked")
 	}
 }
+
+// profileRegistrar 依註冊的是哪一版 DLL 寫入語言 profile（以 fixture 的 DLL 內容辨認）：0.9.8 起有注音、倉頡、速成
+// 三個，以前只有注音。取消註冊由哪一份 DLL 執行也記下來：register.rs 清掉整個 CLSID 的 profile，不留下倉頡與速成。
+type profileRegistrar struct {
+	viewRegistrar
+	profiles string
+	calls    []string
+}
+
+func dllVersion(dll string) string {
+	b, _ := os.ReadFile(dll)
+	version, _, _ := strings.Cut(string(b), " ")
+	return version
+}
+
+func (r *profileRegistrar) Register(dll string) error {
+	version := dllVersion(dll)
+	r.calls = append(r.calls, "register "+version)
+	r.profiles = "zhuyin"
+	if n, err := CompareVersion(version, "0.9.8"); err != nil {
+		return err
+	} else if n >= 0 {
+		r.profiles = "zhuyin cangjie quick"
+	}
+	return r.viewRegistrar.Register(dll)
+}
+
+func (r *profileRegistrar) Unregister(dll string) error {
+	r.calls = append(r.calls, "unregister "+dllVersion(dll))
+	r.profiles = ""
+	return r.viewRegistrar.Unregister(dll)
+}
+
+func (r *profileRegistrar) RegistrationIntact(string, bool) error {
+	if !strings.Contains(r.profiles, "zhuyin") {
+		return errors.New("language profile missing")
+	}
+	return nil
+}
+
+// #433：0.9.7 只註冊注音，加上倉頡與速成的新版指紋不同，要一次系統管理員權限；之後的更新不必再要。回復與解除安裝由
+// 新版 DLL 取消註冊，三個 profile 都不留下。
+func TestAddingInputMethodsAsksForAdministratorOnce(t *testing.T) {
+	base := t.TempDir()
+	fakeFixedIO(t, loadedFiles{}, nil)
+	r := &profileRegistrar{}
+	install := func(version, fp string) {
+		t.Helper()
+		if _, _, err := InstallWindows(fingerprinted(t, version, fp), base, "amd64", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(step, profiles string, calls ...string) {
+		t.Helper()
+		if r.profiles != profiles || strings.Join(r.calls, ", ") != strings.Join(calls, ", ") {
+			t.Fatalf("%s：profile %q（應為 %q），呼叫 %q（應為 %q）", step, r.profiles, profiles, r.calls, calls)
+		}
+		r.calls = nil
+	}
+	install("0.9.7", fingerprintA)
+	expect("安裝 0.9.7", "zhuyin", "register 0.9.7")
+
+	next := fingerprinted(t, "0.9.8", fingerprintB)
+	release, err := Verify(next, "windows", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WindowsKeepsRegistration(base, r, release); !errors.Is(err, ErrRegistrationChanged) {
+		t.Fatalf("多了兩個輸入法，要系統管理員權限：%v", err)
+	}
+	if _, _, err := InstallWindowsKeepingRegistration(next, base, "amd64", r, nil); !errors.Is(err, ErrRegistrationChanged) {
+		t.Fatalf("一般權限不能安裝：%v", err)
+	}
+	expect("一般權限被拒", "zhuyin")
+	if _, _, err := InstallWindows(next, base, "amd64", r); err != nil {
+		t.Fatal(err)
+	}
+	expect("以系統管理員更新", "zhuyin cangjie quick", "unregister 0.9.7", "register 0.9.8")
+
+	later := fingerprinted(t, "0.9.9", fingerprintB)
+	if _, _, err := InstallWindowsKeepingRegistration(later, base, "amd64", r, nil); err != nil {
+		t.Fatalf("之後的更新不必再要系統管理員權限：%v", err)
+	}
+	expect("之後的更新", "zhuyin cangjie quick")
+
+	if _, err := RollbackWindows(base, r, false); err != nil { // 回到 0.9.8
+		t.Fatal(err)
+	}
+	expect("回復到 0.9.8", "zhuyin cangjie quick", "unregister 0.9.9", "register 0.9.8")
+	install("0.9.7", fingerprintA)
+	expect("裝回 0.9.7", "zhuyin", "unregister 0.9.8", "register 0.9.7")
+	install("0.9.8", fingerprintB)
+	r.calls = nil
+	if _, err := RollbackWindows(base, r, false); err != nil {
+		t.Fatal(err)
+	}
+	expect("從 0.9.8 回復到 0.9.7", "zhuyin", "unregister 0.9.8", "register 0.9.7")
+	install("0.9.8", fingerprintB)
+	r.calls = nil
+	if _, err := UninstallWindows(base, r); err != nil {
+		t.Fatal(err)
+	}
+	expect("解除安裝", "", "unregister 0.9.8")
+}

@@ -19,9 +19,10 @@ static bool candidates(doc *d, value *snap, const zc_snapshot *v) {
         !yyjson_mut_obj_add_uint(d,o,"pages",v->pages) ||
         !yyjson_mut_obj_add_uint(d,o,"start",v->start) ||
         !yyjson_mut_obj_add_uint(d,o,"length",v->length) ||
-        !yyjson_mut_obj_add_uint(d,o,"highlight",v->highlight) ||
+        !yyjson_mut_obj_add_int(d,o,"highlight",v->highlight) ||
         (v->columns && !yyjson_mut_obj_add_uint(d,o,"columns",v->columns)) ||
         (v->step_keys && !yyjson_mut_obj_add_true(d,o,"step_keys")) ||
+        (v->auto_listed && !yyjson_mut_obj_add_true(d,o,"auto_listed")) ||
         !optional(d,o,"kind",v->kind) || !optional(d,o,"title",v->title)) return false;
     value *items=yyjson_mut_obj_add_arr(d,o,"items");
     if (!items) return false;

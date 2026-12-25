@@ -2,7 +2,6 @@ package settingsapp
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,22 +9,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 const (
 	// 開始功能表項目（Windows）：與安裝精靈的「使用說明」「解除安裝」放在同一個資料夾，使用者層級，不需要管理員權限。
-	ShortcutFolder = "靈犀注音"
-	ShortcutName   = "靈犀注音設定（0c）.lnk"
+	ShortcutFolder = product.Name
+	ShortcutName   = product.Settings + "（0c）.lnk"
 	// ShortcutIcon 與 ShortcutMarker 放在個人資料目錄：圖示不跟著版本目錄走（版本目錄會被清理），
 	// 標記檔記錄這個項目是我們建立的內容，之後只更新、移除自己建立的那一個。
-	ShortcutIcon   = "bin/0c-settings.ico"
+	ShortcutIcon   = "bin/" + product.ID + "-settings.ico"
 	ShortcutMarker = "settings-entry.json"
 )
-
-// ico 是品牌圖示的 ico 檔（16–256 px），與 platforms/settings/icons/icon.ico 相同（測試核對）。
-//
-//go:embed icon.ico
-var ico []byte
 
 // ShortcutSpec 是捷徑的內容，也是標記檔的內容：內容沒變就不必重建。
 type ShortcutSpec struct {
@@ -38,7 +34,7 @@ type ShortcutSpec struct {
 }
 
 // ShortcutDescription 是捷徑的說明（滑鼠停留時的提示）。
-const ShortcutDescription = "設定靈犀注音輸入法"
+const ShortcutDescription = "設定" + product.Name + "輸入法"
 
 // NewShortcutSpec 組出捷徑：直接指向個人資料目錄 bin 裡設定程式的穩定副本（GUI 程式，不會出現主控台視窗），
 // 不帶參數。路徑不隨版本變動，所以捷徑只在第一次安裝、從舊樣式換新時寫一次。

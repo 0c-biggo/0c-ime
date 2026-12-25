@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settingsapp"
 )
 
@@ -62,7 +63,7 @@ func ensureSettingsEntry() {
 		}
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 設定入口未建立：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 設定入口未建立：", err)
 	}
 }
 
@@ -75,6 +76,6 @@ func removeSettingsEntry() {
 		err = settingsapp.RemoveMacLauncher(filepath.Join(home, "Applications"))
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 設定入口未移除：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 設定入口未移除：", err)
 	}
 }

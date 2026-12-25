@@ -6,15 +6,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/userlock"
 )
 
 func macBundle(t *testing.T, version string) string {
 	t.Helper()
 	root := t.TempDir()
-	r := Release{Schema: 1, Product: "0c", Version: version, Channel: "internal-preview", OS: "darwin", Arch: "arm64", Files: map[string]string{}}
-	names := []string{"0c-update", MacApp + "/Contents/Info.plist", MacApp + "/Contents/MacOS/0c", MacApp + "/Contents/MacOS/0c-server",
-		MacApp + "/Contents/Resources/neural/select/model.onnx"}
+	r := Release{Schema: 1, Product: product.ID, Version: version, Channel: "internal-preview", OS: "darwin", Arch: "arm64", Files: map[string]string{}}
+	names := []string{product.ID + "-update", MacApp + "/Contents/Info.plist", MacApp + "/Contents/MacOS/" + product.ID, MacApp + "/Contents/MacOS/" + product.ID + "-server"}
+	if product.Zigen {
+		names = append(names, MacApp+"/Contents/Resources/data/zigen/manifest.json", MacApp+"/Contents/Resources/data/zigen/cangjie.bin",
+			MacApp+"/Contents/Resources/data/zigen/quick.bin")
+	} else {
+		names = append(names, MacApp+"/Contents/Resources/neural/select/model.onnx")
+	}
 	for _, n := range []string{"manifest.json", "lexicon.bin", "lm.bin", "NOTICE.txt", "report.txt"} {
 		names = append(names, MacApp+"/Contents/Resources/data/"+n)
 	}
@@ -32,7 +38,7 @@ func macBundle(t *testing.T, version string) string {
 
 func appVersion(t *testing.T, p MacPaths) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(p.app(), "Contents/MacOS/0c-server"))
+	b, err := os.ReadFile(filepath.Join(p.app(), "Contents/MacOS/"+product.ID+"-server"))
 	if err != nil {
 		return "absent"
 	}

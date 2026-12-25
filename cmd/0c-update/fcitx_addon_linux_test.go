@@ -70,7 +70,7 @@ func TestShellLoadedReadsTheRunningFcitxMappings(t *testing.T) {
 	fakeProc(t, map[int][3]any{49: {"fcitx5", "S", 1}})
 	maps := filepath.Join(procRoot, "49", "maps")
 	os.WriteFile(maps, []byte("7f00-7f10 r-xp 00000000 08:01 1 /usr/lib64/libFcitx5Core.so.7\n"), 0o644)
-	if shellLoaded(fcitxShellLib, legacyShellLib) {
+	if shellLoaded(fcitxShellLib, ".local/lib/fcitx5/libzuin.so") {
 		t.Fatal("外殼沒載入卻回報已載入")
 	}
 	line := fmt.Sprintf("7f00-7f10 r-xp 00000000 %02x:%02x %d %s\n", unix.Major(stat.Dev), unix.Minor(stat.Dev), stat.Ino, library)

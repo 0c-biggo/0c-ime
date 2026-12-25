@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/installs"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 type updateStatus struct {
@@ -127,7 +128,7 @@ func (s updateStatus) current() string {
 // statusLabel 是更新列：目前版本或待辦。
 func statusLabel(s updateStatus) string {
 	if !s.ok {
-		return "靈犀注音：無法讀取更新狀態"
+		return product.Name + "：無法讀取更新狀態"
 	}
 	if s.target != "" {
 		switch {
@@ -171,7 +172,7 @@ func statusLabel(s updateStatus) string {
 	} else if s.lastSuccess == "" {
 		state = "尚未檢查更新"
 	}
-	return "靈犀注音 " + v + " · " + state
+	return product.Name + " " + v + " · " + state
 }
 
 // statusCommand 是點更新列要執行的 0c-update 參數：有待辦時完成它，否則立即檢查。
@@ -192,7 +193,7 @@ func updaterPath() string { return installs.Default().Updater() }
 // runUpdater 執行 0c-update 並取得輸出；逾時或失敗回傳 false。會阻塞，請在背景呼叫。
 // 輸出寫到已刪除的暫存檔而不是 pipe：更新可能結束本行程，pipe 的另一端消失會讓更新器收到 SIGPIPE。
 func runUpdater(args []string, timeout time.Duration) (string, bool) {
-	f, err := os.CreateTemp("", "0c-ibus-*")
+	f, err := os.CreateTemp("", product.ID+"-ibus-*")
 	if err != nil {
 		return "", false
 	}

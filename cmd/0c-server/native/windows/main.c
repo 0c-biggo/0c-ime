@@ -38,7 +38,7 @@ static int serve(host *h) {
     zc_service *s=zc_host_open(h,GetCurrentProcessId(),now,serving,&error);
     if (!s) {
         if (!error) return 0;
-        fprintf(stderr,"0c-server: 載入失敗 %s\n",error);
+        fprintf(stderr,ZC_PRODUCT_ID "-server: 載入失敗 %s\n",error);
         return 1;
     }
 #ifdef ZC_E2E_TEST
@@ -48,7 +48,7 @@ static int serve(host *h) {
     if (!p) {
         zc_service_free(s);
         if (serving(h)) return 0;
-        fputs("0c-server: 無法建立輸入法管道\n",stderr);
+        fputs(ZC_PRODUCT_ID "-server: 無法建立輸入法管道\n",stderr);
         return 1;
     }
     if (zc_ipc_api_enabled(zc_service_server(s))) zc_windows_api_start(h,p);
@@ -82,7 +82,7 @@ static int serve(host *h) {
     zc_windows_api_stop(h);
     if (state==ZC_PIPES_RUNNING) saved=zc_service_flush(s,time(NULL),true);
     zc_service_free(s);
-    if (saved!=ZC_STORE_OK) fputs("0c-server: 個人資料存檔失敗\n",stderr);
+    if (saved!=ZC_STORE_OK) fputs(ZC_PRODUCT_ID "-server: 個人資料存檔失敗\n",stderr);
     return saved!=ZC_STORE_OK || state==ZC_PIPES_ERROR;
 }
 
@@ -99,7 +99,7 @@ static char *local_path(void) {
 static int run(int argc, char **argv) {
     if (argc>1 && !strcmp(argv[1],"-stdio")) return zc_host_stdio(argc,argv);
     if (argc>1 && !strcmp(argv[1],"-vocab-offline")) return zc_host_vocab(argc,argv);
-    char *root=local_path(), *data=zc_pack_path(root,"Zuin/data"), *user=zc_pack_path(root,"Zuin/user.json");
+    char *root=local_path(), *data=zc_pack_path(root,ZC_PRODUCT_WINDOWS_DATA "/data"), *user=zc_pack_path(root,ZC_PRODUCT_WINDOWS_DATA "/user.json");
     char *pipe=zc_pipe_name(false), *old=zc_pipe_name(true);
     wchar_t path[32768];
     DWORD n=GetModuleFileNameW(NULL,path,32768);
@@ -119,7 +119,7 @@ static int run(int argc, char **argv) {
         }
     } else {
         if (h.help) status=0;
-        fputs("用法：0c-server [-data 目錄] [-user 檔案] [-socket 管道] [-check-data]\n",stderr);
+        fputs("用法：" ZC_PRODUCT_ID "-server [-data 目錄] [-user 檔案] [-socket 管道] [-check-data]\n",stderr);
     }
     zc_models_close(&h.models);
     free(h.executable);

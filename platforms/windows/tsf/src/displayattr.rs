@@ -87,18 +87,19 @@ impl Kind {
     pub fn index(self) -> usize {
         self as usize
     }
-    fn description(self) -> &'static str {
-        match self {
-            Self::Input => "靈犀注音：組字",
-            Self::Locked => "靈犀注音：已選字",
-            Self::Corrected => "靈犀注音：自動修正",
-            Self::Marked => "靈犀注音：加入詞庫的範圍",
-            Self::Reading => "靈犀注音：按空白會變成中文的數字",
-            Self::InputTarget => "靈犀注音：組字（游標所在的字）",
-            Self::LockedTarget => "靈犀注音：已選字（游標所在的字）",
-            Self::CorrectedTarget => "靈犀注音：自動修正（游標所在的字）",
-            Self::ReadingTarget => "靈犀注音：按空白會變成中文的數字（游標所在的字）",
-        }
+    fn description(self) -> String {
+        let what = match self {
+            Self::Input => "組字",
+            Self::Locked => "已選字",
+            Self::Corrected => "自動修正",
+            Self::Marked => "加入詞庫的範圍",
+            Self::Reading => "按空白會變成中文的數字",
+            Self::InputTarget => "組字（游標所在的字）",
+            Self::LockedTarget => "已選字（游標所在的字）",
+            Self::CorrectedTarget => "自動修正（游標所在的字）",
+            Self::ReadingTarget => "按空白會變成中文的數字（游標所在的字）",
+        };
+        format!("{}：{what}", zuin_win_common::product::NAME)
     }
     fn attributes(self) -> TF_DISPLAYATTRIBUTE {
         let base = self.base();

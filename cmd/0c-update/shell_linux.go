@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 	"github.com/godbus/dbus/v5"
 	"golang.org/x/sys/unix"
@@ -30,8 +31,8 @@ func init() {
 
 func reloadableShell() bool { return true }
 
-const guardName = "org.biggo.ime.Update"
-const guardInterface = "org.biggo.ime.Update1"
+const guardName = product.Bus + ".Update"
+const guardInterface = product.Bus + ".Update1"
 
 type shellStatus struct {
 	Busy             bool   `json:"busy"`
@@ -59,8 +60,10 @@ func guardStatus(ctx context.Context, conn *dbus.Conn) (shellStatus, error) {
 // 個人詞庫不屬於此交易，不在回復時覆蓋。
 type shellRestart struct {
 	// Frontend 是被更新的外殼：空字串為 Fcitx5（舊紀錄也是），ibus 為 0c-ibus。
-	Frontend   string   `json:"frontend,omitempty"`
-	Address    string   `json:"ibus_address,omitempty"` // IBus：外殼回報的 ibus-daemon 位址
+	Frontend string `json:"frontend,omitempty"`
+	Address  string `json:"ibus_address,omitempty"` // IBus：外殼回報的 ibus-daemon 位址
+	// Engine 是 IBus 外殼退出前選用的 engine（注音、倉頡或速成）。IM 仍固定寫 ibusEngine：0.9.7 以前的更新器以它判斷要不要叫起外殼。
+	Engine     string   `json:"ibus_engine,omitempty"`
 	Args       []string `json:"args"`
 	Env        []string `json:"env"`
 	Group      string   `json:"group"`
@@ -244,7 +247,7 @@ func captureFcitx(pid int) (*shellRestart, error) {
 		switch {
 		case err != nil || im.Value == "":
 			if byKWin {
-				fmt.Fprintln(os.Stderr, "0c-update: Fcitx5 由 KWin 啟動，但讀不到 kwinrc 的 InputMethod：", err)
+				fmt.Fprintln(os.Stderr, product.ID+"-update: Fcitx5 由 KWin 啟動，但讀不到 kwinrc 的 InputMethod：", err)
 			}
 		case stray && !im.fcitx(): // 虛擬鍵盤不是 Fcitx：照原本的方式重新啟動
 		default:
@@ -313,7 +316,7 @@ func waitFcitxStopped(ctx context.Context) error {
 func waitServersStopped(ctx context.Context) error {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		pids, err := inputProcesses("0c-server", "zuin-server")
+		pids, err := inputProcesses(product.LinuxServers...)
 		if err != nil {
 			return err
 		}
@@ -341,7 +344,7 @@ func startFcitx(conn *dbus.Conn, s *shellRestart) error {
 		if err := restartKWinIM(context.Background(), conn, kwinStateDir(), im, kconfigEnv(s.Env)); err == nil {
 			return nil
 		} else {
-			fmt.Fprintln(os.Stderr, "0c-update: 無法交由 KWin 重新啟動 Fcitx5，改為直接啟動：", err)
+			fmt.Fprintln(os.Stderr, product.ID+"-update: 無法交由 KWin 重新啟動 Fcitx5，改為直接啟動：", err)
 			noteKWinFallback()
 		}
 		if pids, err := fcitxProcesses(); err != nil || len(pids) > 0 {
@@ -362,7 +365,7 @@ func startFcitx(conn *dbus.Conn, s *shellRestart) error {
 	if err := startFcitxUnit(args, env, time.Now()); err == nil {
 		return nil
 	} else {
-		fmt.Fprintln(os.Stderr, "0c-update: 改為直接啟動 Fcitx5：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 改為直接啟動 Fcitx5：", err)
 	}
 	args = append(args, "-d")
 	cmd := exec.Command("fcitx5", args...)
@@ -401,7 +404,7 @@ func startFcitxUnit(args, env []string, now time.Time) error {
 // 變數名稱或內容略過）。單元名稱每次不同，舊的還在卸載時不會撞名。
 func fcitxUnitArgs(args, env []string, now time.Time) []string {
 	out := []string{"--user", "--collect", "--quiet", "--unit=0c-fcitx5-" + strconv.FormatInt(now.UnixNano(), 10),
-		"--description=Fcitx5（靈犀注音更新後重新啟動）", "--property=KillMode=process",
+		"--description=Fcitx5（" + product.Name + "更新後重新啟動）", "--property=KillMode=process",
 		"--property=StandardOutput=null", "--property=StandardError=null"}
 	seen := map[string]int{}
 	var kept []string
@@ -485,7 +488,7 @@ func restoreInputSelection(ctx context.Context, conn *dbus.Conn, s *shellRestart
 
 func (p *system) installReloadableShell(ctx context.Context, root string, r *update.Release) (bool, error) {
 	// 驗證與解壓均在停止桌面輸入前完成。
-	if out, err := exec.CommandContext(ctx, filepath.Join(root, "bin/0c-server"), "-check-data", "-data", filepath.Join(root, "data")).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, filepath.Join(root, "bin/"+product.ID+"-server"), "-check-data", "-data", filepath.Join(root, "data")).CombinedOutput(); err != nil {
 		return false, fmt.Errorf("新版引擎隔離檢查失敗：%s (%w)", strings.TrimSpace(string(out)), err)
 	}
 	conn, err := dbus.ConnectSessionBus()
@@ -547,7 +550,7 @@ func (p *system) installReloadableShell(ctx context.Context, root string, r *upd
 			recovery, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			if e := restoreFcitx(recovery, conn, &restart); e != nil {
-				fmt.Fprintln(os.Stderr, "0c-update: 恢復輸入法：", e)
+				fmt.Fprintln(os.Stderr, product.ID+"-update: 恢復輸入法：", e)
 			}
 		}
 	}()
@@ -566,8 +569,8 @@ func (p *system) installReloadableShell(ctx context.Context, root string, r *upd
 			if !p.consent {
 				return false, autoupdate.ErrNeedsConsent
 			}
-			if controller(ctx, conn, "CurrentInputMethod").Store(&im) != nil || im != "zuin" || !running {
-				return false, fmt.Errorf("%w：舊外殼首次更新請先切到靈犀注音，完成一次輸入後再按完成更新", autoupdate.ErrShellBusy)
+			if controller(ctx, conn, "CurrentInputMethod").Store(&im) != nil || !product.IsFcitx(im) || !running {
+				return false, fmt.Errorf("%w：舊外殼首次更新請先切到"+product.Name+"，完成一次輸入後再按完成更新", autoupdate.ErrShellBusy)
 			}
 		} else if status.Busy {
 			return false, fmt.Errorf("%w：Fcitx5 尚有未完成組字", autoupdate.ErrShellBusy)
@@ -734,7 +737,7 @@ func (p *system) rollbackShell(ctx context.Context, conn *dbus.Conn, restart *sh
 		if err != nil && p.consent {
 			info, running, e := autoupdate.Health(dialEngine)
 			var im string
-			if e == nil && (!running || info["composing"] == "0") && controller(ctx, conn, "CurrentInputMethod").Store(&im) == nil && im == "zuin" {
+			if e == nil && (!running || info["composing"] == "0") && controller(ctx, conn, "CurrentInputMethod").Store(&im) == nil && product.IsFcitx(im) {
 				err = controller(ctx, conn, "Exit").Err
 				if err == nil {
 					answer = "ready"
@@ -816,7 +819,7 @@ func (p *system) RecoverShell(ctx context.Context) (bool, error) {
 // loadedShellMatches 核對 Fcitx5 實際映射的是已安裝的新 inode（非 deleted 舊檔）。
 // 供 dev.40 以前套件使用；新版另以 guard 的版本回覆核對。
 func loadedShellMatches(r *update.Release) bool {
-	want := r.Files["lib/lib0c.so"]
+	want := r.Files["lib/lib"+product.ID+".so"]
 	got, err := update.Hash(homePath(fcitxShellLib))
 	return err == nil && want != "" && got == want && shellLoaded(fcitxShellLib)
 }
@@ -842,7 +845,7 @@ func installLiveBundle(ctx context.Context, root string, r *update.Release, env 
 	out, err := runBundle(ctx, bundleInstallerFor(root), []string{"install", "--bundle", root},
 		append([]string{"ZC_MANAGED_RELOAD=1", updaterEnv}, env...), true)
 	// 舊版安裝器不認得 managed reload 的提示設定。
-	text := strings.ReplaceAll(out, "登出再登入後，Fcitx5 會載入「靈犀注音」。", "更新器將重新載入輸入法並核對生效。")
+	text := strings.ReplaceAll(out, "登出再登入後，Fcitx5 會載入「"+product.Name+"」。", "更新器將重新載入輸入法並核對生效。")
 	fmt.Print(text)
 	if err != nil {
 		return bundleError("完整安裝失敗", text, err)
@@ -863,6 +866,7 @@ func rollbackLiveBundle(ctx context.Context, base, backup string) error {
 	})
 	if err == nil {
 		afterRollback(base, removeSchedule)
+		refreshIBusComponent()
 	}
 	return err
 }

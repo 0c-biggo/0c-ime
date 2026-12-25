@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 系統安裝的目錄，建置時以 -ldflags "-X <module>/internal/installs.LibexecDir=…" 改寫（make install 依 PREFIX 設定）。
@@ -84,15 +85,17 @@ func executable(path string) bool {
 	return err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0
 }
 
-func (l Layout) personalServer() string { return filepath.Join(l.Home, ".local/bin/0c-server") }
+func (l Layout) personalServer() string {
+	return filepath.Join(l.Home, ".local/bin/"+product.ID+"-server")
+}
 
 // personalUpdaters 依序是排程用的穩定副本與安裝器放在 PATH 上的那一份（與以前的外殼相同）。
 func (l Layout) personalUpdaters() []string {
-	return []string{filepath.Join(l.Home, ".local/share/zuin/bin/0c-update"), filepath.Join(l.Home, ".local/bin/0c-update")}
+	return []string{filepath.Join(l.Home, product.LinuxData+"/bin/"+product.ID+"-update"), filepath.Join(l.Home, ".local/bin/"+product.ID+"-update")}
 }
 
-func (l Layout) systemServer() string  { return filepath.Join(l.Libexec, "0c-server") }
-func (l Layout) systemUpdater() string { return filepath.Join(l.Libexec, "0c-update") }
+func (l Layout) systemServer() string  { return filepath.Join(l.Libexec, product.ID+"-server") }
+func (l Layout) systemUpdater() string { return filepath.Join(l.Libexec, product.ID+"-update") }
 
 // SystemData 是系統安裝的字典目錄。
 func (l Layout) SystemData() string { return filepath.Join(l.Data, "data") }
@@ -102,7 +105,7 @@ func (l Layout) Personal() (Install, bool) {
 	if l.Home == "" || !executable(l.personalServer()) {
 		return Install{}, false
 	}
-	base := filepath.Join(l.Home, ".local/share/zuin")
+	base := filepath.Join(l.Home, product.LinuxData)
 	in := Install{Kind: KindPersonal, Server: l.personalServer(), Data: filepath.Join(base, "data"), Updates: UpdatesSelf}
 	if _, data, ok := enginedir.Resolve(base); ok { // 核心更新後引擎轉交到版本目錄，用的是那裡的配對字典
 		in.Data = data
@@ -113,10 +116,10 @@ func (l Layout) Personal() (Install, bool) {
 			break
 		}
 	}
-	if p := filepath.Join(l.Home, ".local/bin/0c-settings"); executable(p) {
+	if p := filepath.Join(l.Home, ".local/bin/"+product.ID+"-settings"); executable(p) {
 		in.Settings = p
 	}
-	if p := filepath.Join(l.Home, ".local/bin/0c-ibus"); executable(p) {
+	if p := filepath.Join(l.Home, ".local/bin/"+product.ID+"-ibus"); executable(p) {
 		in.IBus = p
 	}
 	return in, true
@@ -135,7 +138,7 @@ func (l Layout) System() (Install, bool) {
 	if executable(l.systemUpdater()) {
 		in.Updater = l.systemUpdater()
 	}
-	if p := filepath.Join(l.Bin, "0c-settings"); executable(p) {
+	if p := filepath.Join(l.Bin, product.ID+"-settings"); executable(p) {
 		in.Settings = p
 	}
 	return in, true
@@ -165,7 +168,7 @@ func (l Layout) Server() (path string, args []string) {
 	if l.Libexec != "" && executable(l.systemServer()) {
 		return l.systemServer(), []string{"-data", l.SystemData()}
 	}
-	return "0c-server", nil
+	return product.ID + "-server", nil
 }
 
 // Updater 回傳外殼選單要執行的 0c-update：官網安裝的穩定副本、~/.local/bin，再來是系統安裝；
@@ -232,7 +235,7 @@ func (l Layout) InPersonal(exe string) bool {
 	if filepath.Dir(path) == resolve(filepath.Join(l.Home, ".local/bin")) {
 		return true
 	}
-	base := resolve(filepath.Join(l.Home, ".local/share/zuin"))
+	base := resolve(filepath.Join(l.Home, product.LinuxData))
 	return strings.HasPrefix(path, base+string(filepath.Separator))
 }
 

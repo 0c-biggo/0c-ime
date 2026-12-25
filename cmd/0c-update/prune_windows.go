@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 	"golang.org/x/sys/windows"
 )
@@ -65,6 +66,6 @@ func pruneOnce(base string) error {
 // pruneInstallsNow：排程喚起時補做的清理（沒有東西可清時不拿鎖、幾乎不花時間）。
 func pruneInstallsNow(base string) {
 	if err := update.PruneWindows(base); err != nil && !errors.Is(err, update.ErrInstallLocked) {
-		fmt.Fprintln(os.Stderr, "0c-update: 清理舊版失敗：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 清理舊版失敗：", err)
 	}
 }

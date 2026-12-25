@@ -1,5 +1,6 @@
 #include "menu.h"
 #include "locate.h"
+#include "product.h"
 
 #include <cerrno>
 #include <chrono>
@@ -63,7 +64,7 @@ UpdateStatus parseStatus(const std::string &text) {
 }
 
 std::string statusLabel(const UpdateStatus &s) {
-    if (!s.ok) { return "靈犀注音：無法讀取更新狀態"; }
+    if (!s.ok) { return ZC_PRODUCT_NAME "：無法讀取更新狀態"; }
     if (!s.target.empty()) {
         if (s.blocked == "needs_consent") { return "有新版本 " + s.target + " — 立即安裝"; }
         // 手動更新查到新版（#340）：按下只下載，下載好後這一列變成「立即安裝」。
@@ -79,7 +80,7 @@ std::string statusLabel(const UpdateStatus &s) {
     }
     if (!s.pausedUntil.empty()) { return "自動更新暫停至 " + s.pausedUntil.substr(0, 10); }
     std::string v = s.current();
-    return "靈犀注音 " + (v.empty() ? std::string("（未知版本）") : v) + " · " +
+    return ZC_PRODUCT_NAME " " + (v.empty() ? std::string("（未知版本）") : v) + " · " +
         (!s.lastError.empty() ? "更新查詢失敗，稍後再試" : s.lastSuccess.empty() ? "尚未檢查更新" : "已是最新");
 }
 

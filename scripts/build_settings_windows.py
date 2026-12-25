@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""在 Windows x64 建置機上建置「靈犀注音設定」（Tauri），輸出 0c-settings.exe 與第三方授權聲明。
+"""在 Windows x64 建置機上建置設定程式（Tauri），輸出 0c-settings.exe 與第三方授權聲明；--product zigen 是靈犀字根的 0c-zigen-settings.exe。
 
 scripts/package_windows.py --settings 只收這裡的輸出：版本資訊與 Authenticode 簽章由打包腳本在整個套件
 完成時一起做，所以這裡只產生未簽章的執行檔。建置用機器上已安裝的 Rust（MSVC 工具鏈，需要 1.90 以上，
@@ -16,6 +16,8 @@ import re
 import shutil
 import subprocess
 import sys
+
+from products import PRODUCTS, product_option
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "platforms/settings"
@@ -38,6 +40,7 @@ def build(args):
     version = rust_version(args.cargo)
     if version is None or version < MINIMUM_RUST:
         raise ValueError(f"需要 Rust {MINIMUM_RUST[0]}.{MINIMUM_RUST[1]} 以上（目前：{version}）")
+    product = PRODUCTS[args.product]
     out = args.out.resolve()
     cache = out / "cache"
     work = cache / "work/settings"
@@ -48,13 +51,13 @@ def build(args):
     # PYTHONUTF8：授權文字含 Big5 編碼不了的字元，子行程的輸出管道不能用主控台的預設編碼。
     env = dict(os.environ, ZC_BUILD_VERSION=args.version, CARGO_TARGET_DIR=str(cache / "target"), PYTHONUTF8="1")
     # --locked：建置結果由 Cargo.lock 決定，鎖定檔需更新時直接失敗。
-    subprocess.run([args.cargo, "build", "--release", "--locked", "--target", TARGET, "--features", "tauri/custom-protocol"],
+    subprocess.run([args.cargo, "build", "--release", "--locked", "--target", TARGET, "--features", product.settings_features],
                    cwd=work, env=env, check=True)
     if args.test:
-        subprocess.run([args.cargo, "test", "--release", "--locked"], cwd=work, env=env, check=True)
+        subprocess.run([args.cargo, "test", "--release", "--locked", "--features", product.settings_features], cwd=work, env=env, check=True)
     target_dir = out / "windows-amd64"
     target_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(cache / "target" / TARGET / "release/0c-settings.exe", target_dir / "0c-settings.exe")
+    shutil.copy2(cache / "target" / TARGET / "release/0c-settings.exe", target_dir / (product.settings_program + ".exe"))
     notices = subprocess.run([sys.executable, str(ROOT / "scripts/collect_notices.py"), "rust", "--workspace", str(work),
                               "--target", TARGET, "--cargo", args.cargo],
                              check=True, env=env, capture_output=True, text=True, encoding="utf-8").stdout
@@ -70,6 +73,7 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "build/settings")
     parser.add_argument("--cargo", default="cargo")
     parser.add_argument("--test", action="store_true", help="另外執行 Rust 單元測試")
+    product_option(parser)
     args = parser.parse_args()
     try:
         print(build(args))

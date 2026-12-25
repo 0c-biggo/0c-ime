@@ -22,7 +22,7 @@ func digitEngine(t *testing.T) *engine {
 	sock := filepath.Join(dir, "s.sock")
 	c := &client{socket: sock, server: filepath.Join(dir, "missing-server"), startWait: 100 * time.Millisecond}
 	svc := &service{signal: (&recorder{}).emit, client: c, engines: map[dbus.ObjectPath]*engine{}, documentContext: true}
-	e := &engine{svc: svc, path: enginePrefix + "1", session: newSession(c, true)}
+	e := &engine{svc: svc, path: enginePrefix + "1", session: newSession(c, true, "")}
 	svc.focused = e
 	eng := toyEngine(t)
 	t.Cleanup(startServer(t, sock, eng))

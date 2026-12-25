@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/0c-biggo/0c-ime/internal/installs"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 「由系統套件管理員更新」模式（#181）：發行版以 make install 把 0c-update 放在 libexec/0c，並放上
@@ -14,13 +15,13 @@ import (
 // 0c-update 不連網、不建排程、不複製穩定副本；設定、詞彙、本機 API、開啟設定程式照常。
 
 // errPackageManaged：在這個模式下被拒絕的命令。設定程式依 code 判斷（契約 package_managed）。
-var errPackageManaged = errors.New("這份靈犀注音由系統套件管理員安裝與更新，請用套件管理員（例如 apt）更新或移除")
+var errPackageManaged = errors.New("這份" + product.Name + "由系統套件管理員安裝與更新，請用套件管理員（例如 apt）更新或移除")
 
 // packageModeCommands 是套件管理員模式下照常可用的命令（models：#180 的模型下載，Debian 套件不帶模型；
-// profile：輸入習慣，同 set 只改使用者的設定，#229；personal：清除學習紀錄，#301）；其他（check、download、download-now、apply、install、
+// profile：輸入習慣，同 set 只改使用者的設定，#229；personal：清除學習紀錄，#301；input-methods：使用者的輸入法清單，#433）；其他（check、download、download-now、apply、install、
 // verify、rollback、uninstall、schedule、auto、finish、mode、pause、resume、snooze、notify-action、protocol）都拒絕。
 var packageModeCommands = map[string]bool{
-	"status": true, "settings": true, "profile": true, "set": true, "models": true, "vocab": true, "personal": true, "api": true, "engine": true, "open-settings": true,
+	"status": true, "settings": true, "profile": true, "set": true, "models": true, "vocab": true, "personal": true, "api": true, "engine": true, "open-settings": true, "input-methods": true,
 }
 
 // packageManagedCheck 測試替換用。

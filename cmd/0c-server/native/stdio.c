@@ -94,7 +94,11 @@ static bool input_options(console *c, field *obj, zc_options *out) {
     size_t i=0;
     while (i<sizeof(layouts)/sizeof(*layouts) && strcmp(keyboard,layouts[i])) ++i;
     if (i==sizeof(layouts)/sizeof(*layouts)) return false;
+    const char *kind=yyjson_get_str(yyjson_obj_get(obj,"Kind"));
+    bool cangjie=kind && !strcmp(kind,"cangjie");
+    if (kind && !cangjie && strcmp(kind,"quick")) return false;
     *out=(zc_options){
+        .kind=cangjie ? ZC_KIND_CANGJIE : kind ? ZC_KIND_QUICK : ZC_KIND_ZHUYIN,
         .layout=(zc_layout)i,
         .dictionary=zc_data_english(c->data),
         .document_weight=zc_data_document_weight(c->data),
@@ -132,6 +136,13 @@ static bool input_options(console *c, field *obj, zc_options *out) {
 static bool configure(console *c, field *obj, const char *path) {
     zc_options options;
     if (!input_options(c,obj,&options)) return false;
+    if (options.kind!=ZC_KIND_ZHUYIN) {
+        // 字根不讀寫個人資料。
+        const zc_lexicon *lex=path ? NULL : options.kind==ZC_KIND_QUICK ? zc_data_quick(c->data) : zc_data_cangjie(c->data);
+        zc_personal_free(c->model);
+        c->model=lex ? zc_personal_new(lex) : NULL;
+        if (!c->model) return false;
+    }
     c->replay=enabled(obj,"Replay");
     c->evaluation=enabled(obj,"Evaluation");
     if (c->evaluation && (path || !c->replay)) return false;

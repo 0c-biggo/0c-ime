@@ -1,5 +1,6 @@
 #include "client.h"
 #include "locate.h"
+#include "product.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -26,10 +27,15 @@ std::string runtimeDir() {
     return rt && *rt ? rt : "/tmp";
 }
 
-std::string defaultSocket() { return runtimeDir() + "/0c/0c.sock"; }
+std::string defaultSocket() { return runtimeDir() + "/" ZC_PRODUCT_LINUX_RUNTIME; }
 
 // 升級過渡期：舊版 zuin-server 仍在執行時它是個人詞庫唯一的寫入者，新外殼先接上它，不另起新 server。
+// 靈犀字根沒有這種舊版，也不能接上靈犀注音的引擎。
+#ifdef ZC_PRODUCT_ZIGEN
+std::string legacySocket() { return {}; }
+#else
 std::string legacySocket() { return runtimeDir() + "/zuin/zuin.sock"; }
+#endif
 
 } // namespace
 
@@ -157,7 +163,7 @@ bool Client::readAll(void *p, size_t n) {
             continue;
         }
         if (r <= 0) {
-            error_ = r == 0 ? "等待 0c-server 逾時" : std::strerror(errno);
+            error_ = r == 0 ? "等待 " ZC_PRODUCT_ID "-server 逾時" : std::strerror(errno);
             return false;
         }
         ssize_t got = recv(fd_, b, n, 0);
@@ -165,7 +171,7 @@ bool Client::readAll(void *p, size_t n) {
             continue;
         }
         if (got <= 0) {
-            error_ = got == 0 ? "0c-server 關閉了連線" : std::strerror(errno);
+            error_ = got == 0 ? ZC_PRODUCT_ID "-server 關閉了連線" : std::strerror(errno);
             return false;
         }
         b += got;

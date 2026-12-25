@@ -3,11 +3,13 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // #191 發版前 code review：工作階段只給使用者名稱，SID 由名稱查回；查回的必須是 token 上的那個 SID，比對才成立。
@@ -63,4 +65,88 @@ func TestSessionProcessSIDMatchesToken(t *testing.T) {
 		t.Fatal("有桌面 shell 卻查不到它的擁有者")
 	}
 	t.Logf("桌面 shell 的擁有者 %s，這個程序 %s", shell, process.sid)
+}
+
+// #433：讀這個帳號真正的語言清單（只讀）。
+func TestEnabledTipsReadsTheAccountList(t *testing.T) {
+	enabled, err := (windowsTips{}).enabled()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log("清單裡的靈犀：", enabled)
+	if ok, err := (windowsTips{}).registered("{00000000-0000-0000-0000-000000000000}"); err != nil || ok {
+		t.Fatalf("沒有註冊的 profile：%v %v", ok, err)
+	}
+}
+
+// 語言清單的格式：只算列在 Languages 的語言，別的輸入法不算；沒有清單時回報錯誤，不當成都沒加入。
+func TestEnabledInUserProfile(t *testing.T) {
+	path := fmt.Sprintf(`Software\0c-test-%d`, os.Getpid())
+	write := func(sub string, names ...string) registry.Key {
+		t.Helper()
+		key, _, err := registry.CreateKey(registry.CURRENT_USER, path+sub, registry.ALL_ACCESS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, name := range names {
+			if err := key.SetDWordValue(name, uint32(i+1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() { key.Close(); registry.DeleteKey(registry.CURRENT_USER, path+sub) })
+		return key
+	}
+	if _, err := enabledIn(registry.CURRENT_USER, path); err == nil {
+		t.Fatal("沒有清單時要回報錯誤")
+	}
+	root := write("")
+	if _, err := enabledIn(registry.CURRENT_USER, path); err == nil {
+		t.Fatal("沒有 Languages 時要回報錯誤")
+	}
+	if err := root.SetStringsValue("Languages", []string{"en-US", "zh-Hant-TW"}); err != nil {
+		t.Fatal(err)
+	}
+	const added, lower, elsewhere = "{11111111-0000-0000-0000-00000000000A}", "{22222222-0000-0000-0000-00000000000B}", "{33333333-0000-0000-0000-00000000000C}"
+	write(`\zh-Hant-TW`, "CachedLanguageName", "0404:{B115690A-EA02-48D5-A231-E3578D2FDF80}{B2F9C502-1742-11D4-9790-0080C882687E}",
+		inputTip(added), strings.ToLower(inputTip(lower)))
+	write(`\ja`, inputTip(elsewhere)) // 不在 Languages 裡
+	got, err := enabledIn(registry.CURRENT_USER, path)
+	if err != nil || len(got) != 2 || !got[added] || !got[lower] {
+		t.Fatalf("得到 %v %v", got, err)
+	}
+	if alone, err := aloneIn(registry.CURRENT_USER, path); err != nil || alone {
+		t.Fatalf("還有微軟注音，不算只剩靈犀：%v %v", alone, err)
+	}
+	write(`\en-US`, "0409:00000409", inputTip(added)) // 別的語言有鍵盤，不影響中文只剩靈犀
+	key, err := registry.OpenKey(registry.CURRENT_USER, path+`\zh-Hant-TW`, registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Close()
+	if err := key.DeleteValue(microsoftBopomofo); err != nil {
+		t.Fatal(err)
+	}
+	if alone, err := aloneIn(registry.CURRENT_USER, path); err != nil || !alone {
+		t.Fatalf("中文只剩靈犀，拿掉會連語言一起消失：%v %v", alone, err)
+	}
+
+	// 預設輸入法：指向靈犀的清掉，別家的與沒設定的不動。
+	const override = "InputMethodOverride"
+	for _, x := range []struct {
+		value string
+		keep  bool
+	}{{microsoftBopomofo, true}, {strings.ToLower(inputTip(added)), false}} {
+		if err := root.SetStringValue(override, x.value); err != nil {
+			t.Fatal(err)
+		}
+		if err := forgetDefaultIn(registry.CURRENT_USER, path); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := root.GetStringValue(override); (err == nil) != x.keep {
+			t.Fatalf("%s：應保留 %v，得到 %v", x.value, x.keep, err)
+		}
+	}
+	if err := forgetDefaultIn(registry.CURRENT_USER, path); err != nil {
+		t.Fatalf("沒有設定預設輸入法時不算錯：%v", err)
+	}
 }

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -133,7 +134,7 @@ func feed(args []string) error {
 		return err
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	f := &update.SignedFeed{Schema: update.SignedFeedSchema, Product: "0c", Serial: *serial, Issued: now,
+	f := &update.SignedFeed{Schema: update.SignedFeedSchema, Product: product.ID, Serial: *serial, Issued: now,
 		Expires: now.Add(*valid), Rollout: *rollout}
 	if *withdrawn != "" {
 		f.Withdrawn = strings.Split(*withdrawn, ",")
@@ -311,7 +312,7 @@ func releaseOf(path string) (*update.Release, error) {
 	if r.OS == "" && r.Machine != "" {
 		r.OS, r.Arch = "linux", map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[r.Machine]
 	}
-	if r.Product != "0c" || !update.ValidVersion(r.Version) || r.OS == "" || r.Arch == "" {
+	if r.Product != product.ID || !update.ValidVersion(r.Version) || r.OS == "" || r.Arch == "" {
 		return nil, fmt.Errorf("不支援的套件")
 	}
 	return &r, nil

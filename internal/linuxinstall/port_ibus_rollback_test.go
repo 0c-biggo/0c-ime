@@ -464,6 +464,7 @@ func TestIbusSourceIsRemovedWithoutTouchingOtherSources(t *testing.T) {
 		{"[('xkb', 'us'), ('ibus', '0c')]", "[('xkb', 'us')]"},
 		{"[('ibus', '0c'), ('xkb', 'tw')]", "[('xkb', 'tw')]"},
 		{"[('ibus', '0c')]", "[]"},
+		{"[('xkb', 'us'), ('ibus', '0c-quick'), ('ibus', '0c')]", "[('xkb', 'us'), ('ibus', '0c-quick')]"}, // 靈犀字根是另一套
 		{"[('xkb', 'us'), ('ibus', 'chewing')]", "[('xkb', 'us'), ('ibus', 'chewing')]"},
 	} {
 		if got := withoutIBusSource(c[0]); got != c[1] {

@@ -8,6 +8,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 在執行或換上新版的 0c-update 之前，以 WinVerifyTrust 核對它的 Authenticode 簽章，並要求簽章者與目前這一份相同
@@ -98,10 +100,10 @@ func verifyPublisher(candidate string) error {
 	}
 	got, err := authenticodeSigner(candidate)
 	if err != nil {
-		return fmt.Errorf("新版 0c-update %w", err)
+		return fmt.Errorf("新版 "+product.ID+"-update %w", err)
 	}
 	if got != want {
-		return fmt.Errorf("新版 0c-update 的簽章者（%s）與目前的（%s）不同", got, want)
+		return fmt.Errorf("新版 "+product.ID+"-update 的簽章者（%s）與目前的（%s）不同", got, want)
 	}
 	return nil
 }

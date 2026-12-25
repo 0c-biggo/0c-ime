@@ -46,6 +46,18 @@
     --hit-muted: #b4c0c5;
   }
 }
+/* 靈犀字根（#433）：主色是深赭紅，與它的圖示、狀態列圖示同一組顏色。 */
+:root[data-product="0c-zigen"] {
+  --accent: #8f3d22;
+  --accent-soft: #f2e6df;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-product="0c-zigen"] {
+    --accent: #eba285;
+    --accent-text: #37150a;
+    --accent-soft: #3d2820;
+  }
+}
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {

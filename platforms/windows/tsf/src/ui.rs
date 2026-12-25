@@ -47,7 +47,7 @@ impl Drop for UiClient {
     }
 }
 
-const LOCAL_CLASS: windows_core::PCWSTR = w!("0cCandidateInProcess");
+const LOCAL_CLASS: windows_core::PCWSTR = zuin_win_common::product::LOCAL_WINDOW;
 
 /// 本行程是否在 AppContainer 沙箱裡（不會變，只查一次）。
 pub(crate) fn sandboxed() -> bool {
@@ -212,7 +212,7 @@ impl UiClient {
         }
         if self.connect_once() == Err(ERROR_FILE_NOT_FOUND.0)
             && may_spawn(&mut self.last_spawn)
-            && spawn_sibling("0c-ui.exe", "").is_some()
+            && spawn_sibling("ui", "").is_some()
         {
             self.warming = self.last_spawn;
         }
@@ -240,7 +240,7 @@ impl UiClient {
                 let started = match self.warming.take().filter(|t| t.elapsed() < wait) {
                     Some(t) => t,
                     None => {
-                        if !may_spawn(&mut self.last_spawn) || spawn_sibling("0c-ui.exe", "").is_none() {
+                        if !may_spawn(&mut self.last_spawn) || spawn_sibling("ui", "").is_none() {
                             return false;
                         }
                         std::time::Instant::now()

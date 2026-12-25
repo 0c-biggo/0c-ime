@@ -16,6 +16,11 @@ bool zc_data_trim_enabled(void); // 環境變數 ZC_DATA_TRIM=0 時為 false
 #endif
 
 const zc_lexicon *zc_data_lexicon(const zc_data *data);
+// 字根詞庫，在有自己清單的 zigen/ 子目錄。第一次呼叫才讀檔並驗證，沒有或損壞時回傳 NULL，不影響注音。
+const zc_lexicon *zc_data_quick(zc_data *data);
+const zc_lexicon *zc_data_cangjie(zc_data *data);
+// 供 -check-data：沒有 zigen/ 時算通過，有就要兩份詞庫都能載入。
+bool zc_data_roots_ok(zc_data *data);
 const zc_lm *zc_data_lm(const zc_data *data);
 const zc_english *zc_data_english(const zc_data *data);
 const char *zc_data_english_version(const zc_data *data); // 無英文套件時使用內建詞表，回傳空字串

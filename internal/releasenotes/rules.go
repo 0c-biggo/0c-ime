@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -236,7 +237,7 @@ func looksLikePlatformPrefix(item string) bool {
 
 // LintFrom 是第一個會在設定程式裡顯示更新內容的版本。更早的版本不會被任何一版的設定程式列出來（它只列目前這一版
 // 與之後的版本），已經發布的文字也不回頭改，所以 Lint 不檢查它們；Classify 照樣認得它們用過的前綴寫法。
-const LintFrom = "0.2.19"
+var LintFrom = product.Since("0.2.19")
 
 // Problem 是發布檢查擋下的一個項目。
 type Problem struct {

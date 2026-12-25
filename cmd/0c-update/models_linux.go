@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/installs"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // modelDownloadDisabled：引擎用的是系統安裝的字典，而 distribution.json 寫了 "model_download": false。
@@ -70,7 +71,7 @@ var sendModelsNotice = func() error {
 	defer conn.Close()
 	if !supportsActions(obj) {
 		n := modelsNotice
-		n.Body += "請到靈犀注音設定的「模型」頁下載。"
+		n.Body += "請到" + product.Settings + "的「模型」頁下載。"
 		_, err = sendNotice(obj, n, nil)
 		return err
 	}

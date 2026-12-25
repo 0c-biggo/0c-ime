@@ -58,7 +58,7 @@ final class SecureInputMonitor: NSObject {
         if !secure { close() }
         switch watch.check(observation, at: Date()) {
         case .stuck(let warn):
-            NSLog("0c: secure input stays on in the background%@", warn ? "; showing how to recover" : "")
+            Product.log("secure input stays on in the background%@", warn ? "; showing how to recover" : "")
             ShellStats.shared.noteSecureInputStuck(warned: warn)
             if warn {
                 let app = observation.holder.flatMap { NSRunningApplication(processIdentifier: $0) }
@@ -66,7 +66,7 @@ final class SecureInputMonitor: NSObject {
                                                                     version: Self.version(of: app))))
             }
         case .released:
-            NSLog("0c: secure input released")
+            Product.log("secure input released")
             ShellStats.shared.noteSecureInputReleased()
         case .none:
             break
@@ -126,7 +126,7 @@ final class SecureInputMonitor: NSObject {
         let width: CGFloat = 380
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 200),
                             styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.title = "靈犀注音"
+        panel.title = Product.name
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.hidesOnDeactivate = false

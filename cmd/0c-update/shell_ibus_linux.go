@@ -19,16 +19,19 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 	"github.com/godbus/dbus/v5"
 )
 
 const (
 	frontendIBus  = "ibus"
-	ibusEngine    = "0c"
-	ibusComponent = ".local/share/ibus/component/0c.xml"
-	ibusShellPath = ".local/bin/0c-ibus"
+	ibusComponent = ".local/share/ibus/component/" + product.ID + ".xml"
+	ibusShellPath = ".local/bin/" + product.ID + "-ibus"
 )
+
+// ibusEngine 是產品的第一個 engine：更新紀錄以它表示「外殼選用中」，不知道原本是哪一種時也叫起它。
+var ibusEngine = product.InputMethods[0].IBus
 
 func homePath(relative string) string {
 	home, _ := os.UserHomeDir()
@@ -41,7 +44,7 @@ func ibusRegistered() bool {
 	return err == nil
 }
 
-func ibusShells() ([]int, error) { return inputProcesses("0c-ibus") }
+func ibusShells() ([]int, error) { return inputProcesses(product.ID + "-ibus") }
 
 func waitIBusStopped(ctx context.Context) error {
 	deadline := time.Now().Add(10 * time.Second)
@@ -101,14 +104,57 @@ func ibusAddresses(saved string) []string {
 	return out
 }
 
-// engineName 取出 IBusEngineDesc（序列化物件：型別名稱、附件、名稱…）的名稱。
+// engineName 取出 IBusEngineDesc（序列化物件：型別名稱、附件、名稱…）的名稱。GlobalEngine 這個屬性本身
+// 就是 variant，經 Properties.Get 讀回來會多包一層，要拆到底。
 func engineName(v dbus.Variant) string {
+	for {
+		inner, ok := v.Value().(dbus.Variant)
+		if !ok {
+			break
+		}
+		v = inner
+	}
 	fields, ok := v.Value().([]interface{})
 	if !ok || len(fields) < 3 {
 		return ""
 	}
 	name, _ := fields[2].(string)
 	return name
+}
+
+// globalEngine 是 ibus-daemon 目前選用的 engine 名稱；外殼退出後 ibus-daemon 就查不到，回傳空字串。
+func globalEngine(ctx context.Context, conn *dbus.Conn) string {
+	var current dbus.Variant
+	if conn.Object("org.freedesktop.IBus", "/org/freedesktop/IBus").
+		CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, "org.freedesktop.IBus", "GlobalEngine").Store(&current) != nil {
+		return ""
+	}
+	return engineName(current)
+}
+
+// selectedEngine 是選用中的 engine，連不上 ibus-daemon 時為空字串。
+func selectedEngine(ctx context.Context, address string) string {
+	for _, address := range ibusAddresses(address) {
+		if conn, err := dbus.Connect(address); err == nil {
+			defer conn.Close()
+			return globalEngine(ctx, conn)
+		}
+	}
+	return ""
+}
+
+// engineToRestore 決定更新後要叫起哪一個 engine：saved 是外殼退出前記下的，current 是 ibus-daemon 現在選用的。
+// 使用者已改用其他輸入法時回傳空字串。舊的更新紀錄沒有 saved，叫起注音。
+func engineToRestore(saved, current string) string {
+	switch {
+	case current != "" && !product.IsIBus(current):
+		return ""
+	case current != "": // 更新期間改選了靈犀的另一種
+		return current
+	case product.IsIBus(saved):
+		return saved
+	}
+	return ibusEngine
 }
 
 // restoreIBus 在外殼退出前它是選用中的輸入法時，請 ibus-daemon 重新叫起它。使用者在更新期間已改用
@@ -129,28 +175,29 @@ func restoreIBus(ctx context.Context, s *shellRestart) error {
 			continue
 		}
 		obj := conn.Object("org.freedesktop.IBus", "/org/freedesktop/IBus")
-		var current dbus.Variant
-		if obj.CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, "org.freedesktop.IBus", "GlobalEngine").Store(&current) == nil {
-			if name := engineName(current); name != "" && name != ibusEngine {
-				conn.Close()
-				s.IM = ""
-				return nil
-			}
+		engine := engineToRestore(s.Engine, globalEngine(ctx, conn))
+		if engine == "" {
+			conn.Close()
+			s.IM = ""
+			return nil
 		}
-		err = obj.CallWithContext(ctx, "org.freedesktop.IBus.SetGlobalEngine", 0, ibusEngine).Err
+		err = obj.CallWithContext(ctx, "org.freedesktop.IBus.SetGlobalEngine", 0, engine).Err
+		if err != nil && engine != ibusEngine { // 回復到還沒有倉頡、速成的版本：叫起注音，才能核對外殼
+			err = obj.CallWithContext(ctx, "org.freedesktop.IBus.SetGlobalEngine", 0, ibusEngine).Err
+		}
 		conn.Close()
 		if err == nil {
 			return nil
 		}
 		last = err
 	}
-	return fmt.Errorf("無法重新啟動 IBus 的靈犀注音：%w", last)
+	return fmt.Errorf("無法重新啟動 IBus 的"+product.Name+"：%w", last)
 }
 
 // ibusShellMatches 核對外殼：已叫起時看它回報的版本，沒有在用時看安裝的檔案。
 func ibusShellMatches(ctx context.Context, conn *dbus.Conn, s *shellRestart, r *update.Release) error {
 	if s.IM != ibusEngine {
-		want := r.Files["bin/0c-ibus"]
+		want := r.Files["bin/"+product.ID+"-ibus"]
 		if want == "" {
 			return nil
 		}
@@ -184,7 +231,7 @@ func (p *system) stopIBusShell(ctx context.Context, conn *dbus.Conn, restart *sh
 		return err
 	}
 	if len(pids) > 1 {
-		return fmt.Errorf("有多個 IBus 工作階段在使用靈犀注音，請保留一個後再更新")
+		return fmt.Errorf("有多個 IBus 工作階段在使用" + product.Name + "，請保留一個後再更新")
 	}
 	if len(pids) == 0 {
 		return nil
@@ -203,10 +250,13 @@ func (p *system) stopIBusShell(ctx context.Context, conn *dbus.Conn, restart *sh
 	if status.Busy {
 		return fmt.Errorf("%w：IBus 尚有未完成組字", autoupdate.ErrShellBusy)
 	}
+	restart.Address = status.IBusAddress
 	if status.Active {
 		restart.IM = ibusEngine
+		if engine := selectedEngine(ctx, restart.Address); product.IsIBus(engine) {
+			restart.Engine = engine // 退出後就查不到了；沒記下來會把用倉頡的人切成注音
+		}
 	}
-	restart.Address = status.IBusAddress
 	if !rollingBack {
 		restart.Phase = "stopping"
 	}
@@ -241,7 +291,7 @@ func (p *system) installIBusShell(ctx context.Context, conn *dbus.Conn, root str
 			recovery, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			if e := restoreIBus(recovery, &restart); e != nil {
-				fmt.Fprintln(os.Stderr, "0c-update: 恢復輸入法：", e)
+				fmt.Fprintln(os.Stderr, product.ID+"-update: 恢復輸入法：", e)
 			}
 		}
 	}()
@@ -312,7 +362,7 @@ func (p *system) installIBusShell(ctx context.Context, conn *dbus.Conn, root str
 	os.Remove(shellJournal(p.base))
 	restart.Phase = "" // 已恢復且核對成功
 	syncIBusToolkits()
-	fmt.Printf("已更新至 %s，IBus 的靈犀注音已重新載入，不需要登出。\n", r.Version)
+	fmt.Printf("已更新至 %s，IBus 的"+product.Name+"已重新載入，不需要登出。\n", r.Version)
 	return false, nil
 }
 

@@ -1,5 +1,6 @@
 #include "pipes.h"
 #include "win_path.h"
+#include "product.h"
 #include <sddl.h>
 #include <wchar.h>
 
@@ -41,7 +42,7 @@ char *zc_pipe_name(bool legacy) {
     if (!sid) return NULL;
     if (sid[0]==L'S') sid[0]=L's';
     wchar_t name[256];
-    int n=swprintf(name,256,L"\\\\.\\pipe\\%ls-%ls",legacy ? L"zuin" : L"0c",sid);
+    int n=swprintf(name,256,L"%hs-%ls",legacy ? "\\\\.\\pipe\\zuin" : ZC_PRODUCT_WINDOWS_PIPE,sid);
     LocalFree(sid);
     return n>0 ? zc_utf8(name) : NULL;
 }

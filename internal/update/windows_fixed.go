@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // FixedDir 是固定 TSF DLL 所在的目錄（相對安裝目錄）。沙箱應用程式的讀取權限設在這個目錄並由檔案繼承，
@@ -20,7 +22,7 @@ import (
 const FixedDir = "tsf"
 
 // FixedSince 是第一個從固定路徑載入的版本；更舊的 DLL 只會在自己的版本目錄找引擎與候選窗，仍註冊版本目錄。
-const FixedSince = "0.1.0-dev.62"
+var FixedSince = product.Since("0.1.0-dev.62")
 
 // fixedSlot：版本目錄裡的檔名與固定路徑（都相對安裝目錄的 FixedDir）。
 var fixedSlots = []string{windowsCurrent.DLL, WindowsDLL32}

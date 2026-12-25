@@ -19,6 +19,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/winshell"
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
@@ -27,9 +28,9 @@ import (
 
 func pipeName() string {
 	if u, err := user.Current(); err == nil && u.Uid != "" {
-		return `\\.\pipe\0c-` + strings.ToLower(u.Uid)
+		return product.WindowsPipe + "-" + strings.ToLower(u.Uid)
 	}
-	return `\\.\pipe\0c`
+	return product.WindowsPipe
 }
 
 func dialEngine(timeout time.Duration) (net.Conn, error) { return winio.DialPipe(pipeName(), &timeout) }
@@ -40,7 +41,7 @@ func dialEngine(timeout time.Duration) (net.Conn, error) { return winio.DialPipe
 func refreshPathUpdater(string) { ensureSettingsEntry(); syncUninstallEntry() }
 
 func coreLayout() (autoupdate.CoreLayout, bool) {
-	return autoupdate.CoreLayout{Server: "0c-server.exe", Update: "0c-update.exe", Settings: "0c-settings.exe", MCP: "0c-mcp.exe", Launcher: launcherName}, true
+	return autoupdate.CoreLayout{Server: product.ID + "-server.exe", Update: product.ID + "-update.exe", Settings: product.ID + "-settings.exe", MCP: product.ID + "-mcp.exe", Launcher: launcherName}, true
 }
 
 // 外殼更新要改 TSF 註冊時需要系統管理員；排程以一般權限執行，所以要使用者確認。註冊不變的見 shellKeepsRegistration（#294）。
@@ -76,7 +77,7 @@ func spawnEngine(base string) error {
 			return fmt.Errorf("找不到目前的引擎")
 		}
 		dir := filepath.Join(base, filepath.FromSlash(r.Directory))
-		exe, data = filepath.Join(dir, "0c-server.exe"), filepath.Join(dir, "data")
+		exe, data = filepath.Join(dir, product.ID+"-server.exe"), filepath.Join(dir, "data")
 	}
 	const flagsBase = windows.CREATE_NO_WINDOW | windows.NORMAL_PRIORITY_CLASS
 	for _, flags := range []uint32{flagsBase | createBreakawayFromJob, flagsBase} {
@@ -129,7 +130,7 @@ func conditions() autoupdate.Conditions {
 }
 
 // protocolScheme 是通知按鈕啟動 0c-update 的協定；只接受綁定版本及 SHA 的 finish／snooze。
-const protocolScheme = "zc-update"
+const protocolScheme = product.WindowsProtocol
 
 // registerProtocol 讓 zc-update: 執行穩定的 0c-update（不閃主控台視窗）：經 bin\0c-updatew.exe，沒有它時退回
 // conhost --headless（見 launchCommand，#289）。
@@ -147,7 +148,7 @@ func registerProtocol() error {
 // protocolValues 是 zc-update: 協定在 HKCU\Software\Classes 底下的值（子機碼 → 值名稱 → 內容；"" 是預設值）。
 func protocolValues(command, args string) []registryString {
 	return []registryString{
-		{"", "", "URL:靈犀注音更新"},
+		{"", "", "URL:" + product.Name + "更新"},
 		{"", "URL Protocol", ""},
 		{`shell\open\command`, "", fmt.Sprintf(`"%s" %s "%%1"`, command, args)},
 	}
@@ -193,11 +194,11 @@ func removeProtocol() {
 }
 
 // toastApp 是通知的 AppUserModelID；在 HKCU 註冊顯示名稱後，通知來源顯示「靈犀注音」。
-const toastApp = "Zuin.0c.Update"
+const toastApp = product.WindowsToast
 
 // registerToastApp：每次通知前呼叫，顯示名稱已註冊就不寫。
 func registerToastApp() error {
-	_, err := setRegistryStrings(`Software\Classes\AppUserModelId\`+toastApp, []registryString{{"", "DisplayName", "靈犀注音"}})
+	_, err := setRegistryStrings(`Software\Classes\AppUserModelId\`+toastApp, []registryString{{"", "DisplayName", product.Name}})
 	return err
 }
 
@@ -231,8 +232,8 @@ func taskNameFor(prefix string) string {
 	return prefix
 }
 
-func taskName() string       { return taskNameFor("0c-update") }
-func engineTaskName() string { return taskNameFor("0c-engine") }
+func taskName() string       { return taskNameFor(product.ID + "-update") }
+func engineTaskName() string { return taskNameFor(product.ID + "-engine") }
 
 // 排程的查詢、建立、執行與刪除都在行程內呼叫工作排程器的 COM 介面（internal/winshell），不再開 schtasks.exe：
 // 從 %TEMP% 讀 XML 的 schtasks /Create 與頻繁的 /Query、/Run、/Delete 都是端點防護會看的命令列（#289 的後續）。
@@ -277,7 +278,7 @@ func deleteTask(name, sid string) (bool, error) {
 	case err != nil:
 		return false, err
 	case !elevatedOK() && !winshell.TaskWritableBy(current.SDDL, sid):
-		return false, errors.New("排程由系統管理員權限建立，一般權限無法移除；請從「已安裝的應用程式」解除安裝靈犀注音，或重新安裝後再移除")
+		return false, errors.New("排程由系統管理員權限建立，一般權限無法移除；請從「已安裝的應用程式」解除安裝" + product.Name + "，或重新安裝後再移除")
 	}
 	if err = winshell.DeleteTask(name); err != nil && !errors.Is(err, winshell.ErrTaskNotFound) {
 		return false, err
@@ -322,7 +323,7 @@ func installScheduleFrom(base, source, version string) error {
 		return err
 	}
 	if err := installLauncherBeside(source, stableLauncher(base)); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 排程用的啟動器未更新，排程仍以 conhost 執行：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 排程用的啟動器未更新，排程仍以 conhost 執行：", err)
 	}
 	u, err := user.Current()
 	if err != nil {
@@ -333,7 +334,7 @@ func installScheduleFrom(base, source, version string) error {
 	case errors.Is(err, errTaskReadOnly):
 		// 註冊不變的外殼更新以一般權限安裝（#294）：舊的提權排程照舊執行（它跑的是剛換上的穩定副本），
 		// 不擋後面的登入排程與引擎。
-		fmt.Fprintln(os.Stderr, "0c-update: 自動更新排程沒有換成目前的定義：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 自動更新排程沒有換成目前的定義：", err)
 	case err != nil:
 		return err
 	case changed:
@@ -343,7 +344,7 @@ func installScheduleFrom(base, source, version string) error {
 	}
 	// 引擎排程與自動更新分開：使用者關掉自動更新（schedule remove）時引擎仍要在登入時啟動。
 	if err = installEngineTask(u, base); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 登入啟動引擎的排程未建立：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 登入啟動引擎的排程未建立：", err)
 	}
 	if protocolCommand() != "" { // 先前的通知註冊過協定：一併換成目前的定義
 		_ = registerProtocol()
@@ -356,7 +357,7 @@ func updateTaskXML(username, uid, base string) string {
 	command, args := launchCommand(base, "auto")
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>靈犀注音自動更新</Description></RegistrationInfo>
+  <RegistrationInfo><Description>`+product.Name+`自動更新</Description></RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>%[1]s</UserId><Delay>PT5M</Delay><Repetition><Interval>PT%[5]dM</Interval></Repetition></LogonTrigger>
     <TimeTrigger><Enabled>true</Enabled><StartBoundary>2026-01-01T00:00:00</StartBoundary><Repetition><Interval>PT%[5]dM</Interval></Repetition></TimeTrigger>
@@ -386,7 +387,7 @@ func engineTaskXML(username, uid, base string) string {
 	command, args := launchCommand(base, "engine")
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>靈犀注音引擎：登入時啟動，讓 Windows 搜尋框等沙箱應用程式也能輸入</Description></RegistrationInfo>
+  <RegistrationInfo><Description>`+product.Name+`引擎：登入時啟動，讓 Windows 搜尋框等沙箱應用程式也能輸入</Description></RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>%[1]s</UserId></LogonTrigger>
   </Triggers>
@@ -445,7 +446,7 @@ func refreshTaskDefinitions(base string) {
 		case errors.Is(err, errTaskReadOnly):
 			// 0.2.11 以前提權建立：等下一次完整安裝，不每次嘗試
 		case err != nil:
-			fmt.Fprintln(os.Stderr, "0c-update: "+t.label+"沒有換成目前的定義：", err)
+			fmt.Fprintln(os.Stderr, product.ID+"-update: "+t.label+"沒有換成目前的定義：", err)
 		case changed:
 			fmt.Println("已把" + t.label + "換成目前的定義（工作排程器 " + t.name + "）")
 		}
@@ -468,7 +469,7 @@ func ensureEngineTask(base string) {
 		err = installEngineTask(u, base)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 登入啟動引擎的排程未補回：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 登入啟動引擎的排程未補回：", err)
 	}
 }
 
@@ -476,12 +477,12 @@ func ensureEngineTask(base string) {
 // 仍在組字時引擎不交接，留到登出。
 func removeResidentEngine() {
 	if _, err := deleteTask(engineTaskName(), currentSID()); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 登入啟動引擎的排程沒有移除：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 登入啟動引擎的排程沒有移除：", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := autoupdate.Drain(ctx, dialEngine, 10*time.Second); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 引擎仍在執行，登出後結束：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 引擎仍在執行，登出後結束：", err)
 	}
 }
 
@@ -519,7 +520,7 @@ func restartResidentEngine() {
 		return
 	}
 	if err := startEngine(basePath()); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 引擎未重新啟動：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 引擎未重新啟動：", err)
 	}
 }
 

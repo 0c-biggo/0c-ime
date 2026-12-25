@@ -1,0 +1,7 @@
+{
+  "productName": "靈犀字根設定",
+  "identifier": "com.biggo.zigen.settings",
+  "bundle": {
+    "icon": ["icons/zigen/32x32.png", "icons/zigen/128x128.png", "icons/zigen/128x128@2x.png", "icons/zigen/icon.png", "icons/zigen/icon.ico"]
+  }
+}

@@ -1,14 +1,152 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
+	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
-// inputTip 是靈犀注音在 Windows 語言清單裡的識別：語言（zh-TW）、TSF 的 CLSID 與語言 profile，
-// 與 platforms/windows/tsf/src/guids.rs 的 LANGID、CLSID_ZUIN、GUID_PROFILE 相同。
-const inputTip = "0404:{138C35D0-7F08-4CEF-BA90-C34C16301528}{EF62F743-9855-4C94-A658-1F0F98B7B840}"
+// tipLanguage 是繁體中文（台灣），guids.rs 的 LANGID。
+const tipLanguage = "0404"
+
+// inputTip 是一種輸入法在 Windows 語言清單裡的識別：語言、TSF 的 CLSID 與語言 profile。
+func inputTip(profile string) string { return tipLanguage + ":" + product.WindowsCLSID + profile }
+
+// tipProfiles 是各種類的語言 profile。
+var tipProfiles = func() map[string]string {
+	out := map[string]string{}
+	for _, m := range product.InputMethods {
+		out[m.Kind] = m.TSF
+	}
+	return out
+}()
+
+// tipList 是 Windows 輸入法清單的操作，由 input_methods_windows.go 實作（測試換成假的）。
+type tipList interface {
+	enabled() (map[string]bool, error)       // 這個帳號清單裡屬於靈犀的 profile
+	registered(profile string) (bool, error) // DLL 註冊時寫進 HKLM 的 profile 在不在
+	install(tip string) error                // 加入這個帳號的清單
+	remove(tip string) error                 // 從這個帳號的清單拿掉
+	alone() (bool, error)                    // 有靈犀的語言裡，沒有別的鍵盤
+	forget() error                           // 取消註冊後，刪掉系統替這個帳號記的啟用狀態與預設輸入法
+}
+
+// microsoftBopomofo 是微軟注音，中文（台灣）的預設輸入法。
+const microsoftBopomofo = "0404:{B115690A-EA02-48D5-A231-E3578D2FDF80}{B2F9C502-1742-11D4-9790-0080C882687E}"
+
+// delistingRegistrar 解除安裝時，先把靈犀的輸入法從這個帳號的清單拿掉，再取消註冊。先取消註冊的話，Windows 不認得這些
+// 項目，InstallLayoutOrTip 會回報成功卻拿不掉，「語言選項」就一直留著「無法使用的輸入法」。取消註冊失敗而恢復註冊時，一併加回。
+// 只用在解除安裝：更新與回復也會取消註冊，那時清單要留著。
+type delistingRegistrar struct {
+	update.Registrar
+	list    tipList
+	removed []string
+}
+
+func (r *delistingRegistrar) Unregister(dll string) error {
+	enabled, err := r.list.enabled()
+	if err == nil && len(enabled) > 0 {
+		// 拿掉一個語言的最後一個鍵盤，Windows 會連語言一起刪掉，使用者就沒有中文可以打。先補上微軟注音；補不上就不拿。
+		var alone bool
+		if alone, err = r.list.alone(); err == nil && alone {
+			err = r.list.install(microsoftBopomofo)
+		}
+	}
+	if err == nil {
+		for _, m := range product.InputMethods {
+			if tip := inputTip(m.TSF); enabled[m.TSF] && r.list.remove(tip) == nil {
+				r.removed = append(r.removed, tip)
+			}
+		}
+	}
+	return r.Registrar.Unregister(dll)
+}
+
+func (r *delistingRegistrar) Register(dll string) error {
+	err := r.Registrar.Register(dll)
+	for _, tip := range r.removed {
+		if err == nil {
+			err = r.list.install(tip)
+		}
+	}
+	if err == nil {
+		r.removed = nil
+	}
+	return err
+}
+
+// finish 在解除安裝完成後呼叫。拿掉過的話忘掉「已加入過」的記號，重新安裝時才會再加入清單；使用者自己先移除的照舊不加回。
+// 回傳還留在清單裡的輸入法，由呼叫端提示使用者自己移除。
+func (r *delistingRegistrar) finish(base string) (left []string) {
+	if len(r.removed) > 0 {
+		os.Remove(inputListMarker(base))
+		r.list.forget() // 使用者看不到，刪不掉也不影響
+	}
+	enabled, _ := r.list.enabled()
+	for _, m := range product.InputMethods {
+		if enabled[m.TSF] {
+			left = append(left, m.Name)
+		}
+	}
+	return left
+}
+
+// addedTips 是已加入、而且這台電腦確實有註冊的種類。清單是使用者的設定，移除靈犀 0.9.7 以前的版本之後
+// 項目會留在裡面，但已經不能用。
+func addedTips(l tipList) (map[string]bool, error) {
+	enabled, err := l.enabled()
+	if err != nil {
+		return nil, err
+	}
+	added := map[string]bool{}
+	for kind, profile := range tipProfiles {
+		if !enabled[profile] {
+			continue
+		}
+		if added[kind], err = l.registered(profile); err != nil {
+			return nil, err
+		}
+	}
+	return added, nil
+}
+
+// addTip 把一種輸入法加入這個帳號的清單；已加入時不變動。沒有註冊的 profile 不加：加了也不能用。加入後再查一次，
+// 清單裡真的有才算成功。
+func addTip(l tipList, kind, name string) error {
+	profile, ok := tipProfiles[kind]
+	if !ok {
+		return fmt.Errorf("不認得的輸入法：%s", kind)
+	}
+	registered, err := l.registered(profile)
+	if err != nil {
+		return err
+	}
+	if !registered {
+		return fmt.Errorf("Windows 還沒有登記%s：請重新安裝最新版的"+product.Name+"，並在系統詢問時確認系統管理員權限", name)
+	}
+	enabled, err := l.enabled()
+	if err != nil {
+		return err
+	}
+	if enabled[profile] {
+		return nil
+	}
+	if err := l.install(inputTip(profile)); err != nil {
+		return err
+	}
+	if enabled, err = l.enabled(); err != nil {
+		return err
+	}
+	if !enabled[profile] {
+		return errors.New("Windows 沒有把" + name + "加入輸入法清單：請到 Windows 設定的「時間與語言 → 語言與地區」，在「中文（台灣）」的鍵盤裡新增")
+	}
+	return nil
+}
 
 // inputListMarker 記下已替這個帳號把靈犀注音加入過語言清單（#191）。
 func inputListMarker(base string) string { return filepath.Join(base, "update", "input-list") }
@@ -31,7 +169,7 @@ func listInputMethodOnce(base string, owns func() bool, add func() error) error 
 	if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(marker, []byte(inputTip+"\n"), 0o600)
+	return os.WriteFile(marker, []byte(inputTip(product.InputMethods[0].TSF)+"\n"), 0o600)
 }
 
 // account 是一個 Windows 帳號：SID 與「網域\帳號」名稱，查不到的留空字串。

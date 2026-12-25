@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // macOS 背景項目跟到備份裡的 App（#205）。只動檔案與解析文字，放在這裡讓 Linux 上也跑得到單元測試；
@@ -44,7 +46,7 @@ func restoreBackupAgents(backups string) int {
 		if !e.IsDir() || !macBackupDir.MatchString(e.Name()) {
 			continue
 		}
-		if restoreBundledAgent(filepath.Join(backups, e.Name(), "0c.app")) {
+		if restoreBundledAgent(filepath.Join(backups, e.Name(), product.MacApp)) {
 			n++
 		}
 	}

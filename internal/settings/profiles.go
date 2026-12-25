@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/inputstyle"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // Profile stores a complete immutable rule snapshot. Built-in catalog updates do
@@ -163,7 +164,7 @@ func (s *Settings) applyProfile(p Profile) error {
 			next.forget("caps_lock_english")
 			continue
 		}
-		if err := next.Set(k, v); err != nil {
+		if err := next.assign(k, v); err != nil {
 			return err
 		}
 	}
@@ -210,7 +211,7 @@ func (s Settings) profileItem(p Profile) ProfileItem {
 	if !p.Builtin {
 		description = "你自己的操作習慣，可以在各設定頁微調。"
 	} else if p.ID != "0c" {
-		description = "參考這個輸入法的常用操作；選字、候選窗和其他功能仍是靈犀注音。"
+		description = "參考這個輸入法的常用操作；選字、候選窗和其他功能仍是" + product.Name + "。"
 	}
 	shift := map[string]string{"disabled": "Shift＋空白不切換字寬", "fullwidth": "Shift＋空白切換全半形（含英數）", "space": "Shift＋空白插入空白"}[p.Rules.ShiftSpace]
 	tab := map[string]string{"0c": "Tab 使用靈犀候選操作", "cycle": "Tab／Shift＋Tab 輪換字詞", "segment": "Tab 調整斷詞"}[p.Rules.Tab]
@@ -367,6 +368,9 @@ func (s *Settings) loadProfiles(raw json.RawMessage) {
 }
 func freshSettings() Settings {
 	s := Default()
+	if product.Zigen {
+		return s // 沒有輸入習慣可選，選了內建的會鎖住各項操作（C 端是 settings.c 的 FRESH_PROFILE）
+	}
 	if err := s.ProfileAction("select", "0c", ""); err != nil {
 		panic(fmt.Sprintf("invalid built-in input style: %v", err))
 	}

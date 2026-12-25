@@ -126,10 +126,24 @@ python3 platforms/linux-fcitx5/test/desktop_test.py --bundle <解壓套件目錄
 
 ```sh
 docker run --rm -v "$PWD":/w:ro <有 fcitx5 與 python3-gi 的映像> dbus-run-session -- \
-  sh /w/platforms/linux-fcitx5/test/shift_release_test.sh <lib0c.so> <0c-server> /w/testdata/toy
+  sh /w/platforms/linux-fcitx5/test/shift_release_test.sh <lib0c.so> <0c-server> <資料目錄>
 ```
 
 它在私有 session bus 起 Fcitx5（只開 DBus 與 IBus 介面）與 0c-server，從 Fcitx5 的 InputContext1 與 IBus portal 兩個入口單按左右 Shift，確認按下、放開都回 false 而且注／英確實切換。不要在日常桌面的 session bus 上執行。
+
+### 靈犀字根（倉頡與速成）
+
+`make PRODUCT=zigen` 用同一份原始碼建出靈犀字根的外殼 `build-zigen/lib0c-zigen.so`，登記檔是 [0c-zigen-addon.conf](0c-zigen-addon.conf)、[0c-cangjie.conf](0c-cangjie.conf) 與 [0c-quick.conf](0c-quick.conf)，檔名決定種類。它可以和靈犀注音載入同一個 Fcitx5。引擎不支援或缺少詞庫時，按鍵原樣交給應用程式，切換提示寫「無法使用」，不會改用注音代打。
+
+同一支腳本多給靈犀字根的外殼與引擎，就會在載入兩套外殼的 Fcitx5 裡按過整套規則，也會測與注音互相切換：
+
+```sh
+go run scripts/native_toy.go <資料目錄>
+docker run --rm -v "$PWD":/w:ro -v <資料目錄>:/toy:ro <有 fcitx5 與 python3-gi 的映像> dbus-run-session -- \
+  sh /w/platforms/linux-fcitx5/test/shift_release_test.sh <lib0c.so> <0c-server> /toy <lib0c-zigen.so> <0c-zigen-server>
+```
+
+`test/products_test.sh` 用兩套真的套件測安裝、打字與移除互不影響，發布靈犀字根前要跑。
 
 ### Ubuntu 26.04／GNOME 50 的 GTK 設定
 

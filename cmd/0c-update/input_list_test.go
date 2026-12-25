@@ -2,33 +2,194 @@ package main
 
 import (
 	"errors"
-	"fmt"
+	"maps"
 	"os"
-	"regexp"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
-// #191：加入語言清單用的識別必須是 DLL 註冊的那一組（改了 CLSID 等於換一個輸入法）。
-func TestInputTipMatchesTSFRegistration(t *testing.T) {
-	b, err := os.ReadFile("../../platforms/windows/tsf/src/guids.rs")
-	if err != nil {
+// fakeTips 是假的輸入法清單；ignore 模擬 InstallLayoutOrTip 回報成功、清單卻沒有變。
+type fakeTips struct {
+	on, reg    map[string]bool
+	err        error
+	ignore     bool
+	installed  []string
+	installErr error
+	removeErr  error
+	single     bool // 清單裡只有靈犀
+	forgot     bool
+	log        *[]string // 移除與註冊的先後
+}
+
+func (f *fakeTips) enabled() (map[string]bool, error)       { return f.on, f.err }
+func (f *fakeTips) registered(profile string) (bool, error) { return f.reg[profile], nil }
+func (f *fakeTips) install(tip string) error {
+	f.installed = append(f.installed, tip)
+	if f.installErr == nil && !f.ignore {
+		f.on[strings.TrimPrefix(tip, inputTip(""))] = true
+	}
+	return f.installErr
+}
+
+func (f *fakeTips) alone() (bool, error) { return f.single, nil }
+func (f *fakeTips) forget() error        { f.forgot = true; return nil }
+func (f *fakeTips) remove(tip string) error {
+	if f.log != nil {
+		*f.log = append(*f.log, "remove")
+	}
+	if f.removeErr == nil {
+		delete(f.on, strings.TrimPrefix(tip, inputTip("")))
+	}
+	return f.removeErr
+}
+
+// fakeRegistration 記下註冊與取消註冊的先後。
+type fakeRegistration struct {
+	log           *[]string
+	unregisterErr error
+}
+
+func (f fakeRegistration) Current() (string, error) { return "", nil }
+func (f fakeRegistration) Register(string) error    { *f.log = append(*f.log, "register"); return nil }
+func (f fakeRegistration) Unregister(string) error {
+	*f.log = append(*f.log, "unregister")
+	return f.unregisterErr
+}
+
+// 解除安裝要先把自己的輸入法從清單拿掉再取消註冊，否則 Windows 會留下「無法使用的輸入法」。
+func TestUninstallTakesOwnMethodsOffTheList(t *testing.T) {
+	const other = "{11111111-2222-3333-4444-555555555555}"
+	all := func() map[string]bool {
+		on := map[string]bool{other: true}
+		for _, m := range product.InputMethods {
+			on[m.TSF] = true
+		}
+		return on
+	}
+	setup := func(on map[string]bool) (*delistingRegistrar, *fakeTips, *[]string, string) {
+		log := &[]string{}
+		list := &fakeTips{on: on, log: log}
+		base := t.TempDir()
+		if err := os.MkdirAll(filepath.Dir(inputListMarker(base)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(inputListMarker(base), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return &delistingRegistrar{Registrar: fakeRegistration{log: log}, list: list}, list, log, base
+	}
+	marked := func(base string) bool { _, err := os.Stat(inputListMarker(base)); return err == nil }
+	removes := slices.Repeat([]string{"remove"}, len(product.InputMethods))
+
+	r, list, log, base := setup(all())
+	if err := r.Unregister("x"); err != nil || !slices.Equal(*log, append(slices.Clone(removes), "unregister")) {
+		t.Fatalf("要先拿掉再取消註冊：%v %q", err, *log)
+	}
+	if left := r.finish(base); len(left) != 0 || !maps.Equal(list.on, map[string]bool{other: true}) {
+		t.Fatalf("只能拿掉自己的，而且要拿乾淨：%v %v", list.on, left)
+	}
+	if marked(base) || !list.forgot {
+		t.Fatal("拿掉後要忘掉記號，重新安裝才會再加入")
+	}
+	if len(list.installed) != 0 {
+		t.Fatalf("還有別的鍵盤時不能多加：%q", list.installed)
+	}
+
+	// 清單裡只有靈犀：先補上微軟注音再拿，使用者才還能打中文。補不上就不拿。
+	r, list, log, base = setup(all())
+	list.single = true
+	if err := r.Unregister("x"); err != nil || !slices.Equal(list.installed, []string{microsoftBopomofo}) {
+		t.Fatalf("要先補上微軟注音：%v %q", err, list.installed)
+	}
+	if left := r.finish(base); len(left) != 0 {
+		t.Fatalf("補上之後照常拿掉：%v", left)
+	}
+	r, list, log, base = setup(all())
+	list.single, list.installErr = true, errors.New("input.dll 失敗")
+	if err := r.Unregister("x"); err != nil || !slices.Equal(*log, []string{"unregister"}) {
+		t.Fatalf("補不上時不能拿掉最後的鍵盤，仍要完成解除安裝：%v %q", err, *log)
+	}
+	if left := r.finish(base); len(left) != len(product.InputMethods) || !marked(base) || list.forgot {
+		t.Fatalf("沒有拿掉的要回報：%v", left)
+	}
+
+	// 取消註冊失敗：恢復註冊後把清單加回去，記號留著。
+	r, list, log, base = setup(all())
+	r.Registrar = fakeRegistration{log: log, unregisterErr: errors.New("取消註冊失敗")}
+	if err := r.Unregister("x"); err == nil {
+		t.Fatal("取消註冊的錯誤要回報")
+	}
+	if err := r.Register("x"); err != nil || !maps.Equal(list.on, all()) {
+		t.Fatalf("恢復註冊時要加回清單：%v %v", err, list.on)
+	}
+	if r.finish(base); !marked(base) {
+		t.Fatal("清單已加回，記號要留著")
+	}
+
+	// 使用者早就自己移除的：不動清單，重新安裝也不加回去。
+	r, _, log, base = setup(map[string]bool{other: true})
+	if err := r.Unregister("x"); err != nil || !slices.Equal(*log, []string{"unregister"}) {
+		t.Fatalf("清單裡沒有就不用拿：%v %q", err, *log)
+	}
+	if r.finish(base); !marked(base) {
+		t.Fatal("使用者自己移除的，重新安裝不能加回去")
+	}
+
+	// 拿不掉也要完成解除安裝，並說明還留著哪些。
+	r, list, _, base = setup(all())
+	list.removeErr = errors.New("input.dll 失敗")
+	if err := r.Unregister("x"); err != nil {
+		t.Fatalf("拿不掉清單不能擋住解除安裝：%v", err)
+	}
+	if left := r.finish(base); len(left) != len(product.InputMethods) || !marked(base) {
+		t.Fatalf("要回報還留著的輸入法：%v", left)
+	}
+}
+
+// #433：查詢與加入一種輸入法。
+func TestAddTip(t *testing.T) {
+	m := product.InputMethods[len(product.InputMethods)-1]
+	on := func() map[string]bool { return map[string]bool{m.TSF: true} }
+	f := &fakeTips{on: map[string]bool{}, reg: on()}
+	if got, err := addedTips(f); err != nil || got[m.Kind] {
+		t.Fatalf("還沒加入：%v %v", got, err)
+	}
+	if err := addTip(f, m.Kind, m.Name); err != nil {
 		t.Fatal(err)
 	}
-	src := string(b)
-	guid := func(name string) string {
-		m := regexp.MustCompile(`pub const ` + name + `: GUID = GUID::from_u128\(0x([0-9a-f]{8})_([0-9a-f]{4})_([0-9a-f]{4})_([0-9a-f]{4})_([0-9a-f]{12})\);`).FindStringSubmatch(src)
-		if m == nil {
-			t.Fatalf("guids.rs 沒有 %s", name)
-		}
-		return strings.ToUpper(fmt.Sprintf("{%s-%s-%s-%s-%s}", m[1], m[2], m[3], m[4], m[5]))
+	if want := "0404:" + product.WindowsCLSID + m.TSF; len(f.installed) != 1 || f.installed[0] != want {
+		t.Fatalf("加入的是 %q，應為 %q", f.installed, want)
 	}
-	lang := regexp.MustCompile(`pub const LANGID: u16 = 0x([0-9a-fA-F]{4});`).FindStringSubmatch(src)
-	if lang == nil {
-		t.Fatal("guids.rs 沒有 LANGID")
+	if err := addTip(f, m.Kind, m.Name); err != nil || len(f.installed) != 1 {
+		t.Fatalf("已加入時不能再改清單：%v %q", err, f.installed)
 	}
-	if want := lang[1] + ":" + guid("CLSID_ZUIN") + guid("GUID_PROFILE"); inputTip != want {
-		t.Fatalf("inputTip = %s，DLL 註冊的是 %s", inputTip, want)
+	if got, err := addedTips(f); err != nil || !got[m.Kind] {
+		t.Fatalf("清單查詢：%v %v", got, err)
+	}
+
+	// 沒有註冊：講清楚，不加入。清單裡留著的也不算已加入。
+	f = &fakeTips{on: on()}
+	if got, err := addedTips(f); err != nil || got[m.Kind] {
+		t.Fatalf("沒有註冊的不能算已加入：%v %v", got, err)
+	}
+	if err := addTip(f, m.Kind, m.Name); err == nil || !strings.Contains(err.Error(), "還沒有登記"+m.Name) || len(f.installed) != 0 {
+		t.Fatalf("沒有註冊時要回報錯誤：%v %q", err, f.installed)
+	}
+
+	// 查不到清單、加入失敗、回報成功但清單沒變，都不能當作成功。
+	fail := errors.New("input.dll 失敗")
+	if _, err := addedTips(&fakeTips{err: fail}); !errors.Is(err, fail) {
+		t.Fatalf("查不到清單要回報：%v", err)
+	}
+	if err := addTip(&fakeTips{on: map[string]bool{}, reg: on(), installErr: fail}, m.Kind, m.Name); !errors.Is(err, fail) {
+		t.Fatalf("加入失敗要回報：%v", err)
+	}
+	if err := addTip(&fakeTips{on: map[string]bool{}, reg: on(), ignore: true}, m.Kind, m.Name); err == nil {
+		t.Fatal("清單沒有變時不能回報成功")
 	}
 }
 
@@ -54,7 +215,7 @@ func TestListInputMethodOnce(t *testing.T) {
 	if err := listInputMethodOnce(base, yes, add); err != nil || calls != 2 {
 		t.Fatalf("下一次安裝要重試：err=%v calls=%d", err, calls)
 	}
-	if b, err := os.ReadFile(inputListMarker(base)); err != nil || strings.TrimSpace(string(b)) != inputTip {
+	if b, err := os.ReadFile(inputListMarker(base)); err != nil || strings.TrimSpace(string(b)) != inputTip(product.InputMethods[0].TSF) {
 		t.Fatalf("記號內容不對：%q %v", b, err)
 	}
 	for i := 0; i < 3; i++ { // 之後的更新

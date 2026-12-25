@@ -9,6 +9,8 @@
 //	0c-ibus --component   印出 IBus 元件描述檔
 //	0c-ibus register      登錄到目前使用者的 IBus（元件檔、環境、GNOME／Cinnamon 輸入來源）；-gtk-module=false／-qt-module=false 停用 GTK／Qt 輸入設定
 //	0c-ibus unregister    移除登錄
+//	0c-ibus sources       印出這個帳號輸入來源清單裡靈犀的 engine 名稱，一行一個；讀不到清單時失敗（0c-update input-methods 使用）
+//	0c-ibus add-source E  把靈犀的 engine E 加進目前桌面的輸入來源清單；要使用者自己加時印出說明
 //	0c-ibus toolkits      已登錄時補上缺少的 GTK／Qt 輸入設定與 X11 工作階段設定（更新器在換外殼後呼叫），不重啟 IBus
 package main
 
@@ -20,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +30,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/installs"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/godbus/dbus/v5"
 )
 
@@ -87,7 +91,7 @@ func (s *service) settingsProperty() property {
 	label := settingsLabel
 	fallback := s.update.selectionState == "fallback" || s.update.punctuationState == "fallback"
 	if s.openingSettings {
-		label = "正在開啟靈犀注音設定"
+		label = "正在開啟" + product.Settings
 	} else if s.settingsFailure != "" {
 		label += "（" + s.settingsFailure + "，點此重試）"
 	} else if fallback {
@@ -257,12 +261,18 @@ func (s *service) openSettings(vocab bool) {
 }
 
 func (s *service) createEngine(name string) (dbus.ObjectPath, error) {
-	if name != engineName {
+	i := slices.IndexFunc(product.InputMethods, func(m product.InputMethod) bool { return m.IBus == name })
+	if i < 0 {
 		return "", dbus.MakeFailedError(fmt.Errorf("不認得的 engine %q", name))
+	}
+	method := product.InputMethods[i]
+	kind := method.Kind
+	if kind == "zhuyin" {
+		kind = "" // 舊引擎不認得 kind；注音不帶
 	}
 	s.nextID++
 	path := dbus.ObjectPath(enginePrefix + strconv.Itoa(s.nextID))
-	s.engines[path] = &engine{svc: s, path: path, session: newSession(s.client, s.documentContext)}
+	s.engines[path] = &engine{svc: s, path: path, session: newSession(s.client, s.documentContext, kind), title: method.Short}
 	return path, nil
 }
 
@@ -366,6 +376,7 @@ func (s *service) engineMethod(e *engine, member string, body []interface{}) ([]
 		// 共用一個輸入框，換視窗只看得到 FocusOut／FocusIn），shared 時由核心回到共用的模式（#115）。
 		mode, english := e.modeProperty(), e.english
 		e.enable()
+		e.unavailable = e.session.kindFailed
 		e.registerProperties()
 		// 設定程式換了鍵盤排列時引擎重啟，enable 重開的 session 才拿到新的排列（#357）。GNOME Shell 換 engine 後只收第一個
 		// RegisterProperties，選單的「注音／拼音」要另外以 UpdateProperty 送；模式也變了時 updateMode 已經送過。
@@ -503,7 +514,7 @@ func handOffToPersonal() {
 	}
 	if p, ok := installs.Default().Personal(); ok && p.IBus != "" {
 		err = syscall.Exec(p.IBus, append([]string{p.IBus}, os.Args[1:]...), os.Environ())
-		log.Printf("0c-ibus: 無法交給官網安裝的 %s，照常使用系統安裝：%v", p.IBus, err)
+		log.Printf(product.ID+"-ibus: 無法交給官網安裝的 %s，照常使用系統安裝：%v", p.IBus, err)
 	}
 }
 
@@ -511,41 +522,45 @@ func handOffToPersonal() {
 // component 是元件描述檔：官網安裝寫到 ~/.local/share/ibus/component（register），系統安裝由 make install 從
 // platforms/linux-ibus/0c.xml.in 產生（測試核對兩者一致）。
 func component(exe, home string) string {
-	icon := filepath.Join(home, ".local/share/icons/hicolor/scalable/status/0c-zhuyin.svg")
+	icons := filepath.Join(home, ".local/share/icons/hicolor/scalable/status")
 	setup := updaterPath()
 	if l := installs.Default(); l.InSystem(exe) {
-		icon = filepath.Join(filepath.Dir(l.Data), "icons/hicolor/scalable/status/0c-zhuyin.svg")
-		setup = filepath.Join(l.Libexec, "0c-update")
+		icons = filepath.Join(filepath.Dir(l.Data), "icons/hicolor/scalable/status")
+		setup = filepath.Join(l.Libexec, product.ID+"-update")
 	}
-	return componentXML(exe, icon, setup)
+	return componentXML(exe, icons, setup)
 }
 
-func componentXML(exe, icon, setup string) string {
+func componentXML(exe, icons, setup string) string {
 	esc := func(s string) string {
 		var b strings.Builder
 		xml.EscapeText(&b, []byte(s))
 		return b.String()
 	}
+	var engines strings.Builder
+	for _, m := range product.InputMethods {
+		engines.WriteString(`        <engine>
+            <name>` + m.IBus + `</name>
+            <language>zh_TW</language>
+            <author>BigGo</author>
+            <icon>` + esc(filepath.Join(icons, m.Icon+".svg")) + `</icon>
+            <layout>us</layout>
+            <longname>` + m.Name + `</longname>
+            <description>` + m.Name + `</description>
+            <rank>80</rank>
+            <symbol>` + m.Symbol + `</symbol>
+            <setup>` + esc(setup) + ` open-settings</setup>
+        </engine>
+`)
+	}
 	return `<?xml version="1.0" encoding="utf-8"?>
 <component>
     <name>` + componentName + `</name>
-    <description>靈犀注音</description>
+    <description>` + product.Name + `</description>
     <exec>` + esc(exe) + ` --ibus</exec>
     <author>BigGo</author>
     <engines>
-        <engine>
-            <name>` + engineName + `</name>
-            <language>zh_TW</language>
-            <author>BigGo</author>
-            <icon>` + esc(icon) + `</icon>
-            <layout>us</layout>
-            <longname>靈犀注音</longname>
-            <description>靈犀注音</description>
-            <rank>80</rank>
-            <symbol>中</symbol>
-            <setup>` + esc(setup) + ` open-settings</setup>
-        </engine>
-    </engines>
+` + engines.String() + `    </engines>
 </component>
 `
 }
@@ -554,6 +569,13 @@ func main() {
 	fromDaemon := flag.Bool("ibus", false, "由 ibus-daemon 啟動")
 	printComponent := flag.Bool("component", false, "印出 IBus 元件描述檔")
 	version := flag.Bool("version", false, "印出版本")
+	if len(os.Args) > 1 && (os.Args[1] == "sources" || os.Args[1] == "add-source") {
+		log.SetFlags(0)
+		if err := sourceCommand(os.Args[1:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "register" || os.Args[1] == "unregister" || os.Args[1] == "toolkits") {
 		log.SetFlags(0)
 		sub := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
@@ -588,13 +610,13 @@ func main() {
 		fmt.Print(component(exe, os.Getenv("HOME")))
 		return
 	case !*fromDaemon:
-		fmt.Fprintln(os.Stderr, "0c-ibus 由 ibus-daemon 啟動；以 0c-ibus register 登錄到 IBus。")
+		fmt.Fprintln(os.Stderr, product.ID+"-ibus 由 ibus-daemon 啟動；以 "+product.ID+"-ibus register 登錄到 IBus。")
 		os.Exit(2)
 	}
 	handOffToPersonal()
-	log.SetPrefix("0c-ibus: ")
+	log.SetPrefix(product.ID + "-ibus: ")
 	if debug {
-		dir := filepath.Join(runtimeDir(), "0c")
+		dir := filepath.Join(runtimeDir(), product.ID)
 		os.MkdirAll(dir, 0o700)
 		if f, err := os.OpenFile(filepath.Join(dir, "ibus-debug.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 			log.SetOutput(f)

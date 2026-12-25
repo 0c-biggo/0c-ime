@@ -18,7 +18,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_core::{PCWSTR, PWSTR};
-use zuin_win_common::{frame, legacy_server_pipe, server_pipe, wide, MAX_FRAME};
+use zuin_win_common::{frame, legacy_server_pipe, product, server_pipe, wide, MAX_FRAME};
 
 use crate::log::zlog;
 
@@ -87,7 +87,7 @@ pub fn valid_engine_directory(dir: &str) -> bool {
 
 /// 相容核心更新：%LOCALAPPDATA%\Zuin\engine.json 指向的引擎版本目錄；無效或檔案不齊全時為 None。
 fn engine_dir() -> Option<PathBuf> {
-    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Zuin");
+    let base = product::data_dir()?;
     let text = std::fs::read_to_string(base.join("engine.json")).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     let dir = value["directory"].as_str()?;
@@ -95,7 +95,7 @@ fn engine_dir() -> Option<PathBuf> {
         return None;
     }
     let path = base.join(dir.replace('/', "\\"));
-    (path.join("0c-server.exe").is_file() && path.join("data").join("manifest.json").is_file()).then_some(path)
+    (path.join(product::program("server")).is_file() && path.join("data").join("manifest.json").is_file()).then_some(path)
 }
 
 /// 0c-server.exe、0c-ui.exe 所在的版本目錄。固定路徑的 DLL（#121）依安裝收據找目前的版本目錄：
@@ -110,9 +110,9 @@ fn programs_dir() -> Option<PathBuf> {
     Some(crate::layout::program_dir(&dll, crate::layout::IS_32BIT))
 }
 
-/// 啟動版本目錄裡的程式（脫離宿主，不繼承把手）；32 位元 DLL 也啟動同一份 x64 程式。回傳 pid。引擎優先使用 engine.json 指向的版本。
-pub fn spawn_sibling(exe_name: &str, args: &str) -> Option<u32> {
-    let pointed = if exe_name == "0c-server.exe" {
+/// 啟動版本目錄裡的程式（part 是 `server` 或 `ui`；脫離宿主，不繼承把手）；32 位元 DLL 也啟動同一份 x64 程式。回傳 pid。引擎優先使用 engine.json 指向的版本。
+pub fn spawn_sibling(part: &str, args: &str) -> Option<u32> {
+    let pointed = if part == "server" {
         engine_dir()
     } else {
         None
@@ -124,7 +124,7 @@ pub fn spawn_sibling(exe_name: &str, args: &str) -> Option<u32> {
         }
         None => programs_dir()?,
     };
-    let exe = directory.join(exe_name);
+    let exe = directory.join(product::program(part));
     if !exe.is_file() {
         zlog!("spawn: 沒有 {}", exe.display());
         return None;
@@ -133,7 +133,7 @@ pub fn spawn_sibling(exe_name: &str, args: &str) -> Option<u32> {
     // 版本目錄中的引擎固定使用同版詞庫；個人詞庫仍使用原 LOCALAPPDATA 路徑。
     // 舊版仍載入中的 DLL 也會保持自己的程式／詞庫配對，登出後才全面切換。
     let data = directory.join("data");
-    let data_arg = if exe_name == "0c-server.exe" && data.join("manifest.json").is_file() {
+    let data_arg = if part == "server" && data.join("manifest.json").is_file() {
         format!(" -data \"{}\"", data.to_string_lossy())
     } else {
         String::new()
@@ -160,13 +160,13 @@ pub fn spawn_sibling(exe_name: &str, args: &str) -> Option<u32> {
     };
     match r {
         Ok(()) => unsafe {
-            zlog!("spawn: {} pid={}", exe_name, pi.dwProcessId);
+            zlog!("spawn: {} pid={}", exe.display(), pi.dwProcessId);
             let _ = CloseHandle(pi.hThread);
             let _ = CloseHandle(pi.hProcess);
             Some(pi.dwProcessId)
         },
         Err(e) => {
-            zlog!("spawn: {} 失敗 {}", exe_name, e);
+            zlog!("spawn: {} 失敗 {}", exe.display(), e);
             None
         }
     }
@@ -175,7 +175,7 @@ pub fn spawn_sibling(exe_name: &str, args: &str) -> Option<u32> {
 impl Client {
     pub fn new() -> Client {
         let mut client = Client::with_pipe(&server_pipe());
-        client.legacy = Some(wide(&legacy_server_pipe()));
+        client.legacy = legacy_server_pipe().map(|pipe| wide(&pipe));
         client.may_start = true;
         client
     }
@@ -331,7 +331,7 @@ impl Client {
         if !self.may_start || !may_spawn(&mut self.last_spawn) {
             return false;
         }
-        spawn_sibling("0c-server.exe", "").is_some()
+        spawn_sibling("server", "").is_some()
     }
 
     /// 確保已連上；必要時啟動 0c-server。失敗回傳 false。

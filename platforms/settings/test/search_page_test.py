@@ -50,7 +50,9 @@ def real_settings():
     return _SETTINGS
 
 
-class SearchTests:
+class PageTests:
+    """The browser, the page and the helpers; also used by product_page_test.py."""
+
     @classmethod
     def setUpClass(cls):
         try:
@@ -143,6 +145,8 @@ class SearchTests:
         """Setting names on a settings page, top to bottom."""
         return self.js("(page) => Array.from(document.querySelectorAll('#page-' + page + ' .row .label')).map((node) => node.firstChild.textContent)", page)
 
+
+class SearchTests(PageTests):
     # ---- the box ----
     def test_box_sits_above_the_navigation_on_every_page_and_is_the_first_tab_stop(self):
         for page, wait in (("overview", "h1"), ("keyboard", ".card .row"), ("update", "h1"), ("vocab", "h1"), ("about", "h1")):

@@ -1,6 +1,7 @@
 #include "settings_file.h"
 #include "settings.h"
 #include "win_path.h"
+#include "product.h"
 #include <stdio.h>
 #include <wchar.h>
 
@@ -164,6 +165,6 @@ bool zc_save_simplified(const char *user, bool enabled) {
 void zc_adopt_both_shift(const char *user) {
     wchar_t *marker=update_file(user,L"update\\toggle-key-both");
     if (!marker || (GetFileAttributesW(marker)==INVALID_FILE_ATTRIBUTES && !write_settings(user,false,marker)))
-        fputs("0c-server: 中英切換鍵未換成左右 Shift，下次啟動再試\n",stderr);
+        fputs(ZC_PRODUCT_ID "-server: 中英切換鍵未換成左右 Shift，下次啟動再試\n",stderr);
     free(marker);
 }

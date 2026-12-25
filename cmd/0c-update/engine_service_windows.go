@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/winshell"
 )
 
@@ -22,7 +23,7 @@ func ensureEngineService(base string) {
 		return
 	}
 	if err := startResident(base); err != nil {
-		fmt.Fprintln(os.Stderr, "0c-update: 引擎沒有啟動：", err)
+		fmt.Fprintln(os.Stderr, product.ID+"-update: 引擎沒有啟動：", err)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/0c-biggo/0c-ime/internal/linuxinstall"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -50,7 +51,7 @@ func bundleCommand(args []string) error {
 // 改指排程用的穩定副本，它只往新版走。
 func undoCommand(exe string) string {
 	home, err := os.UserHomeDir()
-	if err == nil && exe == filepath.Join(home, ".local/bin/0c-update") {
+	if err == nil && exe == filepath.Join(home, ".local/bin/"+product.ID+"-update") {
 		if stable := filepath.Join(home, linuxinstall.StableUpdater); regularFile(stable) {
 			exe = stable
 		}
@@ -60,6 +61,9 @@ func undoCommand(exe string) string {
 
 // goInstaller：root 的 install.py 是 #412 起轉給 0c-update 的薄殼。
 func goInstaller(script string) bool {
+	if product.Zigen {
+		return true // 靈犀字根的每一版都由 0c-zigen-update 安裝，套件不附 install.py
+	}
 	b, err := os.ReadFile(script)
 	return err == nil && bytes.Contains(b, []byte(installShimMarker))
 }
@@ -71,7 +75,7 @@ const selfExe = "/proc/self/exe"
 // 與以前執行套件的 install.py 相同）；舊套件由這一支安裝。
 func bundleInstallerFor(root string) string {
 	if goInstaller(filepath.Join(root, "install.py")) {
-		return filepath.Join(root, "bin/0c-update")
+		return filepath.Join(root, "bin/"+product.ID+"-update")
 	}
 	return selfExe
 }
@@ -91,7 +95,7 @@ func installedInstaller(base string) string {
 	if err != nil {
 		return selfExe
 	}
-	exe := filepath.Join(home, ".local/bin/0c-update")
+	exe := filepath.Join(home, ".local/bin/"+product.ID+"-update")
 	if goInstaller(filepath.Join(base, "tools/install.py")) && regularFile(exe) {
 		return exe
 	}

@@ -1,0 +1,95 @@
+//go:build linux && zigen
+
+package linuxinstall
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// 靈犀注音（含 0.1.0-dev.15 以前的檔名）裝在同一個帳號時，靈犀字根的安裝、回復與移除都不碰它的檔案。
+func TestZigenLeavesZhuyinAlone(t *testing.T) {
+	f := newFixture(t)
+	zhuyin := []string{".local/bin/0c-server", ".local/bin/zuin-server", ".local/bin/0c-update", ".local/lib/fcitx5/lib0c.so", ".local/lib/fcitx5/libzuin.so",
+		".local/share/fcitx5/addon/0c.conf", ".local/share/fcitx5/inputmethod/zuin.conf", ".local/share/zuin/user.json", ".local/share/zuin/install-receipt.json",
+		".local/share/icons/hicolor/scalable/status/0c-english.svg", ".config/environment.d/90-0c.conf", ".config/environment.d/90-zuin.conf",
+		".config/environment.d/92-0c-ibus-gtk.conf", ".local/share/ibus/component/0c.xml", classicUI}
+	for _, p := range zhuyin {
+		f.write(p, "FCITX_ADDON_DIRS=${HOME}/.local/lib/fcitx5:/usr/lib/fcitx5\n# "+p+"\n")
+	}
+	f.write(ibusSessionRC, "# >>> 0c-ibus：x\nexport A=1\n# <<< 0c-ibus\n")
+	before := f.snapshot()
+	same := func(when string) {
+		t.Helper()
+		after := f.snapshot()
+		for p, want := range before {
+			if after[p] != want && p != rel(f.home, f.user) {
+				t.Errorf("%s動到了 %s：%q", when, p, after[p])
+			}
+		}
+	}
+	if !firstInstall(f.home) {
+		t.Error("只有靈犀注音時是第一次安裝靈犀字根")
+	}
+	for _, icon := range statusIcons {
+		f.put(icon.src, "<svg/>")
+	}
+	f.install()
+	same("安裝")
+	for _, p := range append(append([]pair{}, payload...), statusIcons...) {
+		if !f.exists(p.dst) {
+			t.Errorf("沒有裝 %s", p.dst)
+		}
+		if strings.Contains(p.dst, "zuin") {
+			t.Errorf("%s 是靈犀注音的位置", p.dst)
+		}
+	}
+	f.release.Version = "0.1.0-beta.2"
+	f.put("bin/0c-zigen-server", "newer")
+	f.rollback(f.install())
+	same("回復")
+	if got := f.read(".local/bin/0c-zigen-server"); got != "new bin/0c-zigen-server" {
+		t.Errorf("回復後引擎 = %q", got)
+	}
+	f.uninstall()
+	same("移除")
+	for _, p := range payload {
+		if f.exists(p.dst) && !strings.HasPrefix(p.src, "data/") { // 字典照原本的做法留著
+			t.Errorf("移除後還有 %s", p.dst)
+		}
+	}
+}
+
+// 兩套都登錄在 IBus 時共用元件目錄與 GTK／Qt 設定：移除一套不清掉環境變數，另一套才能繼續打字。
+func TestZigenUnregisterKeepsSharedIBusEnvironment(t *testing.T) {
+	for _, other := range []bool{true, false} {
+		f := newFixture(t)
+		homeDir = func() (string, error) { return f.home, nil }
+		run = func(_ time.Duration, name string, args ...string) (result, error) {
+			f.calls = append(f.calls, strings.Join(append([]string{name}, args...), " "))
+			if len(args) > 0 && args[0] == "get" {
+				return result{Stdout: "[('ibus', '0c'), ('ibus', '0c-quick'), ('ibus', '0c-cangjie')]\n"}, nil
+			}
+			return result{}, nil
+		}
+		f.write(ibusComponent, ibusComponentName)
+		f.write(ibusToolkitEnv[0].src, "GTK_IM_MODULE=ibus\n")
+		if other {
+			f.write(".local/share/ibus/component/0c.xml", "<name>org.biggo.ime.IBus</name>")
+		}
+		if done, err := ibusUnregister(f.home); err != nil || !done {
+			t.Fatal(done, err)
+		}
+		calls := strings.Join(f.calls, "\n")
+		if got := strings.Contains(calls, "unset-environment"); got == other {
+			t.Errorf("另一套登錄 = %v，清環境變數 = %v：\n%s", other, got, calls)
+		}
+		if !strings.Contains(calls, "gsettings set org.gnome.desktop.input-sources sources [('ibus', '0c')]") {
+			t.Errorf("輸入來源應只留靈犀注音：\n%s", calls)
+		}
+		if f.exists(ibusComponent) || f.exists(".local/share/ibus/component/0c.xml") != other {
+			t.Error("元件檔不對")
+		}
+	}
+}

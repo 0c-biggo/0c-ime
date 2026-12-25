@@ -34,8 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, PostQuitMessage, SetTimer, TranslateMessage, MSG, WM_APP, WM_CLOSE, WM_DESTROY,
     WM_ENDSESSION, WM_TIMER,
 };
-use windows_core::{w, PCWSTR};
-use zuin_win_common::{legacy_ui_pipe, pipe_sddl, ui_pipe, UiMessage, MAX_FRAME};
+use windows_core::PCWSTR;
+use zuin_win_common::{legacy_ui_pipe, pipe_sddl, product, ui_pipe, UiMessage, MAX_FRAME};
 
 const WM_ZUIN_PRESENT: u32 = WM_APP + 1;
 /// 延後結束的計時器（candidate 的提示計時器是 0x0c01）。
@@ -60,20 +60,22 @@ unsafe fn retire(hwnd: HWND) {
 fn main() {
     unsafe {
         // 單一實例：第二個直接退出（DLL 在多個宿主同時啟動時會發生）。
-        let mutex = CreateMutexW(None, false, w!("Local\\0c-ui"));
+        let mutex = CreateMutexW(None, false, product::UI_MUTEX);
         if mutex.is_err() || GetLastError() == ERROR_ALREADY_EXISTS {
             return;
         }
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instance = GetModuleHandleW(None).unwrap_or_default();
-        let class = w!("ZuinCandidateWindow");
+        let class = product::WINDOW;
         candidate::register_class(instance.into(), class, Some(wndproc));
         let hwnd = candidate::create(instance.into(), class, None)
         .expect("建立候選窗");
         let hwnd_value = hwnd.0 as isize;
         std::thread::spawn(move || pipe_server(&ui_pipe(), HWND(hwnd_value as *mut c_void)));
         // 升級過渡期：仍載入中的舊版 DLL 連 zuin-ui 管道；呈現訊息格式相同，一併服務。
-        std::thread::spawn(move || pipe_server(&legacy_ui_pipe(), HWND(hwnd_value as *mut c_void)));
+        if let Some(pipe) = legacy_ui_pipe() {
+            std::thread::spawn(move || pipe_server(&pipe, HWND(hwnd_value as *mut c_void)));
+        }
         // 輸入法選單：狀態查詢與白名單內的 0c-update 命令（#13）。
         std::thread::spawn(menu::server);
         // 自動更新元件被防毒軟體移除時重建或通知（#22）。

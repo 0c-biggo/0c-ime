@@ -13,6 +13,7 @@ $cases = [ordered]@{
     ZUIN_TEST_MIXED_PIPE = @('set','mixed-input','on')
     ZUIN_TEST_START_ENGLISH_PIPE = @('set','mode-memory','native','start-mode','english')
     ZUIN_TEST_SIMPLIFIED_PIPE = @()
+    ZUIN_TEST_KIND_PIPE = @()
     ZUIN_TEST_HOTKEY_PIPE = @('set','simplified-hotkey','on')
     ZUIN_TEST_FULL_WIDTH_PIPE = @('profile','select','microsoft')
     ZUIN_TEST_CAPS_PIPE = @('set','caps-lock-english','on')
@@ -34,7 +35,7 @@ try {
         if ($name -ne 'ZUIN_TEST_PIPE') {
             # 以可編輯的舊設定起始，避免同時載入十份模型。英文補字和混打需要正式資料包。
             '{"selection":"statistical","punctuation":false}' | Set-Content -Encoding ASCII "$dir\Zuin\settings.json"
-            if ($name -in 'ZUIN_TEST_SIMPLIFIED_PIPE','ZUIN_TEST_HOTKEY_PIPE','ZUIN_TEST_FULL_WIDTH_PIPE','ZUIN_TEST_START_ENGLISH_PIPE','ZUIN_TEST_CAPS_START_ENGLISH_PIPE') {
+            if ($name -in 'ZUIN_TEST_SIMPLIFIED_PIPE','ZUIN_TEST_KIND_PIPE','ZUIN_TEST_HOTKEY_PIPE','ZUIN_TEST_FULL_WIDTH_PIPE','ZUIN_TEST_START_ENGLISH_PIPE','ZUIN_TEST_CAPS_START_ENGLISH_PIPE') {
                 $data = "$temp\toy"
             }
             $options = $cases[$name]

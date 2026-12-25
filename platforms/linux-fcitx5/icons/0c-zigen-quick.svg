@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>靈犀速成：中文</title>
+  <rect x=".25" y=".25" width="15.5" height="15.5" rx="2.75" stroke="#a08470" stroke-width=".5" fill="#8f3d22"/>
+  <g fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.6 2.6L3.9 4 M1.5 6.5h2v5 M1.6 13.7L3.5 11.6C4.7 13.4 6 13.5 14.2 13.5 M6.5 3.5h8 M7.5 5.5h6v2.5h-6z M10.5 1.8v10 M10 8.4L7 11 M11 8.4L14 11"/>
+  </g>
+</svg>

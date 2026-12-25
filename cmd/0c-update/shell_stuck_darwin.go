@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -36,7 +37,7 @@ func probeHelper(apps ...string) string {
 		if app == "" {
 			continue
 		}
-		exe := filepath.Join(app, "Contents/MacOS/0c")
+		exe := update.MacShell(app)
 		if b, err := os.ReadFile(exe); err == nil && helperProbes(b) {
 			return exe
 		}
@@ -74,9 +75,9 @@ func retireStuckMacShell(helper string, eligible func(uiProcess) bool) (uiProces
 	}
 	p, ok := retireStuckShell(macStuckControl(helper), shells)
 	if ok {
-		fmt.Println("靈犀注音的輸入法程式沒有回應（按鍵已經無法送到它），已將它結束；下一次切換到靈犀注音或開始打字時會重新啟動。")
+		fmt.Println(product.Name + "的輸入法程式沒有回應（按鍵已經無法送到它），已將它結束；下一次切換到" + product.Methods + "或開始打字時會重新啟動。")
 	} else if p.PID != 0 {
-		fmt.Fprintf(os.Stderr, "0c-update: 輸入法程式（PID %d）沒有回應，也無法結束\n", p.PID)
+		fmt.Fprintf(os.Stderr, product.ID+"-update: 輸入法程式（PID %d）沒有回應，也無法結束\n", p.PID)
 	}
 	return p, ok
 }
