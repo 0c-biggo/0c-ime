@@ -82,6 +82,10 @@ func TestLatticePack(t *testing.T) {
 	for _, keys := range []string{"ㄋㄧ ㄏㄠ", "ㄎㄨㄥ ㄑㄧ", "ㄇㄚ", "ㄗㄞ ㄐㄧㄢ", "ㄒㄧㄥ ㄎㄨㄥ"} {
 		check(keys, false, true, 0, 0)
 	}
+	// #462：不打聲調的音節超過 64 個字時，候選的右側只看整句解碼留下的那幾個（#305）。上面幾組都不到 64 個。
+	for _, keys := range []string{"ㄗㄞ ㄧ", "ㄅㄨ ㄕ ㄧ", "ㄧ ㄐㄧ ㄕ ㄧ", "ㄓ ㄧ ㄐㄧㄝ"} {
+		check(keys, false, true, 0, 0)
+	}
 	for _, keys := range []string{"ㄙˋ", "ㄔˋ", "ㄓㄞˋ ㄐㄧㄢˋ", "ㄒㄧㄣ ㄎㄨㄥ", "ㄓㄣ ㄔㄥˊ", "ㄕㄨㄥˋ", "ㄙㄣ ㄘㄣˊ", "ㄙㄣ ㄙㄣ ㄙㄣ"} {
 		for _, limit := range []float64{1.2, 2.400000001} {
 			check(keys, false, false, 15, limit)

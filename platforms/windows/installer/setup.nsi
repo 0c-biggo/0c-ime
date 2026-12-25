@@ -183,6 +183,7 @@ Section "安裝"
   StrCpy $1 "無法寫入安裝目錄的檔案。"
   File /oname=maintenance.exe "${UPDATER}"
   File "README.txt"
+  File "app.ico"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   IfErrors install_failed
   ; 安裝前就登記「已安裝的應用程式」與開始功能表（#138）：安裝程序中途被中止時，已裝上的部分仍能
@@ -202,6 +203,7 @@ Section "安裝"
   ${EndIf}
   WriteRegStr HKCU "${ARP_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${ARP_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${ARP_KEY}" "DisplayIcon" "$INSTDIR\app.ico"
   WriteRegStr HKCU "${ARP_KEY}" "UninstallString" '$\"$INSTDIR\uninstall.exe$\"'
   WriteRegStr HKCU "${ARP_KEY}" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
   WriteRegDWORD HKCU "${ARP_KEY}" "NoModify" 1
@@ -281,27 +283,41 @@ Section "Uninstall"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File "${UPDATER}"
-  ; 優先用穩定副本：它隨自動更新換新，解除安裝的修正不必重新執行安裝程式才拿得到（#82）；
-  ; 本程式內附的是安裝當時的版本。穩定副本與本程式同在使用者可寫的目錄，沒有新增提權面。
-  StrCpy $3 ""
+  ; 穩定副本隨自動更新換新，解除安裝的修正不必重新執行安裝程式才拿得到（#82）；本程式內附的是安裝當時的版本。
+  ; 用安裝檔升級時連不上更新索引的話，穩定副本會暫時留在舊版（#293），所以比版本，新的那份先跑，失敗才換另一份。
+  ; 穩定副本與本程式同在使用者可寫的目錄，沒有新增提權面。
   StrCpy $2 "$LOCALAPPDATA\${DATA_DIR}\bin\${UPDATER}"
-  ${If} ${FileExists} "$2"
-    nsExec::ExecToStack '"$2" uninstall'
-    Pop $0
-    Pop $1
-    ${If} $0 == "0"
-      Goto uninstalled
-    ${EndIf}
-    StrCpy $3 $1
+  StrCpy $4 "$PLUGINSDIR\${UPDATER}"
+  GetDLLVersion "$4" $5 $6
+  ClearErrors
+  GetDLLVersion "$2" $7 $8
+  ${If} ${Errors} ; 沒有穩定副本，或讀不出版本
+    StrCpy $7 0
+    StrCpy $8 0
   ${EndIf}
-  nsExec::ExecToStack '"$PLUGINSDIR\${UPDATER}" uninstall'
+  ${If} $7 = $5
+    StrCpy $7 $8
+    StrCpy $5 $6
+  ${EndIf}
+  ${If} $7 U< $5
+    StrCpy $3 $2
+    StrCpy $2 $4
+    StrCpy $4 $3
+  ${EndIf}
+  ; $2 先跑，$4 是備用。
+  nsExec::ExecToStack '"$2" uninstall'
   Pop $0
   Pop $1
   ${If} $0 != "0"
-  ${AndIf} $3 != ""
-    StrCpy $1 $3 ; 兩份都失敗時顯示較新的穩定副本的訊息
+  ${AndIf} ${FileExists} "$4"
+    StrCpy $3 $1
+    nsExec::ExecToStack '"$4" uninstall'
+    Pop $0
+    Pop $1
+    ${If} $0 != "0"
+      StrCpy $1 $3 ; 兩份都失敗時顯示較新那份的訊息
+    ${EndIf}
   ${EndIf}
-uninstalled:
   Call un.TidyOutput
   DetailPrint "$1"
   ${If} $0 != "0"
@@ -319,6 +335,7 @@ uninstalled:
   RMDir "$SMPROGRAMS\${PRODUCT_NAME}"
   Delete "$INSTDIR\maintenance.exe"
   Delete "$INSTDIR\README.txt"
+  Delete "$INSTDIR\app.ico"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   SetErrorLevel 0

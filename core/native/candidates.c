@@ -44,37 +44,43 @@ static double best_suffix(zc_decoder *d, size_t at, uint32_t left, zc_entry prev
 
 static double suffix(zc_decoder *d, size_t at, size_t n, uint32_t left, zc_entry prev, size_t width) {
     if (at == n) return 0;
-    bool split = zc_adapted(d->personal) && width <= at &&
-                 d->rows[at-width].longest > width;
-    if (!d->local_count && !split && !zc_context(d, left, prev)) return d->rows[at].plain;
-    return best_suffix(d, at, left, prev, width);
+    if (d->local_count || zc_context(d, left, prev)) return best_suffix(d, at, left, prev, width);
+    // 沒有前後文的左詞給每條弧相同的分數，只差在有沒有切開較長的詞（不加習慣分）。兩種各算一次。
+    row *r = &d->rows[at];
+    if (!zc_adapted(d->personal) || width > at || d->rows[at-width].longest <= width) return r->plain;
+    if (isnan(r->split)) r->split = best_suffix(d, at, left, prev, width);
+    return r->split;
 }
 
+typedef struct {
+    zc_decoder *d;
+    size_t at, n, used;
+} suffix_step;
+
+static bool add_suffix(void *ctx, zc_entry e, double cost, size_t to) {
+    suffix_step *s = ctx;
+    zc_decoder *d = s->d;
+    uint32_t id = zc_lm_entry_id(d->lm,e);
+    double rest = suffix(d, to, s->n, id, e, to-s->at);
+    if (rest == -INFINITY) return true;
+    suffix_arc *arcs = zc_grow(d->arcs, &d->arc_cap, s->used+1, sizeof(*arcs));
+    if (!arcs) return false;
+    d->arcs = arcs;
+    arcs[s->used++] = (suffix_arc){id, e, zc_prior(d,e,id), zc_score_log(e.prw), rest, cost};
+    return true;
+}
+
+// 右側和整句解碼用同一組弧。沒打聲調或只打聲母的位置有上千個詞，全部列舉時相鄰兩段會相乘，要算好幾秒（#305、#462）。
 static bool build_suffix(zc_decoder *d, const zc_syllable *input, size_t n, size_t end) {
-    size_t used = 0;
+    suffix_step s = {.d=d, .n=n};
     for (size_t at = n; at > end;) {
-        --at;
-        row *r = &d->rows[at];
-        r->suffix.begin = used;
-        zc_walk walk;
-        zc_walk_init(&walk,d,at,n);
-        matches range;
-        while (zc_walk_next(&walk,d,input,&range)) {
-            size_t len=range.length;
-            zc_entry e;
-            while (zc_next(d,&range,&e)) {
-                if (!zc_allowed(d,at,len,e)) continue;
-                uint32_t id = zc_lm_entry_id(d->lm,e);
-                double rest = suffix(d, at+len, n, id, e,len);
-                if (rest == -INFINITY) continue;
-                suffix_arc *arcs = zc_grow(d->arcs, &d->arc_cap, used+1, sizeof(*arcs));
-                if (!arcs) return false;
-                d->arcs = arcs;
-                arcs[used++] = (suffix_arc){id, e, zc_prior(d,e,id), zc_score_log(e.prw), rest, walk.costs[len]};
-            }
-        }
-        r->suffix.end = used;
+        row *r = &d->rows[--at];
+        r->suffix.begin = s.used;
+        s.at = at;
+        if (!zc_visit_words(d, input, n, at, add_suffix, &s)) return false;
+        r->suffix.end = s.used;
         r->plain = best_suffix(d, at, ZC_UNSEEN_ID, (zc_entry){0},0);
+        r->split = NAN;
     }
     return true;
 }

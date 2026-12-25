@@ -198,6 +198,8 @@ static bool same_tail(const cell *a, const cell *b, size_t count) {
 }
 
 bool zc_remerge(zc_session *s) {
+    // refresh_pick 依選詞前的格子接回畫面，重算期間格數不能變。鎖定的詞會影響後面要不要合併，留到下一次重算再決定。
+    if (s->picking) { s->merge_dirty=true; return true; }
     if (!zc_merging(s) || !s->n || s->cursor!=s->n || s->options) return true;
     zc_base b=s->comp.base;
     bool pending=b.initial && !b.medial && !b.final;

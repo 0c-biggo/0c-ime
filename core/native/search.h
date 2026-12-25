@@ -34,7 +34,7 @@ typedef struct {
     state *items;
     size_t count, capacity;
     zc_range suffix;
-    double plain;
+    double plain, split; // 左詞沒有前後文時的後續最佳分數，split 是左詞切開較長的詞時
     size_t longest;
 } row;
 

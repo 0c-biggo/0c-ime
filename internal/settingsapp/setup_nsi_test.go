@@ -48,6 +48,27 @@ func TestInstallerHeaderMatchesProduct(t *testing.T) {
 	}
 }
 
+// 「已安裝的應用程式」要有自己的圖示；解除安裝要連圖示檔一起刪，否則安裝目錄留得下來。
+func TestInstallerRegistersIcon(t *testing.T) {
+	body, _ := setupScript(t)
+	for _, want := range []string{`File "app.ico"`, `"DisplayIcon" "$INSTDIR\app.ico"`, `Delete "$INSTDIR\app.ico"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("setup.nsi 沒有 %s", want)
+		}
+	}
+}
+
+// 升級時連不上更新索引，穩定副本會留在舊版；解除安裝要先跑新的那份，否則這一版的清理步驟不會執行。
+func TestUninstallerRunsTheNewerUpdaterFirst(t *testing.T) {
+	body, _ := setupScript(t)
+	_, un, _ := strings.Cut(body, `Section "Uninstall"`)
+	compare := strings.Index(un, "${If} $7 U< $5")
+	run := strings.Index(un, "nsExec::ExecToStack")
+	if compare < 0 || run < compare || strings.Count(un, "GetDLLVersion") != 2 {
+		t.Fatal("setup.nsi 的解除安裝要先比較穩定副本與內附更新器的版本，再執行新的那份")
+	}
+}
+
 // 安裝程序在建立捷徑之後、寫入標記檔之前被中止時（#138），只有 uninstall.exe 的保險刪得掉設定捷徑。
 func TestUninstallerDeletesSettingsShortcut(t *testing.T) {
 	body, _ := setupScript(t)
