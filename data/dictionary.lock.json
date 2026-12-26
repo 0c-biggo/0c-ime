@@ -22,20 +22,20 @@
       "sha256": "bb95079a2160d44da25d59033e1b7376d8ed81ce4fbd34c4cbab41245307f0dc"
     },
     "lexicon.bin": {
-      "size": 8791556,
-      "sha256": "d051084c3a81baac1a157770b724b670ae0515d931b876f6fa1be476bcf2bda4"
+      "size": 9248101,
+      "sha256": "127004ea5296f83781762a3d33a87350a18832ca2522f35fb81bd1fdb6e422c3"
     },
     "lm.bin": {
-      "size": 52822733,
-      "sha256": "69e01eddef8b05bd8d77fcd2c3951d5bee32c2d3ec58e9fcd3ca009721784804"
+      "size": 53084696,
+      "sha256": "657c4d568e5013d4b3d909072d61ad1f90f0f0d125bdf0bcbc338ba2556da6cb"
     },
     "manifest.json": {
       "size": 7209,
-      "sha256": "9fe413b3634b1b71184b0269dd62f2a9b602277666973b3f7e4651e4230285c8"
+      "sha256": "55263f679c65afb98258ef049ea0f38f3c2401c4c4d76667ddb55d3ef828e57f"
     },
     "report.txt": {
       "size": 2134,
-      "sha256": "8cb50ae1ec889b4f6e331c7ddf5f1a46eb7c7879d132a4c0e955f753f753f124"
+      "sha256": "74ce932ee621e4aa610c66be301587c143d179781df8014d3479e6c41a310a65"
     }
   }
 }
