@@ -12,13 +12,13 @@ use std::rc::Rc;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC,
-    GetMonitorInfoW, GetTextExtentPoint32W, InvalidateRect, MonitorFromPoint, MonitorFromWindow, ReleaseDC,
-    SelectObject, SetBkMode, SetTextColor, TextOutW, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC,
+    GetMonitorInfoW, GetTextExtentPoint32W, GetTextMetricsW, InvalidateRect, MonitorFromPoint, MonitorFromWindow, ReleaseDC,
+    RoundRect, SelectObject, SetBkMode, SetTextColor, TextOutW, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
     DEFAULT_CHARSET, DEFAULT_PITCH, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_EDITCONTROL, DT_NOPREFIX,
-    DT_WORDBREAK, FW_NORMAL,
+    DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_NORMAL,
     HBRUSH, HDC, HFONT, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS,
-    PAINTSTRUCT, TRANSPARENT,
+    PAINTSTRUCT, PS_SOLID, TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
@@ -300,6 +300,45 @@ fn candidate_prefix(i: usize, c: &UiCandidate) -> String {
     if key.is_empty() { String::new() } else { format!("{key}. ") }
 }
 
+/// 大易的空白鍵「␣」。正黑體沒有這個字，讓系統找替代字型不一定畫得出來，所以寬度與筆畫都自己來。
+const SPACE_KEY: u16 = 0x2423;
+
+/// 「␣」跟數字一樣寬。
+fn space_key_width(hdc: HDC, font: HFONT) -> i32 {
+    measure(hdc, font, &[b'0' as u16])
+}
+
+fn prefix_width(hdc: HDC, font: HFONT, prefix: &[u16]) -> i32 {
+    match prefix.strip_prefix(&[SPACE_KEY]) {
+        Some(rest) => space_key_width(hdc, font) + measure(hdc, font, rest),
+        None => measure(hdc, font, prefix),
+    }
+}
+
+/// 畫鍵標；字型與文字色（`color`）已經選進 `hdc`。
+unsafe fn draw_prefix(hdc: HDC, x: i32, y: i32, font: HFONT, color: u32, prefix: &[u16]) {
+    let Some(rest) = prefix.strip_prefix(&[SPACE_KEY]) else {
+        let _ = TextOutW(hdc, x, y, prefix);
+        return;
+    };
+    let mut metrics = TEXTMETRICW::default();
+    let _ = GetTextMetricsW(hdc, &mut metrics);
+    let width = space_key_width(hdc, font);
+    let stroke = (width / 8).max(1);
+    let (left, right, bottom) = (x + stroke, x + width - stroke, y + metrics.tmAscent + stroke);
+    let top = bottom - (width / 2).max(stroke * 3);
+    let brush = CreateSolidBrush(windows::Win32::Foundation::COLORREF(color));
+    for bar in [
+        RECT { left, top, right: left + stroke, bottom },
+        RECT { left, top: bottom - stroke, right, bottom },
+        RECT { left: right - stroke, top, right, bottom },
+    ] {
+        FillRect(hdc, &bar, brush);
+    }
+    let _ = DeleteObject(HGDIOBJ(brush.0));
+    let _ = TextOutW(hdc, x + width, y, rest);
+}
+
 /// 頁碼與按鍵說明。自動列出的候選（auto_listed）方向鍵不選字，只有空白鍵翻頁；只有一頁時空白照常打空白，不寫。
 fn page_line(m: &UiMessage, keys: &str) -> Vec<u16> {
     let keys = match (m.auto_listed, m.pages > 1) {
@@ -352,7 +391,7 @@ fn grid_key_width(m: &UiMessage, t: &Theme, hdc: HDC) -> i32 {
     m.candidates
         .iter()
         .enumerate()
-        .map(|(i, c)| measure(hdc, grid_font(m, t), &grid_texts(m, i, c).0))
+        .map(|(i, c)| prefix_width(hdc, grid_font(m, t), &grid_texts(m, i, c).0))
         .max()
         .unwrap_or(0)
 }
@@ -388,11 +427,36 @@ fn note_text(hdc: HDC, font: HFONT, note: &str, width: i32) -> Vec<u16> {
     wide(&break_note(&words, measure(hdc, font, &wide(" ")), width))
 }
 
-/// 補全提示列開頭的「⇥ 」：用提示色畫，後面的補全內容用一般文字色（#118）。
-const SUGGESTION_MARK: &str = "⇥ ";
+/// 補全提示列開頭畫成鍵帽的按鍵名稱。以前用 ⇥，看不出是哪個鍵。
+fn accept_key(m: &UiMessage) -> &'static str {
+    if m.suggestion_right { "→" } else { "Tab" }
+}
+
+/// 鍵帽的寬度（小字，左右各留半個 pad）。
+fn keycap_width(t: &Theme, hdc: HDC, key: &str) -> i32 {
+    measure(hdc, t.small, &key.encode_utf16().collect::<Vec<_>>()) + t.pad
+}
+
+/// 在一列裡垂直置中畫鍵帽：圓角外框加小字。
+unsafe fn draw_keycap(hdc: HDC, x: i32, y: i32, row: i32, t: &Theme, key: &str) {
+    let top = y + (row - t.small_row) / 2;
+    let mut rect = RECT { left: x, top, right: x + keycap_width(t, hdc, key), bottom: top + t.small_row };
+    let pen = CreatePen(PS_SOLID, (t.pad / 8).max(1), windows::Win32::Foundation::COLORREF(t.colors.hint));
+    let old_pen = SelectObject(hdc, HGDIOBJ(pen.0));
+    let old_brush = SelectObject(hdc, HGDIOBJ(t.bg.0));
+    let _ = RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, t.pad, t.pad);
+    SelectObject(hdc, old_brush);
+    SelectObject(hdc, old_pen);
+    let _ = DeleteObject(HGDIOBJ(pen.0));
+    let old_font = SelectObject(hdc, HGDIOBJ(t.small.0));
+    SetTextColor(hdc, windows::Win32::Foundation::COLORREF(t.colors.text));
+    let mut text: Vec<u16> = key.encode_utf16().collect();
+    DrawTextW(hdc, &mut text, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(hdc, old_font);
+}
 
 /// 直排候選窗的一列是什麼：提示（一般字級、強調色）、讀音提示（一般字級、一般文字色，#162）、
-/// 補全提示（一般字級，⇥ 用提示色、內容一般文字色，#118）、小字（標題、頁碼）、候選。
+/// 補全提示（前面畫 Tab 鍵帽，內容一般字級、一般文字色，#118）、小字（標題、頁碼）、候選。
 #[derive(Debug, PartialEq)]
 enum Row {
     Notice,
@@ -444,7 +508,7 @@ fn lines(m: &UiMessage) -> Vec<(Vec<u16>, Row)> {
         } else if !m.reading.is_empty() && heading == m.reading {
             out.push((heading.encode_utf16().collect(), Row::Reading));
         } else if heading == m.suggestion {
-            out.push((format!("{SUGGESTION_MARK}{heading}").encode_utf16().collect(), Row::Suggestion));
+            out.push((heading.encode_utf16().collect(), Row::Suggestion));
         } else {
             out.push((heading.encode_utf16().collect(), Row::Small));
         }
@@ -467,17 +531,22 @@ fn lines(m: &UiMessage) -> Vec<(Vec<u16>, Row)> {
     out
 }
 
-/// 直排鍵標是比例字型（#421），用本頁最寬的鍵標決定候選起點。量窗與繪製共用，
-/// 標題、提示、頁碼和沒有鍵標的英文補字仍從左邊開始。
+/// 直排鍵標是比例字型（#421），用本頁最寬的鍵標決定候選起點；鍵標留空的候選也對齊，整頁都沒有鍵標（英文補字、
+/// 大易按空白之前）就從左邊開始。量窗與繪製共用，標題、提示、頁碼仍從左邊開始。補全提示接在 Tab 鍵帽之後。
 fn vertical_lines(m: &UiMessage, t: &Theme, hdc: HDC) -> impl Iterator<Item = (Vec<u16>, Row, i32)> {
     let rows = lines(m);
     let column = rows.iter()
         .filter_map(|(_, row)| row.prefix())
-        .map(|prefix| measure(hdc, t.font, prefix))
+        .map(|prefix| prefix_width(hdc, t.font, prefix))
         .max()
         .unwrap_or(0);
+    let keycap = keycap_width(t, hdc, accept_key(m)) + t.pad;
     rows.into_iter().map(move |(text, row)| {
-        let offset = if row.prefix().is_some() { column } else { 0 };
+        let offset = match row {
+            Row::Suggestion => keycap,
+            Row::Candidate { .. } => column,
+            _ => 0,
+        };
         (text, row, offset)
     })
 }
@@ -625,7 +694,7 @@ unsafe fn draw_grid(m: &UiMessage, hdc: HDC, width: i32, t: &Theme) {
             };
         let label_height = text_height(hdc, grid_font(m, t), &text, rect.right - rect.left - keys);
         if !prefix.is_empty() {
-            let _ = TextOutW(hdc, rect.left, rect.top, &prefix);
+            draw_prefix(hdc, rect.left, rect.top, grid_font(m, t), foreground, &prefix);
         }
         rect.left += keys;
         DrawTextW(hdc, &mut text, &mut rect, flags);
@@ -921,9 +990,12 @@ unsafe fn draw(hwnd: HWND, hdc: HDC) {
     let dpi = GetDpiForWindow(hwnd);
     let shown = shown(hwnd);
     let t = theme(dpi, shown.as_ref().map_or(STANDARD_FONT_SIZE, |(_, size)| *size));
-    let message = shown.map(|(m, _)| m);
     let mut rc = RECT::default();
     let _ = GetClientRect(hwnd, &mut rc);
+    paint_message(hdc, rc, shown.as_ref().map(|(m, _)| m), &t);
+}
+
+unsafe fn paint_message(hdc: HDC, rc: RECT, message: Option<&UiMessage>, t: &Theme) {
     FillRect(hdc, &rc, t.border);
     let inner = RECT {
         left: rc.left + 1,
@@ -934,13 +1006,13 @@ unsafe fn draw(hwnd: HWND, hdc: HDC) {
     FillRect(hdc, &inner, t.bg);
     SetBkMode(hdc, TRANSPARENT);
     if let Some(m) = message {
-        if uses_grid(&m) {
-            draw_grid(&m, hdc, rc.right - rc.left, &t);
+        if uses_grid(m) {
+            draw_grid(m, hdc, rc.right - rc.left, t);
             return;
         }
         let mut y = t.pad;
-        for (text, kind, offset) in vertical_lines(&m, &t, hdc) {
-            let row = kind.height(&t);
+        for (text, kind, offset) in vertical_lines(m, t, hdc) {
+            let row = kind.height(t);
             let highlighted = matches!(kind, Row::Candidate { highlighted: true, .. });
             if highlighted {
                 let r = RECT {
@@ -960,22 +1032,17 @@ unsafe fn draw(hwnd: HWND, hdc: HDC) {
             } else {
                 t.colors.text
             };
-            let old = SelectObject(hdc, HGDIOBJ(kind.font(&t).0));
-            let top = y + (row - kind.glyph(&t)) / 2;
-            let mut x = inner.left + t.pad;
-            let mut body = &text[..];
+            let x = inner.left + t.pad;
             if kind == Row::Suggestion {
-                let mark = SUGGESTION_MARK.encode_utf16().count().min(text.len());
-                SetTextColor(hdc, windows::Win32::Foundation::COLORREF(t.colors.hint));
-                let _ = TextOutW(hdc, x, top, &text[..mark]);
-                x += measure(hdc, kind.font(&t), &text[..mark]);
-                body = &text[mark..];
+                draw_keycap(hdc, x, y, row, t, accept_key(m));
             }
+            let old = SelectObject(hdc, HGDIOBJ(kind.font(t).0));
+            let top = y + (row - kind.glyph(t)) / 2;
             SetTextColor(hdc, windows::Win32::Foundation::COLORREF(color));
             if let Some(prefix) = kind.prefix() {
-                let _ = TextOutW(hdc, x, top, prefix);
+                draw_prefix(hdc, x, top, kind.font(t), color, prefix);
             }
-            let _ = TextOutW(hdc, x + offset, top, body);
+            let _ = TextOutW(hdc, x + offset, top, &text);
             SelectObject(hdc, old);
             y += row;
         }
@@ -1201,8 +1268,10 @@ mod tests {
         assert_eq!(rows.len(), 3);
         assert_eq!(String::from_utf16(&rows[0].0).unwrap(), m.notice);
         assert_eq!(rows[0].1, Row::Notice);
-        assert_eq!(String::from_utf16(&rows[1].0).unwrap(), "⇥ 補全");
+        assert_eq!(String::from_utf16(&rows[1].0).unwrap(), "補全");
         assert_eq!(rows[1].1, Row::Suggestion, "補全提示跟候選同字級（#118）");
+        assert_eq!(accept_key(&m), "Tab");
+        assert_eq!(accept_key(&UiMessage { suggestion_right: true, ..m.clone() }), "→");
         assert_eq!(rows[2].1, Row::Candidate { highlighted: true, prefix: "1. ".encode_utf16().collect() });
         // 收起提示後標題回來。
         let rows = lines(&without_notice(m.clone()));
@@ -1301,7 +1370,9 @@ mod tests {
         let semicolon = UiCandidate { id: 9, text: "示".into(), key: Some(";".into()), ..Default::default() };
         assert_eq!(candidate_prefix(9, &semicolon), ";. ");
         let completion = UiCandidate { id: 0, text: "hello".into(), key: Some(String::new()), ..Default::default() };
-        assert_eq!(candidate_prefix(0, &completion), "", "英文補字不畫鍵標");
+        assert_eq!(candidate_prefix(0, &completion), "", "英文補字、大易按空白之前不畫鍵標，也不補位置數字");
+        let space = UiCandidate { id: 0, text: "日".into(), key: Some("␣".into()), ..Default::default() };
+        assert_eq!(candidate_prefix(0, &space).encode_utf16().next(), Some(SPACE_KEY));
     }
 
     #[test]
@@ -1311,7 +1382,7 @@ mod tests {
             candidates: vec![
                 UiCandidate { key: Some(long.into()), text: "候選字顯示位置".into(), ..Default::default() },
                 UiCandidate { key: Some(short.into()), text: "選".into(), ..Default::default() },
-                UiCandidate { key: Some(String::new()), text: "hello".into(), ..Default::default() },
+                UiCandidate { key: Some(String::new()), text: "字".into(), ..Default::default() },
             ],
             ..Default::default()
         };
@@ -1322,8 +1393,9 @@ mod tests {
             for (dpi, size) in [(96, 18), (120, 24), (144, 32)] {
                 let t = theme(dpi, size);
                 let column = measure(hdc, t.font, &"w. ".encode_utf16().collect::<Vec<_>>());
-                let offsets: Vec<_> = vertical_lines(&narrow, &t, hdc).map(|(_, _, x)| x).collect();
-                assert_eq!(offsets, [column, column, 0], "英文補字沒有鍵標，不縮排");
+                let offsets = |m: &UiMessage| vertical_lines(m, &t, hdc).map(|(_, _, x)| x).collect::<Vec<_>>();
+                assert_eq!(offsets(&narrow), [column; 3], "同一頁有鍵標時，沒有鍵標的也對齊");
+                assert_eq!(offsets(&message("", "")), [0; 3], "整頁都沒有鍵標（英文補字）就不縮排");
                 assert_eq!(window_size(&narrow, &t, hdc, 4000), window_size(&wide, &t, hdc, 4000), "{dpi} DPI, {size}px");
             }
             ReleaseDC(None, hdc);
@@ -1357,6 +1429,85 @@ mod tests {
                 assert_eq!(grid_key_width(&message("qw", "emoji"), &t, hdc), 0);
             }
             ReleaseDC(None, hdc);
+        }
+        release_theme();
+    }
+
+    /// 直排與多排實際畫出來的樣子：把 `m` 畫進記憶體點陣圖，回傳寬與每個像素的 RGB。
+    unsafe fn rendered(m: &UiMessage, dpi: u32, size: u32) -> (i32, Vec<u32>) {
+        use windows::Win32::Graphics::Gdi::{
+            CreateCompatibleDC, CreateDIBSection, DeleteDC, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS,
+        };
+        let hdc = CreateCompatibleDC(None);
+        let t = theme(dpi, size);
+        let (width, height) = window_size(m, &t, hdc, 4000);
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(Some(hdc), &info, DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
+        let old = SelectObject(hdc, HGDIOBJ(bitmap.0));
+        paint_message(hdc, RECT { left: 0, top: 0, right: width, bottom: height }, Some(m), &t);
+        let _ = windows::Win32::Graphics::Gdi::GdiFlush();
+        let pixels = std::slice::from_raw_parts(bits as *const u32, (width * height) as usize).iter().map(|p| p & 0xff_ffff).collect();
+        SelectObject(hdc, old);
+        let _ = DeleteObject(HGDIOBJ(bitmap.0));
+        let _ = DeleteDC(hdc);
+        (width, pixels)
+    }
+
+    #[test]
+    fn dayi_labels_are_drawn_without_font_support_and_highlight_is_optional() {
+        // 大易按空白之後第一個字的鍵標是「␣」：直排與多排都要看得到，選字色跟候選字相同，沒有反白就不塗底色。
+        let message = |keys: [&str; 2], columns: usize, highlight: i64| UiMessage {
+            candidates: keys
+                .iter()
+                .zip(["日", "曰"])
+                .enumerate()
+                .map(|(i, (key, text))| UiCandidate { id: i as i64, key: Some((*key).into()), text: text.into(), ..Default::default() })
+                .collect(),
+            highlight,
+            columns,
+            page: 1,
+            pages: 1,
+            ..Default::default()
+        };
+        let rgb = |color: u32| (color & 0xff) << 16 | color & 0xff00 | color >> 16 & 0xff; // COLORREF 是 BGR
+        unsafe {
+            for (dpi, size) in [(96, 18), (120, 24), (144, 32)] {
+                let (pad, first, colors, space, digit) = {
+                    let (t, hdc) = (theme(dpi, size), GetDC(None));
+                    let widths = [vec![SPACE_KEY, b'.' as u16, b' ' as u16], "0. ".encode_utf16().collect()].map(|p| prefix_width(hdc, t.font, &p));
+                    ReleaseDC(None, hdc);
+                    (t.pad, t.row, t.colors, widths[0], widths[1])
+                };
+                assert_eq!(space, digit, "「␣」跟數字一樣寬");
+                for columns in [0, 2] {
+                    for highlight in [-1, 0] {
+                        let (width, pixels) = rendered(&message(["␣", "'"], columns, highlight), dpi, size);
+                        let (background, ink) = match highlight {
+                            0 => (rgb(colors.selection), rgb(colors.selected_text)),
+                            _ => (rgb(colors.background), rgb(colors.text)),
+                        };
+                        // 第一個候選的鍵標欄裡，整筆都是文字色的橫線就是「␣」的底。
+                        let left = if columns > 1 { 2 * pad } else { 1 + pad };
+                        let run = (pad..pad + first)
+                            .map(|y| (left..left + space).filter(|x| pixels[(y * width + x) as usize] == ink).count())
+                            .max();
+                        assert!(run.unwrap() as i32 >= space / 3, "{dpi} DPI {size}px 欄數 {columns} 反白 {highlight}：{run:?}");
+                        assert_eq!(pixels[((pad + 2) * width + left) as usize], background, "反白 {highlight}");
+                        assert_eq!(highlight == 0, pixels.contains(&rgb(colors.selection)), "沒有反白就沒有選取色");
+                    }
+                }
+            }
         }
         release_theme();
     }

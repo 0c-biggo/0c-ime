@@ -426,7 +426,7 @@ fn text_icon(text: &str) -> Option<HICON> {
     }
 }
 
-/// 輸入指示器的字（#169）：英文「英」；中文「中」（倉頡「倉」、速成「速」），送出時轉成簡體的話是「简」
+/// 輸入指示器的字（#169）：英文「英」；中文「中」（靈犀字根是「倉」「速」「列」「易」「米」「自」），送出時轉成簡體的話是「简」
 /// （簡體字形，一眼看得出是簡體輸出）；引擎開不了這種輸入法時是「！」。
 pub fn indicator_text(kind: Kind, unavailable: bool, english: bool, simplified: bool) -> &'static str {
     match (unavailable, english, simplified) {
@@ -439,6 +439,9 @@ pub fn indicator_text(kind: Kind, unavailable: bool, english: bool, simplified: 
 
 /// 滑鼠停在輸入指示器上的說明。
 pub fn tooltip_text(kind: Kind, unavailable: bool, english: bool, simplified: bool, attention: bool) -> String {
+    if unavailable && kind.needs_table() {
+        return kind.unavailable_notice();
+    }
     let mode = match (unavailable, english, simplified) {
         (true, ..) => "無法使用",
         (_, true, _) => "英文",
@@ -871,6 +874,14 @@ mod tests {
         assert_eq!(indicator_text(Kind::Quick, true, true, true), "！");
         assert_eq!(tooltip_text(Kind::Cangjie, true, false, false, false), "靈犀倉頡（無法使用）");
         assert_eq!(tooltip_text(Kind::Quick, false, false, false, false), "靈犀速成（中文）");
+        assert_eq!(tooltip_text(Kind::Lingmi, true, false, false, true), Kind::Lingmi.unavailable_notice());
+        assert_eq!(tooltip_text(Kind::Table, false, false, false, false), "靈犀自訂碼表（中文）");
+        assert_eq!(indicator_text(Kind::Array, false, false, false), "列");
+        assert_eq!(indicator_text(Kind::Dayi, false, false, false), "易");
+        assert_eq!(tooltip_text(Kind::Array, true, false, false, false), "靈犀行列（無法使用）");
+        assert_eq!(tooltip_text(Kind::Dayi, false, false, false, false), "靈犀大易（中文）");
+        assert_eq!(indicator_text(Kind::Lingmi, false, false, false), "米");
+        assert_eq!(indicator_text(Kind::Table, false, false, false), "自");
         assert_eq!(tooltip_text(Kind::Zhuyin, false, false, true, false), "靈犀注音（中・簡體輸出）");
         assert_eq!(tooltip_text(Kind::Zhuyin, false, false, false, false), "靈犀注音（中文）");
         assert_eq!(tooltip_text(Kind::Zhuyin, false, true, true, false), "靈犀注音（英文）");

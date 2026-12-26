@@ -11,15 +11,15 @@ import (
 )
 
 // commandNames 是用法列出的命令；notInProduct 的不列。
-var commandNames = []string{"status", "settings", "profile", "set", "models", "vocab", "api", "personal", "input-methods", "open-settings", "engine", "auto", "finish", "mode", "pause", "resume", "snooze", "schedule", "verify", "check", "notes", "download", "download-now", "apply", "install", "rollback", "uninstall", "bundle"}
+var commandNames = []string{"status", "settings", "profile", "set", "models", "vocab", "api", "personal", "input-methods", "tables", "open-settings", "engine", "auto", "finish", "mode", "pause", "resume", "snooze", "schedule", "verify", "check", "notes", "download", "download-now", "apply", "install", "rollback", "uninstall", "bundle"}
 
 // notInProduct 回報這套輸入法沒有的命令，執行時和打錯字一樣回「未知命令」。靈犀字根沒有輸入習慣、模型、自訂詞彙、
-// 本機 API 與學習資料；靈犀注音只有一種輸入法，安裝時就加好了，不用 input-methods（#433）。
+// 本機 API 與學習資料；靈犀注音只有一種輸入法，安裝時就加好了，不用 input-methods（#433），也不能匯入碼表（tables，#463）。
 func notInProduct(command string) bool {
 	if product.Zigen {
 		return slices.Contains([]string{"profile", "models", "vocab", "api", "personal"}, command)
 	}
-	return command == "input-methods"
+	return command == "input-methods" || command == "tables"
 }
 
 func usage() string {

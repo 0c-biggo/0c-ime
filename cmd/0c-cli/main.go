@@ -362,10 +362,14 @@ func render(s proto.Snapshot) {
 		b.WriteString("  [空白 " + h.Text + "]")
 	}
 	if s.Suggestion != "" {
+		name, command := "Tab", ":tab"
+		if s.SuggestionKey == proto.KeyRight {
+			name, command = "→", ":k Right"
+		}
 		if s.SuggestionEdit != nil {
-			b.WriteString("  ⇥ " + s.Suggestion + "  (:tab 接受，Esc 取消預覽)")
+			b.WriteString("  [" + name + "] " + s.Suggestion + "  (" + command + " 接受，Esc 取消預覽)")
 		} else {
-			b.WriteString("░" + s.Suggestion + "  (:tab 接受)")
+			b.WriteString("░" + s.Suggestion + "  (" + command + " 接受)")
 		}
 	}
 	fmt.Printf("  %s\n", b.String())

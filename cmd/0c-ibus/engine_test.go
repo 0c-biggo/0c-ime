@@ -945,6 +945,22 @@ func TestReadingHintInAuxiliaryText(t *testing.T) {
 	}
 }
 
+// 提示列標出接受提示的按鍵：一般是 Tab，輸入習慣把 Tab 用在斷詞或換字時是 →。
+func TestSuggestionNamesTheAcceptingKey(t *testing.T) {
+	e, _, _ := newTestEngine(t)
+	for key, want := range map[string]string{"": "[Tab] 在", proto.KeyRight: "[→] 在"} {
+		snap := snapshot{ok: true}
+		snap.Handled = true
+		snap.Preedit = []proto.Segment{{Text: "我現", Style: proto.StyleNormal}}
+		snap.Cursor = proto.CursorPos{Rune: 2, UTF16: 2}
+		snap.Suggestion, snap.SuggestionKey = "在", key
+		e.render(snap)
+		if e.aux != want {
+			t.Fatalf("%q：%q，預期 %q", key, e.aux, want)
+		}
+	}
+}
+
 // vocabServer 跑打開 0.2.0 開關的引擎；vocab_keys 決定外殼送不送新鍵名。
 func vocabServer(t *testing.T, sock string, vocabKeys bool) func() {
 	t.Helper()

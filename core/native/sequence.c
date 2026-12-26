@@ -199,7 +199,7 @@ bool zc_score_sequence(const zc_sequence *p, const zc_seq_request *r, double *sc
 
 zc_decision zc_decide(const zc_seq_candidate *rows, size_t count, const double *scores,
                       double weight, double margin, const bool *vetoed) {
-    zc_decision d={0,SIZE_MAX,0};
+    zc_decision d={0,SIZE_MAX,0,0};
     if (!rows || !count || count>ZC_SEQ_CANDIDATES || !scores || !isfinite(weight) || weight<=0 ||
         !isfinite(margin) || margin<0) return d;
     size_t best=0;
@@ -211,6 +211,7 @@ zc_decision zc_decide(const zc_seq_candidate *rows, size_t count, const double *
         if (fused[i]>fused[best]) best=i;
     }
     if (fused[best]-fused[0]>margin) d.winner=best;
+    d.gain=fused[d.winner]-fused[0];
     for (size_t i=0; i<count; ++i) {
         if (i==d.winner || (i && vetoed && vetoed[i])) continue;
         if (d.second==SIZE_MAX || fused[i]>fused[d.second]) d.second=i;

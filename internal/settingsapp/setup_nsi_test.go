@@ -23,9 +23,10 @@ func setupScript(t *testing.T) (string, map[string]string) {
 	if !product.Zigen {
 		half = zhuyin
 	}
+	body = half + body
 	defines := map[string]string{}
 	for range 2 { // 第二次展開 body 裡用到前面名稱的定義
-		for _, m := range regexp.MustCompile(`(?m)^\s*!define (\w+) "?(.*?)"?$`).FindAllStringSubmatch(half+body, -1) {
+		for _, m := range regexp.MustCompile(`(?m)^\s*!define (\w+) "?(.*?)"?$`).FindAllStringSubmatch(body, -1) {
 			defines[m[1]] = m[2]
 		}
 		for k, v := range defines {
@@ -75,5 +76,28 @@ func TestUninstallerDeletesSettingsShortcut(t *testing.T) {
 	want := `Delete "$SMPROGRAMS\` + ShortcutFolder + `\` + ShortcutName + `"`
 	if !strings.Contains(body, want) {
 		t.Fatalf("setup.nsi 的解除安裝沒有刪除 %s", want)
+	}
+}
+
+// 靈犀字根裝好後還要選輸入法、匯入碼表，完成頁預設勾選開設定程式；由檔案總管開，不帶精靈的系統管理員權限。
+// 靈犀注音的完成頁沒有這個勾選。
+func TestFinishPageOpensZigenSettings(t *testing.T) {
+	body, _ := setupScript(t)
+	if !product.Zigen {
+		if strings.Contains(body, "MUI_FINISHPAGE_RUN") {
+			t.Fatal("靈犀注音的完成頁不能多出勾選")
+		}
+		return
+	}
+	for _, want := range []string{
+		"!define MUI_FINISHPAGE_RUN\n", `!define MUI_FINISHPAGE_RUN_TEXT "開啟` + product.Settings + `"`,
+		`Exec '"$WINDIR\explorer.exe" "$LOCALAPPDATA\` + product.WindowsData + `\bin\` + product.ID + `-settings.exe"'`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("setup.nsi 沒有 %s", want)
+		}
+	}
+	if strings.Contains(body, "MUI_FINISHPAGE_RUN_NOTCHECKED") {
+		t.Error("預設要勾選")
 	}
 }

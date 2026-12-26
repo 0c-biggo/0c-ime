@@ -156,6 +156,7 @@ impl Elements {
         }
         let element = &self.element;
         let items: Vec<String> = message.candidates.iter().map(|c| c.text.clone()).collect();
+        // 沒有反白（-1）時報第一個：介面沒有「沒有選取」，行列與大易這時按空白或方向鍵也是先反白第一個。
         let selection = message.highlight.clamp(0, message.candidates.len() as i64 - 1) as u32;
         let mut changed = 0;
         if *element.items.borrow() != items {
@@ -339,10 +340,12 @@ mod tests {
         assert!(elements.present(&two(1), None));
         assert_eq!(host.updated.get(), 2);
         assert_eq!(elements.element.flags.get(), TF_CLUIE_SELECTION);
+        assert!(elements.present(&two(-1), None));
+        assert_eq!(elements.element.selection.get(), 0, "沒有反白");
         // 換頁（清單內容變了）。
         elements.element.flags.set(0);
         assert!(elements.present(&candidates(), None));
-        assert_eq!(host.updated.get(), 3);
+        assert_eq!(host.updated.get(), 4);
         assert_ne!(elements.element.flags.get() & TF_CLUIE_STRING, 0);
         // 只剩補全提示：結束元件，一般程式照常畫提示。
         assert!(elements.present(&UiMessage { show: true, suggestion: "格".into(), ..Default::default() }, None));

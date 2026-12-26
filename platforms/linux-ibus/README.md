@@ -79,9 +79,11 @@ go test ./cmd/0c-ibus
 
 排錯時以 `systemctl --user set-environment ZC_IBUS_DEBUG=1` 後重新啟動 IBus，engine 把收到的方法名稱與欄位類型（不含按鍵與文字）寫到 `$XDG_RUNTIME_DIR/0c/ibus-debug.log`；ibus-daemon 把元件的 stderr 接到 /dev/null。
 
-### 靈犀字根（倉頡與速成）
+### 靈犀字根
 
-`go build -tags zigen -o 0c-zigen-ibus ./cmd/0c-ibus` 建出靈犀字根的外殼，元件是 `org.biggo.zigen.IBus`，engine 是 `0c-cangjie` 與 `0c-quick`，名稱同 Fcitx5 的登記檔。引擎不支援或資料包缺少詞庫時，按鍵原樣交給應用程式，頂列顯示「！」、選單寫「倉頡無法使用」，不會改用注音代打；引擎換好後下一個按鍵就恢復。
+`go build -tags zigen -o 0c-zigen-ibus ./cmd/0c-ibus` 建出靈犀字根的外殼，元件是 `org.biggo.zigen.IBus`，engine 是 `0c-cangjie`、`0c-quick`、`0c-array`、`0c-dayi`、`0c-lingmi` 與 `0c-table`，名稱同 Fcitx5 的登記檔。引擎不支援或資料包缺少詞庫時，按鍵原樣交給應用程式，頂列顯示「！」、選單寫「倉頡無法使用」，不會改用注音代打；引擎換好後下一個按鍵就恢復。靈米與自訂碼表還沒有碼表時按鍵同樣放行，選單寫要到「靈犀字根設定」匯入，每次切過來也在輸入框旁說明一次。這兩種的 `rank` 是 0：IBus 自己的面板第一次啟動時，會把符合語言、`rank` 大於 0 的 engine 都加進清單。
+
+設定程式用 `0c-zigen-ibus sources`、`add-source <engine>` 與 `remove-source <engine>` 查詢、加入與移除。GNOME 與 Cinnamon 改桌面的輸入來源；其他桌面看 IBus 自己的清單（`preload-engines`），加入時請使用者到「IBus 偏好設定」加，移除則直接改。只剩一種時換成鍵盤，不留空清單。
 
 和 Fcitx5 的差別只有一項：倉頡碼還沒選字就換輸入法或切換視窗時，碼會清掉、不送出字。IBus 在這時只能把組字區原樣送出或清掉，而組字區是碼（竹手戈）；未打完的注音也是這樣處理（#322）。速成的組字區已經是字，照常送出。
 

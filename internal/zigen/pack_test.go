@@ -1,9 +1,11 @@
 package zigen
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,6 +32,61 @@ func TestShippedTable(t *testing.T) {
 		if full[c.char][0] != c.full || quick[c.char][0] != c.short {
 			t.Errorf("%c：倉頡 %v 速成 %v", c.char, full[c.char], quick[c.char])
 		}
+	}
+}
+
+// 五代的碼只補三代沒有的，字都在三代的碼表裡。
+func TestShippedFifth(t *testing.T) {
+	var tables []map[rune][]string
+	for _, name := range []string{"cangjie3.tsv", "cangjie5.tsv"} {
+		raw, err := os.ReadFile(filepath.Join(source, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes, err := ReadTable(raw)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		tables = append(tables, codes)
+	}
+	third, fifth := tables[0], tables[1]
+	for r, codes := range fifth {
+		for _, c := range codes {
+			if len(third[r]) == 0 || slices.Contains(third[r], c) {
+				t.Errorf("%c %s：三代 %v", r, c, third[r])
+			}
+		}
+	}
+	for r, want := range map[rune]string{'拿': "orq", '應': "iogp", '昨': "aos", '塊': "ghui", '面': "mwsl", '非': "lmsy", '鬼': "hui"} {
+		if !slices.Contains(third[r], want) && !slices.Contains(fifth[r], want) {
+			t.Errorf("%c 打不出五代的 %s：三代 %v、五代 %v", r, want, third[r], fifth[r])
+		}
+	}
+}
+
+// 節的五代碼是三代的卯。卯比較少用，但原本就在這個碼，仍排前面。
+func TestCharsKeepsThirdFirst(t *testing.T) {
+	words := []lexicon.Entry{{Surface: "節"}, {Surface: "卯"}, {Surface: "郎"}, {Surface: "假"}}
+	probs := map[string]float64{"節": 0.4, "卯": 0.001, "郎": 0.5, "假": 0.2}
+	third := map[rune][]string{'節': {"hail"}, '卯': {"hhsl"}, '郎': {"iinl"}, '假': {"orye"}, '𠨍': {"hhsl"}}
+	fifth := map[rune][]string{'節': {"hhsl"}, '郎': {"hhsl"}, '假': {"orse"}}
+	order := map[string][]lexicon.Entry{}
+	for _, e := range Chars(words, third, fifth, func(w string) float64 { return probs[w] }) {
+		order[string(e.Reading[0])] = append(order[string(e.Reading[0])], e)
+	}
+	list := order["hhsl"]
+	slices.SortFunc(list, func(a, b lexicon.Entry) int { return cmp.Compare(float32(b.PRW), float32(a.PRW)) }) // 詞庫存 float32
+	got := ""
+	for i, e := range list {
+		if got += e.Surface; i > 0 && float32(e.PRW) == float32(list[i-1].PRW) {
+			t.Errorf("%s 與前一個字分不出先後", e.Surface)
+		}
+	}
+	if got != "卯𠨍郎節" {
+		t.Errorf("hhsl 的順序是 %s", got)
+	}
+	if a, b := order["orse"][0].PRW, order["orye"][0].PRW; a != b {
+		t.Errorf("沒有撞碼時權重應相同：%v、%v", a, b)
 	}
 }
 

@@ -384,6 +384,11 @@ static double portion(const zc_personal *p, const blob *v, double total, zc_entr
 
 double zc_probability(const zc_personal *p, zc_entry left, zc_entry w,
                       double uni, double bi, bool specific, double *prior) {
+    if (p && p->start_mu && left.bytes==3 && !memcmp(left.surface,"<s>",3)) {
+        double start=p->start_mu*bi+(1-p->start_mu)*uni;
+        if (prior) *prior = start;
+        return start;
+    }
     if (prior) *prior = zc_model_prob(p,uni,bi);
     if (!zc_adapted(p)) return zc_model_prob(p,uni,bi);
     double cu = number(wordval(p,UNI,w));

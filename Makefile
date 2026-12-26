@@ -39,7 +39,7 @@ test-upgrade:
 test-sim:
 	go test -count=1 -timeout 60m -run TestSimulated ./internal/autoupdate/ -sim.seeds=300 -sim.days=21
 
-# 建哪一套輸入法（internal/product）：預設是靈犀注音，PRODUCT=zigen 是靈犀字根（倉頡與速成）。輸出目錄分開，物件不混用。
+# 建哪一套輸入法（internal/product）：預設是靈犀注音，PRODUCT=zigen 是靈犀字根。輸出目錄分開，物件不混用。
 PRODUCT ?=
 ifneq ($(filter-out zigen,$(PRODUCT)),)
 $(error PRODUCT 只能是空的（靈犀注音）或 zigen（靈犀字根）)
@@ -99,7 +99,7 @@ NATIVE_HOST = internal/nativedata/files.c internal/nativeneural/worker.c interna
 NATIVE_HOST_FLAGS = $(NATIVE_FLAGS) -D_FILE_OFFSET_BITS=64 $(NATIVE_JSON_FLAGS) $(PRODUCT_CPPFLAGS) -UNDEBUG -Icore/native -Iinternal/nativeneural -Iinternal/nativedata
 
 NATIVE_USER = internal/nativeuser/writer.c internal/nativeuser/user_file.c internal/nativeuser/save_schedule.c
-NATIVE_IPC = internal/nativeipc/api.c internal/nativeipc/service.c internal/nativeipc/settings.c internal/nativeipc/ipc.c internal/nativeipc/request.c internal/nativeipc/vocab.c internal/nativeipc/vocab_edit.c internal/nativeipc/vocab_learning.c internal/nativeipc/vocab_query.c internal/nativeipc/snapshot.c internal/nativeipc/unix.c
+NATIVE_IPC = internal/nativeipc/api.c internal/nativeipc/service.c internal/nativeipc/settings.c internal/nativeipc/table.c internal/nativeipc/ipc.c internal/nativeipc/request.c internal/nativeipc/vocab.c internal/nativeipc/vocab_edit.c internal/nativeipc/vocab_learning.c internal/nativeipc/vocab_query.c internal/nativeipc/snapshot.c internal/nativeipc/unix.c
 NATIVE_SERVICE = $(NATIVE_IPC) $(NATIVE_USER) $(wildcard internal/nativeuser/*.h internal/nativeipc/*.h internal/nativedata/*.h) $(NATIVE_DATA) internal/nativedata/files.c internal/nativeneural/digest.c internal/nativeneural/digest.h $(NATIVE_LIB)
 NATIVE_VERSION ?= dev
 native-api:

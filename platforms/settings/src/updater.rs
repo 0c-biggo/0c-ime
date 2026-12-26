@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -227,13 +228,78 @@ pub fn personal_args(action: &str) -> Result<(Vec<String>, u64), String> {
     }
 }
 
-/// 「倉頡與速成」（#433）：查詢，或加入其中一種。加入時 macOS 可能等使用者回答系統的詢問，逾時放寬到 120 秒。
-pub fn input_methods_args(add: Option<&str>) -> Result<(Vec<String>, u64), String> {
-    match add {
-        None => Ok((vec!["input-methods".to_string()], 20)),
-        Some(kind @ ("cangjie" | "quick")) => Ok((vec!["input-methods".to_string(), "add".to_string(), kind.to_string()], 120)),
-        Some(_) => Err("未知的輸入法".to_string()),
+/// 總覽的「輸入法」（#433、#463）：不帶 action 時查詢，否則加入或移除其中一種。macOS 加入時可能等使用者回答系統的詢問，逾時放寬到 120 秒。
+pub fn input_methods_args(action: Option<&str>, kind: Option<&str>) -> Result<(Vec<String>, u64), String> {
+    let mut out = vec!["input-methods".to_string()];
+    match (action, kind) {
+        (None, None) => Ok((out, 20)),
+        (Some(action @ ("add" | "remove")), Some(kind @ ("cangjie" | "quick" | "array" | "dayi" | "lingmi" | "table"))) => {
+            out.extend([action.to_string(), kind.to_string()]);
+            Ok((out, 120))
+        }
+        _ => Err("未知的輸入法".to_string()),
     }
+}
+
+/// 靈米與自訂碼表（#463，docs/zigen-tables.md）。
+fn table_kind(kind: &str) -> Result<String, String> {
+    match kind {
+        "lingmi" | "table" => Ok(kind.to_string()),
+        _ => Err("未知的碼表".to_string()),
+    }
+}
+
+/// 查詢匯入的碼表，或刪除其中一份。刪除會先移出系統的輸入法清單、再請引擎交接（最多 40 秒），逾時放寬。
+pub fn tables_args(delete: Option<&str>) -> Result<(Vec<String>, u64), String> {
+    let mut out = vec!["tables".to_string()];
+    match delete {
+        None => Ok((out, 20)),
+        Some(kind) => {
+            out.extend(["delete".to_string(), table_kind(kind)?]);
+            Ok((out, 120))
+        }
+    }
+}
+
+/// 匯入碼表。source 是 file（value 為系統檔案對話框選的路徑）、url（value 為使用者貼的網址）或 installed（只有靈米，不帶 value）。
+/// 逾時要蓋過 0c-update 自己的上限：下載 2 分鐘、交接 40 秒，macOS 加入時再等兩次詢問。
+pub fn table_import_args(kind: &str, source: &str, value: Option<&str>) -> Result<(Vec<String>, u64), String> {
+    let mut out = vec!["tables".to_string(), "import".to_string(), table_kind(kind)?];
+    match (source, value) {
+        ("installed", None) if kind == "lingmi" => out.push("--installed".to_string()),
+        ("file", Some(path)) => out.extend(["--file".to_string(), table_file(kind, path)?]),
+        ("url", Some(url)) => out.extend(["--url".to_string(), table_url(url)?]),
+        _ => return Err("未知的匯入方式".to_string()),
+    }
+    Ok((out, if source == "url" { 300 } else { 180 }))
+}
+
+/// 碼表檔可以用的副檔名：靈米另外收行易的 .tab。檔案對話框也用這一份。
+pub fn table_extensions(kind: &str) -> Result<&'static [&'static str], String> {
+    Ok(if table_kind(kind)? == "lingmi" { &["cin", "tab"] } else { &["cin"] })
+}
+
+fn table_file(kind: &str, path: &str) -> Result<String, String> {
+    let allowed = table_extensions(kind)?;
+    let ext = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if path.len() > 4096 || path.chars().any(char::is_control) || !Path::new(path).is_absolute() {
+        return Err("檔案的路徑不正確".to_string());
+    }
+    if !allowed.contains(&ext.as_str()) {
+        return Err(format!("請選 {} 檔。", allowed.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(" 或 ")));
+    }
+    Ok(path.to_string())
+}
+
+fn table_url(url: &str) -> Result<String, String> {
+    let url = url.trim();
+    let Some(rest) = url.get(..8).filter(|p| p.eq_ignore_ascii_case("https://")).map(|_| &url[8..]) else {
+        return Err("網址要以 https:// 開頭。".to_string());
+    };
+    if url.len() > 2048 || rest.is_empty() || rest.starts_with('/') || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("網址格式不正確。".to_string());
+    }
+    Ok(url.to_string())
 }
 
 /// 更新頁的「更新方式」下拉選單（#340）：只接受 0c-update mode 的三個值 auto（自動更新）／ask（下載後詢問）／manual（手動更新）。
@@ -333,11 +399,23 @@ pub fn parse_output(stdout: &[u8], stderr: &[u8], code: Option<i32>) -> Result<V
 
 /// 執行 0c-update 並等它結束；超過 timeout 就強制結束它。stdout 與 stderr 各用一條執行緒讀，避免管線塞滿卡死。
 pub fn run_blocking(updater: &Path, args: &[String], timeout: Duration) -> Result<Value, String> {
-    run_with_input(updater, args, None, timeout)
+    run(updater, args, None, timeout, None)
 }
 
 /// 同 run_blocking，另外把 input 寫進標準輸入（vocab request 的 JSON 指令），寫完就關閉。
 pub fn run_with_input(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration) -> Result<Value, String> {
+    run(updater, args, input, timeout, None)
+}
+
+/// 同 run_blocking；cancel 變成真時強制結束它，結果是 CANCELLED。
+pub fn run_cancellable(updater: &Path, args: &[String], timeout: Duration, cancel: &AtomicBool) -> Result<Value, String> {
+    run(updater, args, None, timeout, Some(cancel))
+}
+
+/// 使用者取消時的錯誤；畫面用它分辨取消與失敗。
+pub const CANCELLED: &str = "cancelled";
+
+fn run(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration, cancel: Option<&AtomicBool>) -> Result<Value, String> {
     let mut command = Command::new(updater);
     let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
     command.args(args).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -367,10 +445,11 @@ pub fn run_with_input(updater: &Path, args: &[String], input: Option<Vec<u8>>, t
         buf
     });
     let deadline = Instant::now() + timeout;
+    let cancelled = || cancel.is_some_and(|c| c.load(Ordering::SeqCst));
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() >= deadline => {
+            Ok(None) if cancelled() || Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
@@ -385,6 +464,7 @@ pub fn run_with_input(updater: &Path, args: &[String], input: Option<Vec<u8>>, t
         let _ = writer.join();
     }
     match status {
+        None if cancelled() => Err(CANCELLED.to_string()),
         None => Err(format!("{} 執行逾時（超過 {} 秒）", product::program("update"), timeout.as_secs())),
         Some(status) => parse_output(&stdout, &stderr, status.code()),
     }
@@ -521,7 +601,7 @@ mod tests {
     /// 測試平行執行時，別的執行緒 fork 的瞬間會短暫握著剛寫好的腳本的寫入端，exec 會得到 ETXTBSY；
     /// 這是測試自己造成的競態，重試即可。
     #[cfg(unix)]
-    fn run(updater: &Path, args: &[String], timeout: Duration) -> Result<Value, String> {
+    fn retry(updater: &Path, args: &[String], timeout: Duration) -> Result<Value, String> {
         for _ in 0..40 {
             match run_blocking(updater, args, timeout) {
                 Err(e) if e.contains("Text file busy") => std::thread::sleep(Duration::from_millis(25)),
@@ -678,11 +758,11 @@ mod tests {
     fn runs_the_updater_with_exact_arguments_and_parses_its_json() {
         let dir = temp("run");
         let updater = script(&dir, "0c-update", r#"printf '{"ok":true,"args":"%s|%s|%s"}\n' "$1" "$2" "$3""#);
-        let value = run(&updater, &strings(&["set", "-json", "-apply"]), Duration::from_secs(5)).unwrap();
+        let value = retry(&updater, &strings(&["set", "-json", "-apply"]), Duration::from_secs(5)).unwrap();
         assert_eq!(value["args"], "set|-json|-apply");
         // 結束碼 1 但輸出契約錯誤文件：照樣交給前端。
         let failing = script(&dir, "fails", r#"echo '{"schema":1,"ok":false,"error":{"code":"busy"}}'; exit 1"#);
-        assert_eq!(run(&failing, &[], Duration::from_secs(5)).unwrap()["error"]["code"], "busy");
+        assert_eq!(retry(&failing, &[], Duration::from_secs(5)).unwrap()["error"]["code"], "busy");
     }
 
     #[cfg(unix)]
@@ -691,9 +771,38 @@ mod tests {
         let dir = temp("timeout");
         let hung = script(&dir, "0c-update", "exec sleep 30");
         let start = Instant::now();
-        let error = run(&hung, &[], Duration::from_millis(300)).unwrap_err();
+        let error = retry(&hung, &[], Duration::from_millis(300)).unwrap_err();
         assert!(error.contains("逾時"), "{error}");
         assert!(start.elapsed() < Duration::from_secs(5), "逾時後要立刻結束它，不能等到它自己結束");
+    }
+
+    /// 取消匯入：馬上結束子行程，而且分得出是取消、不是失敗。
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_run_kills_the_updater() {
+        let dir = temp("cancel");
+        let pid = dir.join("pid");
+        let slow = script(&dir, "0c-update", &format!("echo $$ > '{}'; exec sleep 30", pid.display()));
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let (flag, wait) = (cancel.clone(), pid.clone());
+        let stopper = thread::spawn(move || {
+            while fs::read_to_string(&wait).map_or(true, |t| t.trim().is_empty()) {
+                thread::sleep(Duration::from_millis(10));
+            }
+            flag.store(true, Ordering::SeqCst);
+        });
+        let start = Instant::now();
+        let error = loop {
+            match run_cancellable(&slow, &[], Duration::from_secs(20), &cancel).unwrap_err() {
+                e if e.contains("Text file busy") => thread::sleep(Duration::from_millis(25)),
+                e => break e,
+            }
+        };
+        stopper.join().unwrap();
+        assert_eq!(error, CANCELLED);
+        assert!(start.elapsed() < Duration::from_secs(10));
+        let alive = Command::new("kill").args(["-0", fs::read_to_string(&pid).unwrap().trim()]).stderr(Stdio::null()).status().unwrap();
+        assert!(!alive.success(), "取消後子行程還在執行");
     }
 
     #[cfg(unix)]
@@ -701,7 +810,7 @@ mod tests {
     fn large_output_does_not_deadlock_the_pipe() {
         let dir = temp("large");
         let big = script(&dir, "0c-update", r#"i=0; printf '{"pad":"'; while [ $i -lt 2000 ]; do printf 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'; i=$((i+1)); done; printf '"}\n'"#);
-        let value = run(&big, &[], Duration::from_secs(10)).unwrap();
+        let value = retry(&big, &[], Duration::from_secs(10)).unwrap();
         assert_eq!(value["pad"].as_str().unwrap().len(), 2000 * 64);
     }
 
@@ -869,12 +978,59 @@ mod tests {
     }
 
     #[test]
-    fn input_methods_args_query_or_add_two_kinds() {
-        assert_eq!(input_methods_args(None).unwrap(), (strings(&["input-methods"]), 20));
-        assert_eq!(input_methods_args(Some("cangjie")).unwrap(), (strings(&["input-methods", "add", "cangjie"]), 120));
-        assert_eq!(input_methods_args(Some("quick")).unwrap(), (strings(&["input-methods", "add", "quick"]), 120));
-        for bad in ["", "zhuyin", "boshiamy", "-json", "quick cangjie", "Quick"] {
-            assert!(input_methods_args(Some(bad)).is_err(), "{bad:?}");
+    fn input_methods_args_query_add_or_remove_known_kinds() {
+        assert_eq!(input_methods_args(None, None).unwrap(), (strings(&["input-methods"]), 20));
+        for action in ["add", "remove"] {
+            for kind in ["cangjie", "quick", "array", "dayi", "lingmi", "table"] {
+                assert_eq!(input_methods_args(Some(action), Some(kind)).unwrap(), (strings(&["input-methods", action, kind]), 120));
+            }
+            for bad in ["", "zhuyin", "boshiamy", "-json", "quick cangjie", "Quick", "array30"] {
+                assert!(input_methods_args(Some(action), Some(bad)).is_err(), "{action} {bad:?}");
+            }
+            assert!(input_methods_args(Some(action), None).is_err());
+        }
+        assert!(input_methods_args(None, Some("quick")).is_err());
+        assert!(input_methods_args(Some("delete"), Some("quick")).is_err());
+    }
+
+    #[test]
+    fn tables_args_query_or_delete_known_kinds() {
+        assert_eq!(tables_args(None).unwrap(), (strings(&["tables"]), 20));
+        assert_eq!(tables_args(Some("lingmi")).unwrap(), (strings(&["tables", "delete", "lingmi"]), 120));
+        assert_eq!(tables_args(Some("table")).unwrap().0, strings(&["tables", "delete", "table"]));
+        for bad in ["", "cangjie", "array", "dayi", "../lingmi", "-h", "lingmi table"] {
+            assert!(tables_args(Some(bad)).is_err(), "{bad:?}");
+            assert!(table_import_args(bad, "url", Some("https://example.com/a.cin")).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn table_import_takes_one_checked_source() {
+        assert_eq!(table_import_args("lingmi", "installed", None).unwrap().0, strings(&["tables", "import", "lingmi", "--installed"]));
+        assert!(table_import_args("table", "installed", None).is_err());
+        for (source, value) in [("installed", Some("x")), ("file", None), ("url", None), ("", None), ("--url", Some("https://a/b"))] {
+            assert!(table_import_args("lingmi", source, value).is_err(), "{source:?} {value:?}");
+        }
+
+        let root = if cfg!(windows) { "C:\\碼 表\\" } else { "/home/u/碼 表/" };
+        for name in ["liu.cin", "LIU-UNI.TAB", "a;b $(x).cin", "-x.cin"] {
+            let path = format!("{root}{name}");
+            assert_eq!(table_import_args("lingmi", "file", Some(&path)).unwrap().0, strings(&["tables", "import", "lingmi", "--file", &path]));
+        }
+        assert_eq!(table_import_args("table", "file", Some(&format!("{root}liu-uni.tab"))).unwrap_err(), "請選 .cin 檔。");
+        assert_eq!(table_import_args("lingmi", "file", Some(&format!("{root}liu.zip"))).unwrap_err(), "請選 .cin 或 .tab 檔。");
+        for bad in ["".to_string(), "liu.cin".to_string(), "--url".to_string(), format!("{root}a\nb.cin"), format!("{root}{}.cin", "x".repeat(4096))] {
+            assert!(table_import_args("lingmi", "file", Some(&bad)).is_err(), "{bad:?}");
+        }
+
+        let url = "https://example.com/%E7%A2%BC/liu.cin?raw=1#x";
+        assert_eq!(table_import_args("table", "url", Some(&format!("  {url}\n"))).unwrap(), (strings(&["tables", "import", "table", "--url", url]), 300));
+        assert!(table_import_args("table", "url", Some("HTTPS://example.com/表.cin")).is_ok());
+        for bad in ["", "http://example.com/a.cin", "example.com/a.cin", "file:///etc/passwd", "碼表網址在這裡面"] {
+            assert_eq!(table_import_args("table", "url", Some(bad)).unwrap_err(), "網址要以 https:// 開頭。", "{bad:?}");
+        }
+        for bad in ["https://".to_string(), "https:///a".to_string(), "https://a.b/c d.cin".to_string(), "https://a.b/c\u{7}".to_string(), format!("https://a.b/{}", "x".repeat(2048))] {
+            assert_eq!(table_import_args("table", "url", Some(&bad)).unwrap_err(), "網址格式不正確。", "{bad:?}");
         }
     }
 

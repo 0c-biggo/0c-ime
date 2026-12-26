@@ -30,9 +30,10 @@ class Box:
 
     def __init__(self, name):
         self.ctx = bus.create_input_context(name)
-        self.preedit, self.candidates, self.highlight, self.text, self.passed, self.mode = '', [], -1, '', [], ''
+        self.preedit, self.candidates, self.highlight, self.text, self.passed, self.mode, self.aux = '', [], -1, '', [], '', ''
         for signal, handler in (('commit-text', self._commit), ('update-preedit-text', self._preedit), ('hide-preedit-text', self._hide),
                                 ('update-lookup-table', self._table), ('hide-lookup-table', self._hide_table),
+                                ('update-auxiliary-text', self._aux), ('hide-auxiliary-text', self._hide_aux),
                                 ('register-properties', self._props), ('update-property', self._prop)):
             self.ctx.connect(signal, handler)
         self.ctx.set_capabilities(IBus.Capabilite.PREEDIT_TEXT | IBus.Capabilite.AUXILIARY_TEXT | IBus.Capabilite.LOOKUP_TABLE
@@ -55,6 +56,12 @@ class Box:
 
     def _hide_table(self, ctx):
         self.candidates = []
+
+    def _aux(self, ctx, text, visible):
+        self.aux = text.get_text() if visible else ''
+
+    def _hide_aux(self, ctx):
+        self.aux = ''
 
     def _props(self, ctx, props):
         i = 0
@@ -111,6 +118,10 @@ def main():
         report['checks'].append(name)
         return name
     try:
+        names = {e.get_name(): e.get_longname() for e in bus.list_engines()}
+        for engine, name in (('0c-cangjie', '靈犀倉頡'), ('0c-quick', '靈犀速成'), ('0c-array', '靈犀行列'), ('0c-dayi', '靈犀大易'), ('0c-lingmi', '靈米'), ('0c-table', '靈犀自訂碼表')):
+            if names.get(step(engine)) != name:
+                raise RuntimeError(f'IBus 列出的 {engine} 是 {names.get(engine)!r}')
         box, other = Box('zigen_probe'), Box('zigen_probe_other')
         box.focus()
         if sys.argv[1:] == ['unavailable']:
@@ -120,8 +131,14 @@ def main():
             if not box.mode.startswith('倉頡'):
                 raise RuntimeError(f'頂列是 {box.mode!r}')
             rules.quick(box, step)
+            rules.array(box, step)
+            rules.dayi(box, step)
             # 倉頡的組字區是碼，不是字；IBus 失焦時只能原樣送出或清掉，所以清掉（preeditMode）。
             rules.switching(box, other, step, left='')
+            rules.no_table(box, step)
+            box.use('0c-table'); box.press('a')
+            if box.mode != '靈犀自訂碼表沒有可用的碼表，請到「靈犀字根設定」匯入':
+                raise RuntimeError(f'頂列是 {box.mode!r}')
         report['passed'] = True
     finally:
         print(json.dumps(report, ensure_ascii=False, indent=1))

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/internal/sessiontest"
 )
@@ -276,5 +277,23 @@ func TestPinyinBoxesShareCharacterFrequency(t *testing.T) {
 		if got := s.typeKeys("hao").Text(); got != want {
 			t.Errorf("組字 %q，應為 %q", got, want)
 		}
+	}
+}
+
+// 微軟參考的反引號前導：下一個字母打全形，不當成拼音，之後照常打字。
+func TestPinyinMicrosoftBacktickLetter(t *testing.T) {
+	p, ok := inputstyle.Get("microsoft")
+	if !ok {
+		t.Fatal("沒有微軟參考")
+	}
+	for keys, want := range map[string]string{"`a": "ａ", "`ani3": "ａ你", "ni3`a": "你ａ", "ni3`ani3": "你ａ你", "`,ni3": "，你"} {
+		if got := openStyledBox(t, sessiontest.Pinyin, ipcPinyinLayout, p).typeKeys(keys).Text(); got != want {
+			t.Errorf("%q → %q，應為 %q", keys, got, want)
+		}
+	}
+	s := openStyledBox(t, sessiontest.Pinyin, ipcPinyinLayout, p)
+	s.typeKeys("ni3`")
+	if snap := s.key(proto.KeyBackspace); snap.Text() != "你" {
+		t.Errorf("退格取消反引號：%q", snap.Text())
 	}
 }

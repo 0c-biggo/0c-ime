@@ -58,6 +58,7 @@ func quickPack(t *testing.T, probs map[string]float64) string {
 	t.Helper()
 	codes := map[rune][]string{
 		'你': {"of"}, '好': {"vd"}, '她': {"vd"}, '世': {"pt"}, '界': {"wl"}, '日': {"a"}, '曰': {"a"}, '明': {"ab"}, '他': {"od"},
+		'我': {"hi"}, '得': {"hi"}, '很': {"hv"},
 	}
 	for i, c := range quickPage {
 		codes[c] = []string{"zz"}
@@ -72,6 +73,10 @@ func quickPack(t *testing.T, probs map[string]float64) string {
 	var words []lexicon.Entry
 	sys := lm.NewMem()
 	for w, p := range probs {
+		if left, right, ok := strings.Cut(w, " "); ok { // 「前詞 後詞」是詞對的機率
+			sys.SetBi(left, right, p)
+			continue
+		}
 		words = append(words, lexicon.Entry{Surface: w})
 		sys.SetUni(w, p)
 	}
@@ -126,6 +131,19 @@ func (s *sessionBox) wantText(want string) {
 	if got := s.last.Text(); got != want {
 		s.engine.Fatalf("組字 %q，應為 %q", got, want)
 	}
+}
+
+// 「我」「得」同碼。「得很好」比「我很好」常見，但「得」很少在句首，不能把「我很好」改成「得很好」。
+func TestQuickSentenceStart(t *testing.T) {
+	probs := quickWords()
+	for w, p := range map[string]float64{
+		"<s>": 1e-8, "我": 5e-3, "得": 8e-4, "很": 1.6e-3, "很好": 9e-5, "<s> 我": 1.7e-3, "<s> 得": 6e-5, "得 很好": 8e-3, "我 很好": 3e-4,
+	} {
+		probs[w] = p
+	}
+	s := quickSessionWith(t, "0c", 0, probs)
+	s.typeKeys("hihvvd")
+	s.wantText("我很好")
 }
 
 func TestQuickPicksWordsFromWholeSentence(t *testing.T) {

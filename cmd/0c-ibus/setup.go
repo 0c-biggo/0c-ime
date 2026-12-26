@@ -97,10 +97,14 @@ func withEngine(cur, layout, engine string) string {
 
 func withoutSource(cur string) string {
 	for _, m := range product.InputMethods {
-		source := inputSource(m.IBus)
-		for _, old := range []string{", " + source, source + ", ", source} {
-			cur = strings.ReplaceAll(cur, old, "")
-		}
+		cur = withoutItem(cur, inputSource(m.IBus))
+	}
+	return cur
+}
+
+func withoutItem(cur, item string) string {
+	for _, old := range []string{", " + item, item + ", ", item} {
+		cur = strings.ReplaceAll(cur, old, "")
 	}
 	return cur
 }
@@ -153,7 +157,7 @@ func register(want map[string]bool) error {
 	for _, n := range restartIBus(home, true) {
 		fmt.Println(n)
 	}
-	if !product.Zigen { // 倉頡、速成由使用者在設定程式選要加哪一種
+	if !product.Zigen { // 靈犀字根由使用者在設定程式選要加哪一種
 		addSource()
 	}
 	fmt.Print("已登錄" + product.Name + "到 IBus。")

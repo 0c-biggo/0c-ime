@@ -17,7 +17,7 @@ import (
 
 // commitShown 送出 text；送不出 text 時不提交並回 false（沒打完的音節可能已經補完，和送出前一樣）。
 func (s *Session) commitShown(text string) (string, bool) {
-	if text == "" || len(s.locks) > 0 || s.cand != nil || s.english || s.mixed.raw != "" || len(s.syls) == 0 {
+	if text == "" || len(s.locks) > 0 || s.cand != nil || s.english || s.mixed.raw != "" || len(s.syls) == 0 && !s.pinyinPending() {
 		return "", false
 	}
 	s.finishUntoned()

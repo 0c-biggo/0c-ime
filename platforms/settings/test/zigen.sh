@@ -15,7 +15,7 @@ engine() { # 啟動引擎，等它可以連線
   wait_for 10 test -S "$XDG_RUNTIME_DIR/$ENGINE_SOCKET"
 }
 engine
-# 裝了 Fcitx5 但還沒執行的電腦：更新器讀寫這個帳號的 Fcitx5 profile（還沒有 profile，兩種都沒加入）。
+# 裝了 Fcitx5 但還沒執行的電腦：更新器讀寫這個帳號的 Fcitx5 profile（還沒有 profile，一種都沒加入）。
 mkdir -p /tmp/fcitx-bin; printf '#!/bin/sh\n' > /tmp/fcitx-bin/fcitx5; chmod +x /tmp/fcitx-bin/fcitx5
 PATH=/tmp/fcitx-bin:$PATH
 PROFILE=$(home_of zigen)/.config/fcitx5/profile
@@ -46,7 +46,7 @@ stop_app
 launch zigen candidates
 if window_up; then
   ready
-  tabs $((NAV + 5)); press space # 選字排列、看整頁、選字鍵、每頁候選數、依前文選字
+  tabs $((NAV + 8)); press space # 選字排列、看整頁、每頁候選數、打錯字根時提示、候選窗的空白鍵、候選方向鍵、選字鍵、依前文選字
   check "依前文選字可關閉" grep -q '"document_context": false' "$(settings_of zigen)"
   check "套用後引擎已交接退出" wait_for 10 bash -c "! kill -0 $SERVER_PID 2>/dev/null"
   engine
@@ -55,7 +55,21 @@ if window_up; then
   check "第二個實例很快結束（單一實例）" test "$second,$(app_windows | wc -l)" = 0,1
 else bad "candidates 視窗沒有出現"; cat /tmp/app-zigen-candidates.log; fi
 stop_app
+
+# ---- 「大易」那一組：六個鍵改打地址，引擎照新的執行 ----
+launch zigen keyboard
+if window_up; then
+  ready
+  tabs $((NAV + 8)); press Right # Ctrl＋標點、標點寬度、自動加空格、Emoji 選單、將 = 放在第一項、標點操作、Shift＋空白、大易的鍵
+  check "大易的鍵改成地址" grep -q '"dayi_address": true' "$(settings_of zigen)"
+  sleep .5; window_shot zigen-dayi-keys
+  check "套用後引擎已交接退出（大易）" wait_for 10 bash -c "! kill -0 $SERVER_PID 2>/dev/null"
+  engine
+  check "重新啟動的引擎打地址" test "$(item dayi-keys running),$(item dayi-keys pending)" = address,false
+else bad "keyboard 視窗沒有出現"; cat /tmp/app-zigen-keyboard.log; fi
+stop_app
 kill "$SERVER_PID" 2>/dev/null
 
-# ---- 總覽的「倉頡與速成」 ----
+# ---- 總覽的「輸入法」：加入與移除，再來是匯入碼表 ----
 . "$(dirname "$0")/input-methods.sh"
+. "$(dirname "$0")/tables.sh"

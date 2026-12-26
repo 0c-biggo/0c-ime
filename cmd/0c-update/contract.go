@@ -164,6 +164,8 @@ type features struct {
 	Profiles bool `json:"profiles"`
 	// InputMethods：0c-update input-methods（#433，只有靈犀字根）；設定程式看到它才在總覽列「倉頡與速成」。
 	InputMethods bool `json:"input_methods,omitempty"`
+	// Tables：0c-update tables（#463，只有靈犀字根）；設定程式看到它才顯示匯入碼表。
+	Tables bool `json:"tables,omitempty"`
 	// 引擎服務（#120，只在 status -json）：是否常駐（0.2.0 起恆為 true）、定義是否存在（installed／absent）與服務管理員的狀態。
 	EngineService      bool   `json:"engine_service,omitempty"`
 	EngineServiceState string `json:"engine_service_state,omitempty"`
@@ -173,7 +175,7 @@ type features struct {
 func featuresOf() features {
 	f := features{UpdateMode: true, UpdateNotes: true}
 	if product.Zigen {
-		f.InputMethods = true
+		f.InputMethods, f.Tables = true, true
 		return f
 	}
 	f.Vocab, f.PersonalReset, f.Models, f.Profiles = true, true, true, true
@@ -253,6 +255,12 @@ func runningValues(info map[string]string) map[string]string {
 		}
 	case "false":
 		out["shift-symbol-halfwidth"] = "off"
+	}
+	switch info["dayi_address"] { // 只有靈犀字根的引擎回報
+	case "true":
+		out["dayi-keys"] = "address"
+	case "false":
+		out["dayi-keys"] = "punctuation"
 	}
 	switch info["cjk_latin_space"] { // #273
 	case "true":

@@ -21,7 +21,7 @@ const (
 	Close      = "close"      // 關閉候選，保留組字
 	Accept     = "accept"     // 接受 Tab 補全
 	Complete   = "complete"   // Word：接受補全（觸控：候選列上的補全詞）；未打完的注音先不打聲調就完成，補全仍是 Word 才接受
-	Commit     = "commit"     // 外殼替使用者結束組字（失焦、換輸入法等）：送出已組好的字，未打完的注音不送（#322）；帶 Word（觸控）時送出外殼畫面上的這句，解出來不同時照這串字重新斷詞，對不齊就不送（Handled false）
+	Commit     = "commit"     // 外殼替使用者結束組字（失焦、換輸入法等）：送出已組好的字，未打完的注音不送（#322）；帶 Word（觸控）時送出外殼畫面上的這句，解出來不同時照這串字重新斷詞，對不齊就不送（Handled false）；這句是使用者選的（例如選回被模型換掉的原句）時 On 為 true，當成手選學起來
 	Cancel     = "cancel"     // 放棄組字，不學習
 	Forget     = "forget"     // Word：撤銷與該詞有關的學習
 	Fix        = "fix"        // To、Length、Word：把從 To 起 Length 個音節直接固定成 Word，不必先開候選（觸控從句首清單點詞）
@@ -279,9 +279,10 @@ type Snapshot struct {
 	Cursor              CursorPos       `json:"cursor"`               //
 	Suggestion          string          `json:"suggestion,omitempty"` // 一般為補全後半；有 SuggestionEdit 時為替換提示
 	SuggestionEdit      *SuggestionEdit `json:"suggestion_edit,omitempty"`
-	Candidates          *CandidateList  `json:"candidates,omitempty"` //
-	Notices             []string        `json:"notices,omitempty"`    //
-	Mode                string          `json:"mode"`                 // zhuyin 或 english
+	SuggestionKey       string          `json:"suggestion_key,omitempty"` // 接受提示的按鍵：空字串是 Tab；輸入習慣把 Tab 用在斷詞或換字時是 KeyRight
+	Candidates          *CandidateList  `json:"candidates,omitempty"`     //
+	Notices             []string        `json:"notices,omitempty"`        //
+	Mode                string          `json:"mode"`                     // zhuyin 或 english
 	// CapsLock（#173）：核心記得的 Caps Lock 狀態（最近一次 caps_lock 請求；切換模式的 mode 請求會清掉）。
 	// 外殼看到按鍵的鎖定狀態跟它不同時才送 caps_lock，換欄位、重開 session 後自然重新同步。
 	CapsLock bool `json:"caps_lock,omitempty"`

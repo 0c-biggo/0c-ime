@@ -18,10 +18,11 @@ struct zc_engine {
     size_t history_size;
     uint64_t undo_serial;
     zc_annotator *annotator;
-    zc_charfreq *chars[ZC_KIND_CANGJIE+1]; // 建表要走訪整個詞庫，同種類的輸入框共用一份
+    zc_charfreq *chars[ZC_KINDS]; // 建表要走訪整個詞庫，同種類的輸入框共用一份
     zc_decoder *ranker;
-    zc_personal *model, *roots[ZC_KIND_CANGJIE+1]; // 字根不學習，各用一份空白的個人資料
+    zc_personal *model, *roots[ZC_KINDS]; // 字根不學習，各用一份空白的個人資料
     const zc_lexicon *(*root_lexicon)(void *host, zc_input_kind kind);
+    const zc_table *(*table)(void *host, zc_input_kind kind);
     void *host;
     const zc_lm *lm;
     zc_options options;
@@ -42,6 +43,7 @@ zc_engine *zc_engine_new(zc_personal *model, const zc_lm *lm, zc_engine_options 
     if (keys && strlen(keys)<sizeof(e->keys)) strcpy(e->keys,keys);
     e->options.selection_keys=e->keys;
     e->root_lexicon=options.root_lexicon;
+    e->table=options.table;
     e->host=options.host;
     e->shared=options.shared_mode;
     e->initial_english=options.start_english;
@@ -71,7 +73,7 @@ void zc_engine_free(zc_engine *e) {
         e->boxes=b->next;
         release_box(b);
     }
-    for (size_t i=0; i<=ZC_KIND_CANGJIE; ++i) {
+    for (size_t i=0; i<ZC_KINDS; ++i) {
         zc_charfreq_free(e->chars[i]);
         zc_personal_free(e->roots[i]);
     }
@@ -85,21 +87,24 @@ static bool set_mode(zc_session *s, bool english, zc_snapshot *out) {
     return zc_handle(s,(zc_request){.action=ZC_MODE,.on=english},out);
 }
 
-static zc_personal *model_for(zc_engine *e, zc_input_kind kind) {
+static zc_personal *model_for(zc_engine *e, zc_input_kind kind, const zc_table *table) {
     if (kind==ZC_KIND_ZHUYIN) return e->model;
     if (!e->roots[kind]) {
-        const zc_lexicon *lex=e->root_lexicon ? e->root_lexicon(e->host,kind) : NULL;
-        if (lex) e->roots[kind]=zc_personal_new(lex);
+        const zc_lexicon *lex=table ? table->lex : e->root_lexicon ? e->root_lexicon(e->host,kind) : NULL;
+        if (lex) e->roots[kind]=zc_root_personal(lex);
     }
     return e->roots[kind];
 }
 
 uint64_t zc_engine_open(zc_engine *e, zc_input_kind kind) {
-    if (e->last==UINT64_MAX || (unsigned)kind>ZC_KIND_CANGJIE) return 0;
-    zc_personal *model=model_for(e,kind);
+    if (e->last==UINT64_MAX || (unsigned)kind>=ZC_KINDS) return 0;
+    const zc_table *table=NULL;
+    if (kind>=ZC_KIND_LINGMI && (!e->table || !(table=e->table(e->host,kind)))) return 0;
+    zc_personal *model=model_for(e,kind,table);
     if (!model) return 0;
     zc_options options=e->options;
     options.kind=kind;
+    options.table=table;
     if (kind!=ZC_KIND_ZHUYIN) zc_root_options(&options);
     if (!options.chars && zc_needs_charfreq(&options)) {
         zc_charfreq **chars=e->chars+kind;

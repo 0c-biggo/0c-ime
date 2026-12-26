@@ -30,7 +30,7 @@ struct Snapshot: Decodable {
         let text: String
         var note: String? = nil
         var label: String? = nil // common / related / personal；舊引擎缺欄位時照常顯示
-        var key: String? = nil // 選字鍵（#112）：1、q、;；舊引擎缺欄位，英文模式的補字候選沒有
+        var key: String? = nil // 選字鍵（#112）：1、q、;、␣（空白鍵）；空字串是現在按不到。舊引擎缺欄位，英文模式的補字候選沒有
     }
     /// 中英混打時照字面顯示、按空白會組成中文的數字按鍵的讀音（20 → ㄉㄢ，#162）；舊引擎或沒有時缺欄位。
     struct ReadingHint: Decodable { let text: String }
@@ -57,6 +57,8 @@ struct Snapshot: Decodable {
     let preedit: [Segment]?
     let cursor: Cursor
     let suggestion: String?
+    /// 接受提示的按鍵；沒有這一項是 Tab，輸入習慣把 Tab 用在斷詞或換字時是 Right。
+    var suggestionKey: String? = nil
     let candidates: Candidates?
     let mode: String
     var englishPending: Bool? = nil
@@ -76,6 +78,7 @@ struct Snapshot: Decodable {
     enum CodingKeys: String, CodingKey {
         case handled, commit, preedit, cursor, suggestion, candidates, mode, notices, bell
         case readingHint = "reading_hint"
+        case suggestionKey = "suggestion_key"
         case outputSimplified = "output_simplified"
         case englishPending = "english_pending"
         case fullWidth = "full_width"
@@ -95,11 +98,11 @@ struct Snapshot: Decodable {
         guard let text = readingHint?.text, !text.isEmpty else { return nil }
         return text
     }
-    /// 第 index 項候選的鍵標（#112）：引擎給的選字鍵；舊引擎沒有時依位置 1–0。
+    /// 第 index 項候選的鍵標（#112）：引擎給的選字鍵照用，空字串（大易按空白之前）就不畫；舊引擎沒有這一項時依位置 1–0。
     /// 英文模式只有自動補字候選（按 Tab 接受、數字是文字），不畫鍵標。
     func candidateKey(_ index: Int) -> String {
         guard let items = candidates?.items, index < items.count else { return "" }
-        if let key = items[index].key, !key.isEmpty { return key }
+        if let key = items[index].key { return key }
         return mode == "english" ? "" : String((index + 1) % 10)
     }
     /// 要顯示的提示文字（去掉空字串）。

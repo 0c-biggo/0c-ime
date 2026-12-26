@@ -27,10 +27,12 @@ func cangjieLexicon(t *testing.T, probs map[string]float64) *lexicon.Compact {
 	t.Helper()
 	words := []lexicon.Entry{{Surface: "妤"}, {Surface: "朋友"}, {Surface: "謝"}, {Surface: "齉", Rare: true}}
 	for w := range probs {
-		words = append(words, lexicon.Entry{Surface: w})
+		if !strings.Contains(w, " ") {
+			words = append(words, lexicon.Entry{Surface: w})
+		}
 	}
 	extra := map[string]float64{"妤": 1e-6, "朋友": 4e-4, "謝": 1e-4, "齉": 1e-9}
-	lex, err := lexicon.Build(zigen.Chars(words, cangjieCodes, func(w string) float64 {
+	lex, err := lexicon.Build(zigen.Chars(words, cangjieCodes, nil, func(w string) float64 {
 		if p, ok := extra[w]; ok {
 			return p
 		}
@@ -199,6 +201,22 @@ func TestCangjieMicrosoftPrefix(t *testing.T) {
 	}
 	s.typeKeys("vnd")
 	s.wantCommit(" ", "好")
+	// ` 後面的字母不是字根，照字面打成全形，不留下 `。
+	prefix("`")
+	s.wantCommit("v", "ｖ")
+	s.typeKeys("vnd")
+	s.wantCommit(" ", "好")
+}
+
+// 候選一直都列著，要求重新列出時不動。
+func TestCangjieCandidatesRequest(t *testing.T) {
+	s := cangjieSession(t, "0c", 0)
+	s.send(proto.Request{Type: proto.Candidates})
+	s.typeKeys("a")
+	if snap := s.send(proto.Request{Type: proto.Candidates}); snap.Commit != "" || !slices.Equal(itemTexts(snap), []string{"日", "曰"}) {
+		t.Fatalf("候選 %q、送出 %q", itemTexts(snap), snap.Commit)
+	}
+	s.wantCommit("2", "曰")
 }
 
 func TestCangjieSimplifiedOutput(t *testing.T) {

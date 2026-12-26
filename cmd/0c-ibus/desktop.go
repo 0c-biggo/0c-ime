@@ -69,12 +69,16 @@ func gsettingsGet(schema, key string) (string, error) {
 }
 
 func setSources(schema string, edit func(string) string) error {
-	cur, err := gsettingsGet(schema, "sources")
+	return editList(schema, "sources", edit)
+}
+
+func editList(schema, key string, edit func(string) string) error {
+	cur, err := gsettingsGet(schema, key)
 	if err != nil {
 		return err
 	}
 	if next := edit(cur); next != cur {
-		return exec.Command("gsettings", "set", schema, "sources", next).Run()
+		return exec.Command("gsettings", "set", schema, key, next).Run()
 	}
 	return nil
 }
@@ -96,14 +100,17 @@ func addSource() {
 // preloadSchema、preloadKey 是 IBus 自己的輸入法清單（ibus-setup 編輯的那一份），沒有桌面輸入來源清單的桌面使用。
 const preloadSchema, preloadKey = "org.freedesktop.ibus.general", "preload-engines"
 
+// engineList 是目前桌面的清單（schema 與 key），以及 engine 在裡面的寫法。
+func engineList() (schema, key string, quote func(engine string) string) {
+	if schema = sourceSchema(); schema != "" {
+		return schema, "sources", inputSource
+	}
+	return preloadSchema, preloadKey, func(engine string) string { return "'" + engine + "'" }
+}
+
 // addedEngines 是目前桌面的清單裡靈犀的 engine；讀不到清單時回傳錯誤。
 func addedEngines() ([]string, error) {
-	schema, key := sourceSchema(), "sources"
-	quote := inputSource
-	if schema == "" {
-		schema, key = preloadSchema, preloadKey
-		quote = func(engine string) string { return "'" + engine + "'" }
-	}
+	schema, key, quote := engineList()
 	cur, err := gsettingsGet(schema, key)
 	if err != nil {
 		return nil, fmt.Errorf("讀不到輸入來源清單（%s %s）：%w", schema, key, err)
@@ -117,7 +124,23 @@ func addedEngines() ([]string, error) {
 	return added, nil
 }
 
-// sourceCommand 是 0c-ibus sources 與 0c-ibus add-source <engine>。
+// removeEngine 只把這個 engine 移出目前桌面的清單，不在清單時不動。原本只有它時換成鍵盤：桌面的清單放系統鍵盤配置，
+// IBus 自己的清單放 xkb:us::eng（清單空著時 IBus 也是用它）。
+func removeEngine(engine string) error {
+	schema, key, quote := engineList()
+	keyboard := "'xkb:us::eng'"
+	if key != preloadKey {
+		keyboard = "('xkb', '" + systemLayout() + "')"
+	}
+	return editList(schema, key, func(cur string) string {
+		if next := withoutItem(cur, quote(engine)); next != "[]" {
+			return next
+		}
+		return "[" + keyboard + "]"
+	})
+}
+
+// sourceCommand 是 0c-ibus sources、0c-ibus add-source <engine> 與 0c-ibus remove-source <engine>。
 func sourceCommand(args []string, w io.Writer) error {
 	added, err := addedEngines()
 	if len(args) == 1 && args[0] == "sources" {
@@ -126,8 +149,8 @@ func sourceCommand(args []string, w io.Writer) error {
 		}
 		return err
 	}
-	if len(args) != 2 || args[0] != "add-source" {
-		return errors.New("用法：" + product.ID + "-ibus sources，或 " + product.ID + "-ibus add-source <engine>")
+	if len(args) != 2 || args[0] != "add-source" && args[0] != "remove-source" {
+		return errors.New("用法：" + product.ID + "-ibus sources，或 " + product.ID + "-ibus add-source|remove-source <engine>")
 	}
 	title := ""
 	for _, m := range product.InputMethods {
@@ -139,6 +162,10 @@ func sourceCommand(args []string, w io.Writer) error {
 	switch {
 	case title == "":
 		return fmt.Errorf("不認得的 engine %q", args[1])
+	case args[0] == "remove-source":
+		if err := removeEngine(args[1]); err != nil {
+			return fmt.Errorf("無法移除輸入來源：%w", err)
+		}
 	case err == nil && slices.Contains(added, args[1]):
 	case schema == "":
 		fmt.Fprintf(w, "請在「IBus 偏好設定」的「輸入法」加入「中文 → %s」。\n", title)

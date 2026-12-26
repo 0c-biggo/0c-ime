@@ -56,6 +56,32 @@ func restartRetiredUI() {}
 // retireMacShells 請過期的輸入法程式在沒有組字、使用者停手之後結束；whenAway 時只在使用者離開時（背景交接）。
 // current 不為空時，全部結束後以不搶前景的方式啟動 current 所在的 App。回傳結束了幾個，以及到期時仍在執行的。
 func retireMacShells(current string, wait time.Duration, whenAway bool) (int, []uiProcess) {
+	return retireShells(current, wait, macShellQuiet, func() bool { return whenAway || deferSelectedShell(current, inspectInputSource) })
+}
+
+// replaceOldShell 在加入 0.9.8 沒有的輸入法之前，把更新前就在執行的輸入法程式換成新版，回報舊的是不是還在。那一版不認得
+// 新的種類，選了會打成倉頡。這時按的是設定視窗的按鈕，回到要打字的 App 就是焦點改變，會連上新版（#178），所以正選著
+// 靈犀字根也換，也不等滑鼠停下；有組字時仍然不換。
+func replaceOldShell() bool {
+	current := currentShellExe()
+	if current == "" || len(listMacShells(current)) == 0 {
+		return false
+	}
+	if macReloginRequired(basePath()) {
+		return true
+	}
+	idle := func() time.Duration {
+		if macComposing() {
+			return 0
+		}
+		return macQuiet
+	}
+	_, left := retireShells(current, uiExitWait, idle, func() bool { return false })
+	return len(left) > 0
+}
+
+// retireShells：idle 是使用者停手多久，onlyAway 回報是不是只能在使用者離開時交接。
+func retireShells(current string, wait time.Duration, idle func() time.Duration, onlyAway func() bool) (int, []uiProcess) {
 	pending := func() []uiProcess { return listMacShells(current) }
 	todo := pending()
 	if len(todo) == 0 {
@@ -78,12 +104,12 @@ func retireMacShells(current string, wait time.Duration, whenAway bool) (int, []
 			return retired, nil
 		}
 	}
-	whenAway = whenAway || deferSelectedShell(current, inspectInputSource)
+	whenAway := onlyAway()
 	if whenAway && !userAway() {
 		return retired, todo // 使用中：不交接，也不在這裡空等
 	}
 	c := macShellControl()
-	c.quiet = macQuiet
+	c.idle, c.quiet = idle, macQuiet
 	if whenAway {
 		c = awayOnly(c, userAway)
 	}
@@ -144,7 +170,6 @@ func openMacShell(app string) {
 
 func darwinShellControl() uiControl {
 	return uiControl{
-		idle:   macShellQuiet,
 		close:  terminateShell,
 		exited: waitShellExit,
 		sleep:  time.Sleep,
@@ -248,15 +273,23 @@ func psArgs(out string) map[string]string {
 // macShellQuiet：使用者多久沒有按鍵、移動滑鼠；任何一個引擎正在組字（或無法確認）時為 0。
 // 組字狀態在引擎裡：輸入法程式畫的組字區與候選窗都來自引擎的快照。
 func macShellQuiet() time.Duration {
-	for _, dial := range macEngineDialers() {
-		if _, err := macEngineIdle(dial); err != nil {
-			return 0
-		}
+	if macComposing() {
+		return 0
 	}
 	if idle, ok := hidIdleTime(); ok {
 		return idle
 	}
 	return 0
+}
+
+// macComposing：任何一個引擎正在組字，或無法確認。測試替換用。
+var macComposing = func() bool {
+	for _, dial := range macEngineDialers() {
+		if _, err := macEngineIdle(dial); err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // terminateShell 送 SIGTERM。0.2.0 以前的 App 沒有處理，立即結束；之後的 App 等到沒有組字、停手才結束

@@ -20,6 +20,9 @@ if arguments.count == 3, arguments[1] == "--input-methods" {
 if arguments.count == 4, arguments[1] == "--add-input-method" {
     exit(InputSourceSetup.addMethod(appPath: arguments[2], kind: arguments[3]))
 }
+if arguments.count == 4, arguments[1] == "--remove-input-method" {
+    exit(InputSourceSetup.removeMethod(appPath: arguments[2], kind: arguments[3]))
+}
 if arguments.count == 3, arguments[1] == "--update-agent" {
     exit(UpdateAgent.run(arguments[2]))
 }

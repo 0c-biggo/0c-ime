@@ -114,13 +114,21 @@ private:
     int id_;
 };
 
-// 登記檔的檔名（輸入法 ID）對應引擎的種類；空字串是注音。
+// 登記檔的檔名（輸入法 ID）對應引擎的種類；空字串是注音。靈犀字根的檔名是「0c-」加種類（internal/product 的測試核對）。
+// noTableOf 是碼表由使用者匯入的種類（docs/zigen-tables.md）打不出字時的說明，接在輸入法名稱後面；其他種類是空字串。
 #ifdef ZC_PRODUCT_ZIGEN
-std::string kindOf(const fcitx::InputMethodEntry &entry) { return entry.uniqueName() == "0c-quick" ? "quick" : "cangjie"; }
+std::string kindOf(const fcitx::InputMethodEntry &entry) {
+    const auto &id = entry.uniqueName();
+    return id.starts_with("0c-") ? id.substr(3) : id;
+}
 std::string iconOf(const fcitx::InputMethodEntry &entry) { return SHELL_NAME "-" + kindOf(entry); }
+std::string noTableOf(const fcitx::InputMethodEntry &entry) {
+    return std::string(ZC_PRODUCT_TABLE_KINDS).find(" " + kindOf(entry) + " ") == std::string::npos ? "" : ZC_PRODUCT_NO_TABLE;
+}
 #else
 std::string kindOf(const fcitx::InputMethodEntry &) { return ""; }
 std::string iconOf(const fcitx::InputMethodEntry &) { return "0c-zhuyin"; }
+std::string noTableOf(const fcitx::InputMethodEntry &) { return ""; }
 #endif
 
 // toKey 把 Fcitx 的按鍵轉成協定的 Key；不該交給輸入法的按鍵回傳空字串。
@@ -240,7 +248,7 @@ public:
         setConfig(config);
     }
 
-    void keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &event) override {
+    void keyEvent(const fcitx::InputMethodEntry &entry, fcitx::KeyEvent &event) override {
         auto *ic = event.inputContext();
         auto *s = state(ic);
         auto &session = s->session;
@@ -360,7 +368,10 @@ public:
         if (snap.reconnected || !snap.handled || !snap.ok) { s->context.clear(); }
         if (!snap.ok) { // server 不可用：放行按鍵，不得卡住應用程式
             if (session.kindUnavailable()) {
-                if (!s->kindWarned) { instance_->showInputMethodInformation(ic); } // 切換提示寫「無法使用」（subMode）
+                if (!s->kindWarned) {
+                    if (noTableOf(entry).empty()) { instance_->showInputMethodInformation(ic); } // 切換提示寫「無法使用」（subMode）
+                    else { showNoTable(entry, ic); }
+                }
                 s->kindWarned = true;
                 return;
             }
@@ -374,10 +385,10 @@ public:
     }
 
     // 切換提示「靈犀（注音）」的括號裡（#357）：中文模式照鍵盤排列寫「注音」或「拼音」（#324），簡體輸出（#169）時加「・簡體輸出」。
-    // 倉頡與速成的輸入法名稱已經寫了是哪一種，括號裡只寫「中文」。
+    // 靈犀字根的輸入法名稱已經寫了是哪一種，括號裡只寫「中文」。
     std::string subMode(const fcitx::InputMethodEntry &entry, fcitx::InputContext &ic) override {
         auto &session = state(&ic)->session;
-        if (session.kindUnavailable()) { return "無法使用"; }
+        if (session.kindUnavailable()) { return noTableOf(entry).empty() ? "無法使用" : noTableOf(entry); }
         if (session.english()) { return "英文"; }
         const std::string name = !kindOf(entry).empty() ? "中文" : session.pinyin() ? "拼音" : "注音";
         return simplified_ ? name + "・簡體輸出" : name;
@@ -531,6 +542,20 @@ private:
         ic->inputPanel().reset();
         ic->updatePreedit();
         ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+    }
+
+    // 沒有碼表時在輸入框旁寫出要到哪裡匯入。框架的切換提示一秒就收，這一句看不完，所以自己顯示四秒；切走時 deactivate 會清掉。
+    void showNoTable(const fcitx::InputMethodEntry &entry, fcitx::InputContext *ic) {
+        const std::string text = entry.name() + noTableOf(entry);
+        ic->inputPanel().reset();
+        ic->inputPanel().setAuxUp(fcitx::Text(text));
+        ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+        noTableTimer_ = instance_->eventLoop().addTimeEvent(CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 4000000, 100000,
+            [this, text, watched = ic->watch()](fcitx::EventSourceTime *, uint64_t) {
+                auto *ic = watched.get();
+                if (ic && ic->inputPanel().auxUp().toString() == text) { clear(ic); }
+                return true;
+            });
     }
 
     // 送出文字（render 與切換輸入法時的 deactivate 共用）。網址欄位先清掉應用程式畫的組字再送出，
@@ -815,6 +840,7 @@ private:
     bool simplified_ = false;     // 「輸出簡體字」目前的狀態（#169）：快照、0c-update status 與選單切換更新
     bool simplifiedLive_ = false; // 引擎能即時切換（看過 output_simplified_live）
     std::unique_ptr<fcitx::EventSourceTime> modelTimer_;
+    std::unique_ptr<fcitx::EventSourceTime> noTableTimer_; // showNoTable
     bool querying_ = false, commandRunning_ = false;
     uint64_t querySequence_ = 0;
     std::string updateFailure_, settingsFailure_, vocabFailure_;

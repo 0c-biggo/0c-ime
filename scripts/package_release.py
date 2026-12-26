@@ -277,7 +277,7 @@ def prepare_data_manifest(data, neural=None, *, go=None):
 
 
 def compile_zigen(data, go):
-    """用出貨副本的字典編出倉頡、速成的子包。每次重編，不沿用資料包裡可能配舊字典的那一份。"""
+    """用出貨副本的字典編出倉頡、速成、行列、大易的子包。每次重編，不沿用資料包裡可能配舊字典的那一份。"""
     target = data / "zigen"
     if target.is_symlink() or target.exists() and not target.is_dir():
         raise ValueError("字根資料包必須是一般目錄")
@@ -359,7 +359,7 @@ def server_smoke(server, data, product, go):
         subprocess.run([go, "run", "./cmd/0c-cli", "-server", server, "-data", str(data)],
                        cwd=ROOT, input="", text=True, stdout=subprocess.DEVNULL, check=True)
         return
-    for kind, keys, want in (("cangjie", "hqi", "我"), ("quick", "hi", "的")):
+    for kind, keys, want in (("cangjie", "hqi", "我"), ("quick", "hi", "的"), ("array", "t ", "的"), ("dayi", "dj ", "明")):
         lines = [{"Layout": "pinyin", "SelectionKeys": "1234567890", "Kind": kind, "NoLearning": True},
                  *({"type": "key", "key": key} for key in keys)]
         out = subprocess.run([server, "-stdio", str(data)], input="".join(json.dumps(line) + "\n" for line in lines),
@@ -429,8 +429,9 @@ def build(args):
         settings_notices = add_settings(stage, args.settings, machine, args.product) if args.settings else ""
         configs, icons = ("0c-addon.conf", "0c-im.conf", "kimpanel-spacing.js"), ("0c-zhuyin.svg", "0c-english.svg")
         if product.key:
-            configs = ("0c-zigen-addon.conf", "0c-cangjie.conf", "0c-quick.conf")
-            icons = ("0c-zigen-cangjie.svg", "0c-zigen-quick.svg", "0c-zigen-english.svg")
+            configs = ("0c-zigen-addon.conf", "0c-cangjie.conf", "0c-quick.conf", "0c-array.conf", "0c-dayi.conf", "0c-lingmi.conf", "0c-table.conf")
+            icons = ("0c-zigen-cangjie.svg", "0c-zigen-quick.svg", "0c-zigen-array.svg", "0c-zigen-dayi.svg",
+                     "0c-zigen-lingmi.svg", "0c-zigen-table.svg", "0c-zigen-english.svg")
         for filename in configs:
             copy(PLATFORM / filename, "config/" + filename)
         for filename in icons:

@@ -26,6 +26,15 @@ func TestHeaderMatchesGo(t *testing.T) {
 		"LINUX_DATA": LinuxData, "LINUX_RUNTIME": LinuxRuntime, "LINUX_STATE": LinuxState, "ENGLISH_ICON": EnglishIcon,
 		"WINDOWS_DATA": WindowsData, "WINDOWS_PIPE": WindowsPipe,
 	}
+	for _, m := range InputMethods {
+		if m.Table {
+			want["TABLE_KINDS"] += " " + m.Kind
+			want["NO_TABLE"] = strings.TrimPrefix(m.NoTable(), m.Name)
+		}
+	}
+	if Zigen {
+		want["TABLE_KINDS"] += " "
+	}
 	got := map[string]string{}
 	for _, m := range regexp.MustCompile(`(?m)^#define ZC_PRODUCT_(\w+) (".*")$`).FindAllStringSubmatch(half, -1) {
 		if got[m[1]], err = strconv.Unquote(m[2]); err != nil {

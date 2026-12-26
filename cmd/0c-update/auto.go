@@ -977,6 +977,7 @@ func statusMap(base, installed string, dial autoupdate.Dialer) map[string]any {
 			for _, key := range []string{"selection", "punctuation", "mixed_input", "chinese_completion", "right_accepts_rewrite", "personal_learning", "toneless", "keyboard_layout", "fuzzy", "left_shift"} {
 				delete(values, key)
 			}
+			values["dayi_address"] = st.DayiAddress
 		}
 		out["settings"] = values
 	}

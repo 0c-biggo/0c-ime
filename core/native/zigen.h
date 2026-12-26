@@ -4,12 +4,14 @@
 #include "session_internal.h"
 
 // 速成與倉頡專屬的收碼和候選。session.c 只依 opt.kind 分派到這裡，其餘編輯行為與注音共用。
-// 速成在 zigen.c，倉頡在 cangjie.c。
+// 速成在 zigen.c；倉頡和使用者匯入的碼表都是一次打一個字，在 cangjie.c。
+static inline bool zc_by_char(zc_input_kind kind) { return kind>=ZC_KIND_CANGJIE; }
 
 typedef enum {
     ZC_ROOT_ERROR, // 配置失敗
     ZC_ROOT_DONE,
     ZC_ROOT_MENU, // 交給候選選單，*key 已換成選單認得的按鍵
+    ZC_ROOT_NEXT, // 已收下前一個字，先送出再用同一鍵開始下一個
     ZC_ROOT_PASS  // 照一般按鍵處理
 } zc_root_result;
 zc_root_result zc_root_key(zc_session *s, const char **key, zc_snapshot *out);
@@ -22,6 +24,12 @@ bool zc_root_candidates(zc_session *s, size_t at, size_t len);
 zc_root_result zc_cangjie_key(zc_session *s, const char **key, zc_snapshot *out);
 bool zc_cangjie_close(zc_session *s);
 bool zc_cangjie_pick(zc_session *s, size_t id);
+// 碼表列出的字：row 是這一頁的第幾項，現在按不到的標成 '\1'；還要按空白才開始選時不反白。
+char zc_table_label(const zc_session *s, size_t id, size_t row);
+bool zc_table_waiting(const zc_session *s);
+bool zc_turns_page(const zc_session *s, const char *k); // 選單裡這個鍵是不是翻頁（session.c）
+
+bool zc_direct_key(const zc_options *o, char key); // 大易沒在打字時直接送標點或地址的鍵
 
 bool zc_root_append(zc_session *s, char key);
 const char *zc_menu_digit(const char *k); // 選字的數字鍵，含數字鍵盤，其他回傳 NULL

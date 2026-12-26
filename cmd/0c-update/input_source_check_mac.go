@@ -113,6 +113,22 @@ func (c *inputSourceCheck) reloadMenu(last *inputSourceCheck, methods int) bool 
 	return methods > 0 && (last == nil || last.Methods != methods)
 }
 
+// processStart 從 `ps -o lstart=,comm=`（LC_ALL=C、TZ=UTC0）的輸出找 name 的啟動時間；同名的取最早的，沒有就是零值。
+func processStart(ps, name string) (start time.Time) {
+	const layout = "Mon Jan _2 15:04:05 2006"
+	for line := range strings.Lines(ps) {
+		line = strings.TrimSpace(line)
+		if len(line) <= len(layout) || filepath.Base(line[len(layout):]) != name {
+			continue
+		}
+		at, err := time.Parse(layout, line[:len(layout)])
+		if err == nil && (start.IsZero() || at.Before(start)) {
+			start = at
+		}
+	}
+	return start
+}
+
 // inputSourceRepair 是檢查用到的系統操作，測試時替換。
 type inputSourceRepair struct {
 	inspect     func() (inputSourceHealth, error)
@@ -268,5 +284,5 @@ func inputSourceNote(methods func() (map[string]bool, error)) string {
 	if err == nil && len(names) > 0 {
 		return "已加入的輸入方式：" + strings.Join(names, "、") + "。"
 	}
-	return "請在「" + product.Settings + "」的總覽，或「系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文」加入" + product.Methods + "。"
+	return "請在「" + product.Settings + "」的總覽，或「系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文」加入要用的輸入法。"
 }

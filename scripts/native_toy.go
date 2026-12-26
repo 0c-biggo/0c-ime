@@ -1,6 +1,6 @@
 //go:build ignore
 
-// 將桌面測試使用的 testdata/toy 轉成 C 服務讀取的格式 1，保留原本的詞條與機率，並加上小份的速成與倉頡詞庫。
+// 將桌面測試使用的 testdata/toy 轉成 C 服務讀取的格式 1，保留原本的詞條與機率，並加上小份的字根詞庫與碼表。
 package main
 
 import (
@@ -37,12 +37,17 @@ func roots(dir string) {
 	}
 	uni := func(w string) float64 { return map[string]float64{"我": 0.1, "想": 0.05, "牛": 0.02}[w] + 0.001 }
 	lexicons := map[string]*lexicon.Compact{}
-	for name, entries := range map[string][]lexicon.Entry{"quick.bin": zigen.Entries(words, quick), "cangjie.bin": zigen.Chars(words, full, uni)} {
+	for name, entries := range map[string][]lexicon.Entry{"quick.bin": zigen.Entries(words, quick), "cangjie.bin": zigen.Chars(words, full, nil, uni)} {
 		lex, err := lexicon.Build(entries)
 		must(err)
 		lexicons[name] = lex
 	}
-	must(zigen.Write(filepath.Join(dir, zigen.Dir), lexicons))
+	// 行列「明」pu 有同碼字與簡碼，「你」kjc 也有兩碼的寫法；大易「明」dj，單按 ' 是標點鍵。
+	array, err := zigen.Array([]byte("!k\t人 入 八 做 他 進 你 坐 作 個\n!pu\t明 胃\nk\t人\nkjc\t你\npu\t明 胃\nt\t的\nw1\t， 、\n"))
+	must(err)
+	dayi, err := zigen.Dayi([]byte("4\t四 西\nant\t你\nd\t日 曰\ndj\t明\n"), []byte("'\t， 號\n[\t。 路\n=,\t， 、\n"))
+	must(err)
+	must(zigen.Write(filepath.Join(dir, zigen.Dir), lexicons, array, dayi))
 }
 
 func must(err error) {

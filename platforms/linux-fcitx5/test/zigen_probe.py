@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""在真的 Fcitx5 裡以按鍵走過倉頡與速成的規則，並確認與靈犀注音互相切換時不丟字、不混用。
+"""在真的 Fcitx5 裡以按鍵走過倉頡、速成、行列與大易的規則，並確認與靈犀注音互相切換時不丟字、不混用，沒有碼表的靈米與自訂碼表照樣能打英文。
 
 由 shift_release_test.sh 起私有的 Fcitx5 與引擎；資料包用 scripts/native_toy.go 產生的，字碼見該檔。
 """
@@ -22,7 +22,7 @@ class Box:
     def __init__(self, name):
         self.path = call('org.fcitx.Fcitx5', '/org/freedesktop/portal/inputmethod', 'org.fcitx.Fcitx.InputMethod1',
                          'CreateInputContext', GLib.Variant('(a(ss))', ([('program', name)],)), '(oay)').unpack()[0]
-        self.preedit, self.candidates, self.highlight, self.text, self.passed = '', [], -1, '', []
+        self.preedit, self.candidates, self.highlight, self.text, self.passed, self.aux = '', [], -1, '', [], ''
         for signal, handler in (('UpdateFormattedPreedit', self._preedit), ('UpdateClientSideUI', self._panel), ('CommitString', self._commit)):
             bus.signal_subscribe('org.fcitx.Fcitx5', 'org.fcitx.Fcitx.InputContext1', signal, self.path, None,
                                  Gio.DBusSignalFlags.NONE, handler)
@@ -42,6 +42,7 @@ class Box:
     def _panel(self, conn, sender, path, iface, signal, params):
         panel = params.unpack()
         self.candidates, self.highlight = [text for _, text in panel[4]], panel[5]
+        self.aux = ''.join(text for text, _ in panel[2])
 
     def _commit(self, conn, sender, path, iface, signal, params):
         self.text += params.unpack()[0]
@@ -126,6 +127,33 @@ def quick(b, step):
     b.press('Enter'); b.expect(step('送出整句'), text='風景', candidates=[])
 
 
+def array(b, step):
+    b.use('0c-array')
+    b.press('t', 'Space'); b.expect(step('行列只有一個字時空白送出'), text='的', candidates=[])
+    b.press('p', 'u'); b.expect(step('行列列出簡碼'), preedit='0^7^', candidates=['明', '胃'])
+    if b.highlight >= 0:
+        raise RuntimeError(f'按空白之前反白了第 {b.highlight} 項')
+    b.press('2'); b.expect(step('行列數字選簡碼'), text='胃', candidates=[])
+    b.press('p', 'u', 'Space'); b.expect(step('行列有重碼時停下來選'), preedit='0^7^', candidates=['明', '胃'])
+    if b.highlight != 0:
+        raise RuntimeError(f'選字時反白第 {b.highlight} 項')
+    b.press('Down', 'Enter'); b.expect(step('行列方向鍵與 Enter 選字'), text='胃', candidates=[])
+    b.press('w', '1'); b.expect(step('行列符號'), preedit='2^1', candidates=['，', '、'])
+    b.press('2'); b.expect(step('行列數字選符號'), text='、', candidates=[])
+    b.press('1', '0'); b.expect(step('沒有組字時數字交還'), passed=['1', '0'], candidates=[])
+
+
+def dayi(b, step):
+    b.use('0c-dayi')
+    b.press('d', 'j', 'Space'); b.expect(step('大易空白送出'), text='明', candidates=[])
+    b.press('d', 'Space'); b.expect(step('大易有重碼時停下來選'), preedit='日', candidates=['日', '曰'])
+    b.press("'"); b.expect(step("大易用 ' 選第二個"), text='曰', candidates=[])
+    b.press('4', 'Space', 'Space'); b.expect(step('大易數字是字根，空白選第一個'), text='四', candidates=[])
+    b.press("'", '['); b.expect(step('大易沒有組字時單按打標點'), text='，。', candidates=[])
+    b.press('=', ','); b.expect(step('大易符號'), preedit='=,', candidates=['，', '、'])
+    b.press('Escape'); b.expect(step('大易 Esc 清掉'), candidates=[])
+
+
 def switching(b, other, step, left='我'):
     """換輸入法、換輸入框時送出打完的字，之後照新的種類打。left 是倉頡碼還沒選字就換走時送出的字。"""
     b.use('0c-cangjie'); b.press('h', 'q', 'i')
@@ -141,6 +169,26 @@ def switching(b, other, step, left='我'):
     b.press('a', 'Escape'); b.expect(step('回到第一個輸入框'), candidates=[])
 
 
+def no_table(b, step):
+    """還沒匯入碼表：按鍵放行，每次切過來在輸入框旁說明一次，過幾秒收掉。"""
+    for im, name in (('0c-lingmi', '靈米'), ('0c-table', '靈犀自訂碼表')):
+        b.use(im)
+        b.press('a', 'Space', '1', 'Enter'); b.expect(step(f'{name}沒有碼表時放行'), passed=['a', 'Space', '1', 'Enter'], candidates=[])
+        if b.aux != name + '沒有可用的碼表，請到「靈犀字根設定」匯入':
+            raise RuntimeError(f'說明是 {b.aux!r}')
+        pump(4.5)
+        b.press('b'); b.expect(step(f'{name}的說明收掉後不再出現'), passed=['b'], candidates=[])
+        if b.aux:
+            raise RuntimeError(f'還留著 {b.aux!r}')
+    b.use('0c-cangjie'); b.use('0c-lingmi'); b.press('a')
+    if not b.aux.startswith('靈米沒有'):
+        raise RuntimeError(f'再切過來沒有說明：{b.aux!r}')
+    b.use('0c-cangjie'); b.passed = []
+    b.press('h', 'q', 'i', 'Space'); b.expect(step('換回倉頡照常'), text='我', candidates=[])
+    if b.aux:
+        raise RuntimeError(f'換回倉頡還留著 {b.aux!r}')
+
+
 def main():
     report = {'passed': False, 'checks': []}
 
@@ -152,8 +200,11 @@ def main():
         box, other = Box('zigen_probe'), Box('zigen_probe_other')
         box.focus()
         cangjie(box, step)
+        array(box, step)
+        dayi(box, step)
         quick(box, step)
         switching(box, other, step)
+        no_table(box, step)
         report['passed'] = True
     finally:
         print(json.dumps(report, ensure_ascii=False, indent=1))

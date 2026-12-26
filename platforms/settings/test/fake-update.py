@@ -10,6 +10,11 @@ cmd/0c-update/api.go 的 apiView 相同；其他指令（status、settings、set
   {"added":["quick"],"note":"","add":"ok|pending|fail","query":"ok|fail","package_manager":false}
   add=pending：回覆 note 但清單還沒列出來；fail：加入失敗。query=fail：查不到清單。
   package_manager：status 回報由系統套件管理員更新。
+狀態檔有 tables（{"lingmi":{…},"table":{…}}，可以是空的）時，另外當成有 features.tables 的 0c-update（#463，docs/zigen-tables.md）：
+輸入法多列行列、大易、靈米與自訂碼表、可以移除，tables 命令也由這裡回應：
+  "kinds":["cangjie",…]：這個 0c-update 認得的輸入法，沒寫就是六種，
+  "installed":{"supported":true,"path":"…"}，"import":"ok|fail|slow"（slow：等 30 秒，用來測取消），
+  "import_error"、"remove":"fail"、"delete":"fail"；匯入後的加入同 add。沒有 tables 時當成舊版，features 不帶它。
 
 測試另外直接執行：
   fake-update.py --init STATE empty|full|ai|english [old]  建立初始狀態（english：漢字詞夾英文詞，#146；
@@ -578,29 +583,91 @@ def models(args):
 
 INPUT_METHODS = os.environ.get('FAKE_INPUT_METHODS', '')
 INPUT_METHOD_NAMES = {'cangjie': '靈犀倉頡', 'quick': '靈犀速成'}
+TABLE_METHOD_NAMES = {'lingmi': '靈米', 'table': '靈犀自訂碼表'}
+BUILTIN_METHOD_NAMES = {'array': '靈犀行列', 'dayi': '靈犀大易'}  # 碼表隨資料包出貨
+
+
+def methods_state():
+    with open(INPUT_METHODS, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def save_methods(state):
+    with open(INPUT_METHODS + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(state, f, ensure_ascii=False)
+    os.replace(INPUT_METHODS + '.tmp', INPUT_METHODS)
+
+
+def contract_error(message):
+    print(json.dumps({'schema': 1, 'ok': False, 'error': {'code': 'error', 'message': message}}, ensure_ascii=False))
+    return 1
+
+
+def add_method(state, kind):
+    """加入一種；回傳 (note, 失敗的原因)。"""
+    if state.get('add') == 'fail':
+        return '', state.get('note') or '系統拒絕了這個變更'
+    if state.get('add', 'ok') == 'ok' and kind not in state['added']:
+        state['added'].append(kind)
+        save_methods(state)
+    return state.get('note', ''), ''
+
+
+def method_list(state):
+    names = {**INPUT_METHOD_NAMES, **BUILTIN_METHOD_NAMES, **TABLE_METHOD_NAMES} if 'tables' in state else INPUT_METHOD_NAMES
+    return [{'kind': k, 'name': n, 'added': k in state['added']} for k, n in names.items() if k in state.get('kinds', names)]
 
 
 def input_methods(args):
     log({'op': 'input-methods', 'args': args})
-    with open(INPUT_METHODS, encoding='utf-8') as f:
-        state = json.load(f)
-
-    def fail(message):
-        print(json.dumps({'schema': 1, 'ok': False, 'error': {'code': 'io', 'message': message}}, ensure_ascii=False))
-        return 1
+    state = methods_state()
     note = ''
     if args[:1] == ['add']:
-        if state.get('add') == 'fail':
-            return fail(state.get('note') or '系統拒絕了這個變更')
-        note = state.get('note', '')
-        if state.get('add', 'ok') == 'ok' and args[1] not in state['added']:
-            state['added'].append(args[1])
-            with open(INPUT_METHODS, 'w', encoding='utf-8') as f:
-                json.dump(state, f, ensure_ascii=False)
+        note, error = add_method(state, args[1])
+        if error:
+            return contract_error(error)
+    if args[:1] == ['remove']:
+        if state.get('remove') == 'fail':
+            return contract_error('系統拒絕了這個變更')
+        state['added'] = [kind for kind in state['added'] if kind != args[1]]
+        save_methods(state)
     if state.get('query') == 'fail':
-        return fail('讀不到輸入法清單')
-    methods = [{'kind': k, 'name': n, 'added': k in state['added']} for k, n in INPUT_METHOD_NAMES.items()]
-    print(json.dumps({'schema': 1, 'ok': True, 'input_methods': methods, 'note': note}, ensure_ascii=False))
+        return contract_error('讀不到輸入法清單')
+    print(json.dumps({'schema': 1, 'ok': True, 'input_methods': method_list(state), 'note': note}, ensure_ascii=False))
+    return 0
+
+
+def tables(args):
+    log({'op': 'tables', 'args': args})
+    state = methods_state()
+    extra = {}
+    if args[:1] == ['import']:
+        kind, how, value = args[1], args[2], (args[3:] or [''])[0]
+        if state.get('import') == 'slow':
+            log({'op': 'tables-slow', 'pid': os.getpid()})
+            time.sleep(30)
+        if state.get('import') == 'fail':
+            return contract_error(state.get('import_error', '讀不懂這個檔案，請選 .cin 或 liu-uni.tab。'))
+        if how == '--file' and not os.path.isfile(value):
+            return contract_error('找不到這個檔案。')
+        had = state['tables'].get(kind, {}).get('state') == 'ready'
+        name = 'liu-uni.tab' if how == '--installed' else os.path.basename(value.split('?')[0])
+        state['tables'][kind] = {'state': 'ready', 'title': name, 'file': name, 'chars': 13000, 'source': how[2:], 'imported_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+        save_methods(state)
+        extra['apply'] = {'state': 'applied'}
+        if not had:
+            extra['note'], error = add_method(state, kind)
+            extra['input_methods'] = method_list(state)
+            if error:
+                extra['add_error'] = error
+    if args[:1] == ['delete']:
+        if state.get('delete') == 'fail':
+            return contract_error('刪不掉碼表檔，請稍後再試。')
+        state['tables'].pop(args[1], None)
+        state['added'] = [kind for kind in state['added'] if kind != args[1]]
+        save_methods(state)
+    found = [dict({'kind': kind, 'state': 'none'}, **state['tables'].get(kind, {})) for kind in TABLE_METHOD_NAMES]
+    print(json.dumps({'schema': 1, 'ok': True, 'tables': found, 'installed': state.get('installed', {'supported': False}), **extra}, ensure_ascii=False))
     return 0
 
 
@@ -608,6 +675,8 @@ def main():
     argv = sys.argv[1:]
     if argv[:1] == ['input-methods'] and INPUT_METHODS:
         return input_methods(argv[1:])
+    if argv[:1] == ['tables'] and INPUT_METHODS:
+        return tables(argv[1:])
     if argv[:1] == ['--models']:
         models_init(argv[1], argv[2])
         return 0
@@ -650,6 +719,10 @@ def main():
         out = json.loads(subprocess.run([real] + argv, capture_output=True, text=True).stdout)
         if load().get('old_updater'):  # 舊版 0c-update 沒有 features 欄位
             out.pop('features', None)
+        if INPUT_METHODS:
+            out['features'].pop('tables', None)
+            if 'tables' in methods_state():
+                out['features']['tables'] = True
         if argv[0] == 'settings':
             print(json.dumps(out, ensure_ascii=False))
             return 0
@@ -657,10 +730,8 @@ def main():
         if load().get('engine', True):
             out['runtime'] = dict(out.get('runtime') or {}, state='running', version='0.2.0-dev.125',
                                   selection_state='ready', punctuation_state='disabled_by_setting')
-        if INPUT_METHODS:
-            with open(INPUT_METHODS, encoding='utf-8') as f:
-                if json.load(f).get('package_manager'):
-                    out['updates'] = 'package-manager'
+        if INPUT_METHODS and methods_state().get('package_manager'):
+            out['updates'] = 'package-manager'
         print(json.dumps(out, ensure_ascii=False))
         return 0
     os.execv(real, [real] + argv)

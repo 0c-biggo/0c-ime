@@ -260,7 +260,8 @@ type engine struct {
 	left    shiftTap
 	context documentContext
 	active  bool
-	title   string // 倉頡與速成的輸入法名稱；注音是空字串
+	title   string // 靈犀字根的輸入法名稱；注音是空字串
+	noTable string // 碼表由使用者匯入的種類打不出字時的說明；其他是空字串
 
 	caps, purpose, hints uint32
 	surrounding          docText
@@ -278,6 +279,7 @@ type engine struct {
 	english   bool
 
 	unavailable bool // 頂列已經寫「無法使用」；下一次成功的快照改回來
+	warned      bool // 這次切過來已經在輸入框旁說明過 noTable
 }
 
 func (e *engine) private() bool {
@@ -419,12 +421,22 @@ func (e *engine) processKey(keyval, keycode, state uint32) bool {
 	return snap.Handled
 }
 
-// showUnavailable：引擎不支援倉頡或速成、或資料包沒有它的詞庫時，讓頂列與選單寫「無法使用」。切過來時若引擎還沒執行，
-// 要到第一個按鍵才知道；FocusIn 時就知道的已經登錄過（registerProperties）。
+// showUnavailable：引擎開不了這種輸入法（不支援、資料包沒有它的詞庫、還沒匯入碼表）時，讓頂列與選單寫「無法使用」。
+// 切過來時若引擎還沒執行，要到第一個按鍵才知道；FocusIn 時就知道的已經登錄過（registerProperties）。
+// 沒有碼表時使用者要自己去匯入，頂列的「！」看不出來，所以每次切過來另外在提示列說明一次。
 func (e *engine) showUnavailable() {
-	if e.session.kindFailed && !e.unavailable {
+	if !e.session.kindFailed {
+		return
+	}
+	if !e.unavailable {
 		e.unavailable = true
 		e.emit("UpdateProperty", e.modeProperty().variant())
+	}
+	if e.noTable != "" && !e.warned {
+		e.warned = true
+		e.auxRest = ""
+		e.setAux(e.noTable)
+		e.restoreAuxLater()
 	}
 }
 
@@ -472,7 +484,7 @@ func (e *engine) navigate(key string) {
 func (e *engine) enable() {
 	e.shift.reset()
 	e.left.reset()
-	e.active = true
+	e.active, e.warned = true, false
 	e.context.clear()
 	e.syncContext()
 	if snap := e.session.activate(); snap.ok {
@@ -586,8 +598,11 @@ func (e *engine) render(snap snapshot) {
 	rest, page := "", ""
 	if h := snap.ReadingHint; h != nil && h.Text != "" {
 		rest = h.Text
-	} else if snap.Suggestion != "" { // Tab 補全：在提示列顯示，不塞進應用程式的組字區
-		rest = "⇥ " + snap.Suggestion
+	} else if snap.Suggestion != "" { // 補全與改字提示：在提示列顯示，不塞進應用程式的組字區
+		rest = "[Tab] " + snap.Suggestion
+		if snap.SuggestionKey == proto.KeyRight {
+			rest = "[→] " + snap.Suggestion
+		}
 	}
 	var items, labels []string
 	var ids []int
@@ -633,8 +648,20 @@ func joinAux(a, b string) string {
 	return a + "　" + b
 }
 
-// simplifiedNoticeFor 是切換「輸出簡體字」的提示留在提示列上的時間；之後換回原本的內容（測試時縮短）。
-var simplifiedNoticeFor = 3 * time.Second
+// noticeFor 是切換「輸出簡體字」與沒有碼表的提示留在提示列上的時間；之後換回原本的內容（測試時縮短）。
+var noticeFor = 3 * time.Second
+
+// restoreAuxLater 過一段時間把提示列換回原本的內容；之後的按鍵已經換掉的就不動。
+func (e *engine) restoreAuxLater() {
+	shown := e.aux
+	time.AfterFunc(noticeFor, func() {
+		e.svc.mu.Lock()
+		defer e.svc.mu.Unlock()
+		if e.aux == shown {
+			e.setAux(e.auxRest)
+		}
+	})
+}
 
 // toggleSimplified 是選單的「輸出簡體字」（#169）：引擎能即時切換時直接在這個輸入框的 session 送請求，組字不動、
 // 之後送出的字立刻照新設定，引擎寫設定檔；提示「已切換為輸出簡體字／繁體字」在提示列顯示幾秒。
@@ -647,14 +674,7 @@ func (e *engine) toggleSimplified() {
 			e.render(snap)
 			e.svc.setSimplified(snap.OutputSimplified, true)
 			if len(snap.Notices) > 0 {
-				shown := e.aux // 提示（候選有多頁時後面接著頁碼）；之後的按鍵換掉了就不動
-				time.AfterFunc(simplifiedNoticeFor, func() {
-					e.svc.mu.Lock()
-					defer e.svc.mu.Unlock()
-					if e.aux == shown {
-						e.setAux(e.auxRest)
-					}
-				})
+				e.restoreAuxLater()
 			}
 			return
 		}
@@ -664,12 +684,12 @@ func (e *engine) toggleSimplified() {
 
 // candidateLabel 是候選第 i 項的鍵標（#112）：核心給的選字鍵（1、q、;）；舊核心沒有時依位置 1–0。
 // 英文模式只有自動補字候選（按 Tab 接受、數字是文字），不畫鍵標；給空白而不是空字串，
-// 因為 GNOME Shell 的候選窗遇到空字串會改畫預設的 1–0。
+// 因為 GNOME Shell 的候選窗遇到空字串會改畫預設的 1–0。靈犀字根的引擎一定會給：空的是現在按不到選字鍵（大易按空白之前）。
 func candidateLabel(it proto.CandidateItem, i int, english bool) string {
 	switch {
 	case it.Key != "":
 		return it.Key
-	case english:
+	case english || product.Zigen:
 		return " "
 	}
 	return strconv.Itoa((i + 1) % 10)
@@ -700,7 +720,11 @@ func (e *engine) modeProperty() property {
 	switch {
 	case e.title != "":
 		if name = e.title; e.session.kindFailed {
-			return property{key: propInputMode, typ: propNormal, sensitive: true, symbol: "！", label: name + "無法使用"}
+			label := e.noTable
+			if label == "" {
+				label = name + "無法使用"
+			}
+			return property{key: propInputMode, typ: propNormal, sensitive: true, symbol: "！", label: label}
 		}
 	case e.session.pinyin():
 		name = "拼音"

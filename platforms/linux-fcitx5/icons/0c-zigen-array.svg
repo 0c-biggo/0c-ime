@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>靈犀行列：中文</title>
+  <rect x=".25" y=".25" width="15.5" height="15.5" rx="2.75" stroke="#a08470" stroke-width=".5" fill="#8f3d22"/>
+  <g fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M1.5 2.5h7.5 M4.6 2.5C4.2 4.8 3.2 6.9 1.6 8.4 M4 5.5h4.3C7.8 9.2 5.6 12.2 2.2 13.9 M3.9 7.8L5.9 9.7 M11 4v6.5 M14 2v11.5h-1.7"/>
+  </g>
+</svg>

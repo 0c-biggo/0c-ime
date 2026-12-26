@@ -1,12 +1,63 @@
-{
-  "source": {
-    "name": "倉頡三代補完計劃（Cangjie3-Plus）",
-    "version": "26a3e71f6328ab3aa0505304803bb8d8092ee785",
-    "url": "https://github.com/Arthurmcarthur/Cangjie3-Plus",
-    "sha256": "0473363b09e1e58d686ef07bb5e3d3bd204fe85e7c200250d0af87032095fcec",
-    "license": "MIT",
-    "attribution": "朱邦復（發明）／倉頡之友·馬來西亞（修訂）／倉頡三代補完計劃（修訂）"
+[
+  {
+    "source": {
+      "name": "倉頡三代補完計劃（Cangjie3-Plus）",
+      "version": "26a3e71f6328ab3aa0505304803bb8d8092ee785",
+      "url": "https://github.com/Arthurmcarthur/Cangjie3-Plus",
+      "sha256": "0473363b09e1e58d686ef07bb5e3d3bd204fe85e7c200250d0af87032095fcec",
+      "license": "MIT",
+      "attribution": "朱邦復（發明）／倉頡之友·馬來西亞（修訂）／倉頡三代補完計劃（修訂）"
+    },
+    "files": {
+      "cangjie3.tsv": "f9e3bd7aa394e3bfac9b6af203a32d1aed0494a61894474561ae399a08387d0a",
+      "LICENSE.txt": "4a8820e0f68cc6fa95586fd211172cc20d6de23a5e44fb451ed67563444f8461"
+    },
+    "license": "LICENSE.txt"
   },
-  "table_sha256": "f9e3bd7aa394e3bfac9b6af203a32d1aed0494a61894474561ae399a08387d0a",
-  "license_sha256": "4a8820e0f68cc6fa95586fd211172cc20d6de23a5e44fb451ed67563444f8461"
-}
+  {
+    "source": {
+      "name": "倉頡五代補完計劃（Cangjie5）",
+      "version": "c04351d6cedc5b1413549cd1945f93e6dafa1444",
+      "url": "https://github.com/Jackchows/Cangjie5",
+      "sha256": "1e4a18127589d283d7bddbb6b899c03212e7fa11524600b82e60b2fa3705e786",
+      "license": "MIT",
+      "attribution": "朱邦復（發明）／倉頡之友·馬來西亞（修訂）／倉頡五代補完計劃（修訂）"
+    },
+    "files": {
+      "cangjie5.tsv": "a3a09a9103674b691e66f54fda98ade35560acb562867c7684a89e21f5ae831e",
+      "LICENSE-cangjie5.txt": "cf2746abe0b37ba14fb0e735eb868d418e4d335b9040887f579da958f95ffa77"
+    },
+    "license": "LICENSE-cangjie5.txt"
+  },
+  {
+    "source": {
+      "name": "行列輸入法 30 鍵版鍵碼表（array30 大字集版）",
+      "version": "v2026-1.11（b0b819a192b3835164e8661631ab32f18ea5152c）",
+      "url": "https://github.com/gontera/array30",
+      "sha256": "464f26d174d6495c021a1774e8c0966eb3fa90b78baca1cc5a3a8865b446e598",
+      "license": "見下方聲明",
+      "attribution": "廖明德（發明）／gontera/array30（維護）"
+    },
+    "files": {
+      "array30.tsv": "6f93b8c40885bf55b1f3577ae26aa8eb8a7d5c4752c34833fdee5eee5f509b60",
+      "LICENSE-array30.txt": "6ee1fc431fda6ab3aea0fb4b0134f9ec68bcdeacc7452da4387d1ce8548a0ac0"
+    },
+    "license": "LICENSE-array30.txt"
+  },
+  {
+    "source": {
+      "name": "大易輸入法四碼表（OpenVanilla dayi3.cin）",
+      "version": "de51cce58f7b38dc4d13a063ac6223856d0db219",
+      "url": "https://github.com/openvanilla/openvanilla",
+      "sha256": "45f56c2c9bab15fb4c9a35ea98670ea654a4d3bbe2daf03dc20d0fffd0078ff3",
+      "license": "見下方聲明",
+      "attribution": "太易資訊股份有限公司"
+    },
+    "files": {
+      "dayi4.tsv": "afedc2c5b8d14fc2e41fd91d9472d933b6f18afd585d0de9e26d6a0bafbb5a54",
+      "dayi-symbols.tsv": "91f897140abe4aca3ea1d3af19f307205c1fbeab372a43169f5a670f6429b4c3",
+      "LICENSE-dayi.txt": "80f1e865311dc18814bf0563b7f3f038084f4f71bd5fbcaabda26903bdd85abb"
+    },
+    "license": "LICENSE-dayi.txt"
+  }
+]

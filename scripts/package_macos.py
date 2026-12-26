@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a local macOS bundle (Apple Silicon or Intel): 0c.app with engine, paired dictionary and neural models.
---product zigen builds 靈犀字根: 0c-zigen.app with the Cangjie and Quick dictionaries, without models.
+--product zigen builds 靈犀字根: 0c-zigen.app with the root dictionaries (data/zigen), without models.
 
 Runs on macOS with Xcode command line tools and Go. An Apple Silicon Mac builds both (--arch amd64 cross-compiles
 and runs the Intel tools under Rosetta); an Intel Mac builds only amd64. Never installs or uploads. Without an Apple Developer ID

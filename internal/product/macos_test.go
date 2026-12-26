@@ -68,6 +68,10 @@ func TestSwiftMatchesGo(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Product.swift 是 %v\nGo 是 %v", got, want)
 	}
+	noTable := strings.ReplaceAll(InputMethod{}.NoTable(), Settings, `\(Product.settings)`)
+	if !strings.Contains(readFile(t, filepath.Join(macDir, "Sources/InputKind.swift")), `"`+noTable+`"`) {
+		t.Errorf("InputKind.swift 沒有這一句：%s", noTable)
+	}
 }
 
 func TestMacPropertyListsMatchGo(t *testing.T) {

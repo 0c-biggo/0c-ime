@@ -144,7 +144,7 @@ static bool dispatch(zc_ipc_client *c, doc *d, value *reply, const char *op, uin
         if (version) return failure(d,reply,"協定版本不符");
         // 外殼指定種類時，要看到回覆的 input_kind 相同才能收字。舊引擎不認得 kind，會當成注音且不回報。
         const char *name=yyjson_get_str(kind);
-        static const char *const kinds[]={"zhuyin","quick","cangjie"};
+        static const char *const kinds[]={"zhuyin","quick","cangjie","lingmi","table","array","dayi"};
         size_t opened=0;
         if (kind) while (opened<sizeof(kinds)/sizeof(*kinds) && (!name || strcmp(name,kinds[opened]))) ++opened;
         if (opened==sizeof(kinds)/sizeof(*kinds)) return failure(d,reply,"不支援的輸入法種類");
@@ -157,7 +157,7 @@ static bool dispatch(zc_ipc_client *c, doc *d, value *reply, const char *op, uin
             c->capacity=n;
         }
         id=zc_engine_open(s->engine,(zc_input_kind)opened);
-        if (!id) return opened && failure(d,reply,"無法使用字根資料");
+        if (!id) return opened && failure(d,reply,opened==ZC_KIND_LINGMI || opened==ZC_KIND_TABLE ? "沒有可用的碼表" : "無法使用字根資料");
         c->ids[c->count++]=id;
         if (!yyjson_mut_obj_add_uint(d,reply,"session",id) || !metadata(s,d,reply,name,(zc_input_kind)opened,false)) return false;
     } else if (!strcmp(op,"handle") || !strcmp(op,"close")) {

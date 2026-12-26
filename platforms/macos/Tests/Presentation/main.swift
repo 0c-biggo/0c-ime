@@ -26,15 +26,25 @@ precondition(selected == 23, "click must send the engine ID, not the row index")
 // 舊引擎沒有 key：依位置畫 1、2（#112）。Tab 補全提示跟候選同字級（#118）。
 precondition(buttons[0].title == "1  麻婆" && buttons[1].title == "2  媽婆", "legacy payload numbers rows by position")
 let suggestionField = descendants(panel.contentView!, of: NSTextField.self).first { $0.accessibilityIdentifier() == "suggestion" }
-precondition(suggestionField?.stringValue == "⇥ 豆腐", "suggestion line shows the completion")
-let suggestionFont = suggestionField?.attributedStringValue.attribute(.font, at: 2, effectiveRange: nil) as? NSFont
-precondition(suggestionFont?.pointSize == 18, "suggestion uses the candidate font size, not the 13pt label default")
+precondition(suggestionField?.stringValue == "豆腐", "suggestion line shows the completion")
+precondition(suggestionField?.font?.pointSize == 18, "suggestion uses the candidate font size, not the 13pt label default")
+// 前面的鍵帽寫出 Tab，在提示左邊、高度不超過提示列。
+let keycaps = descendants(panel.contentView!, of: NSBox.self).filter { $0.accessibilityIdentifier() == "suggestion-key" }
+precondition(keycaps.count == 1 && descendants(keycaps[0], of: NSTextField.self).first?.stringValue == "Tab", "the hint names the key that accepts it")
+if let row = keycaps[0].superview, let field = suggestionField {
+    precondition(keycaps[0].frame.width > 0 && keycaps[0].frame.maxX < field.frame.minX && keycaps[0].frame.height <= row.frame.height, "keycap sits before the hint")
+}
 if CommandLine.arguments.count > 1, let view = panel.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
     view.cacheDisplay(in: view.bounds, to: bitmap)
     if let png = bitmap.representation(using: .png, properties: [:]) {
         try png.write(to: URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("suggestion.png"))
     }
 }
+// 輸入習慣把 Tab 用在斷詞或換字時，提示改用 → 接受，鍵帽跟著換。
+let rightHint = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":true,"cursor":{"utf16":2},"mode":"zhuyin","preedit":[{"text":"麻婆","style":"normal"}],"suggestion":"豆腐","suggestion_key":"Right"}"#.utf8))
+panel.show(rightHint, at: NSRect(x: bounds.minX + 40, y: bounds.minY + 40, width: 1, height: 20))
+let rightKeycaps = descendants(panel.contentView!, of: NSBox.self).filter { $0.accessibilityIdentifier() == "suggestion-key" }
+precondition(rightKeycaps.count == 1 && descendants(rightKeycaps[0], of: NSTextField.self).first?.stringValue == "→", "the keycap follows the key that accepts the hint")
 // #112：引擎給的選字鍵照畫（1234qweras 的第 5 項是 q）；英文模式的補字候選不畫鍵標。
 let keyed = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":true,"cursor":{"utf16":1},"mode":"zhuyin","candidates":{"items":[{"id":1,"text":"是","key":"1"},{"id":2,"text":"事","key":"2"},{"id":3,"text":"市","key":"3"},{"id":4,"text":"試","key":"4"},{"id":5,"text":"式","key":"q"},{"id":6,"text":"世","key":"w"},{"id":7,"text":"室","key":"e"},{"id":8,"text":"士","key":"r"},{"id":9,"text":"視","key":"a"},{"id":10,"text":"示","key":"s"}],"page":0,"pages":2,"highlight":0}}"#.utf8))
 panel.show(keyed, at: NSRect(x: bounds.minX + 40, y: bounds.minY + 40, width: 1, height: 20))
@@ -67,6 +77,48 @@ for columns in [1, 4] {
         }
     }
 }
+// 行列與大易（docs/zigen-tables.md「候選的選字鍵標籤」）：引擎給的標籤照畫，空字串不補位置數字、候選照樣對齊；highlight 是 -1 時沒有反白，
+// 滑鼠照樣點得到。直排、多排、橫排都一樣。
+func showKeyed(_ words: String, _ keys: [String], highlight: Int, columns: Int) throws -> [NSButton] {
+    let items = zip(words, keys).enumerated().map { ["id": $0 + 40, "text": String($1.0), "key": $1.1] as [String: Any] }
+    let json: [String: Any] = ["handled": true, "cursor": ["utf16": 2], "mode": "zhuyin",
+                               "candidates": ["items": items, "page": 0, "pages": 1, "highlight": highlight, "columns": columns] as [String: Any]]
+    panel.show(try JSONDecoder().decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: json)),
+               at: NSRect(x: bounds.minX + 40, y: bounds.minY + 40, width: 1, height: 20))
+    panel.contentView!.layoutSubtreeIfNeeded()
+    return descendants(panel.contentView!, of: NSButton.self)
+}
+/// 候選字在自己那一列（格）裡從哪裡開始。
+func textStart(_ row: NSButton) -> CGFloat {
+    let field = descendants(row, of: NSTextField.self)[0]
+    return field.frame.minX + field.attributedStringValue.attributedSubstring(from: NSRange(location: 0, length: row.title.utf16.count - 1)).size().width
+}
+for points: CGFloat in [18, 32] {
+    CandidateSize.fontSize = points
+    for (columns, layout) in [(1, "vertical"), (5, "grid"), (10, "horizontal")] {
+        for (name, words, keys, highlight) in [("array", "明胃盟", ["1", "2", "7"], -1), ("dayi", "殼穀轂嗀彀", ["␣", "'", "[", "]", "-"], 0),
+                                               ("dayi-typing", "比麀庀廘", ["", "", "", ""], -1), ("some-keys", "天地人", ["1", "", "3"], 0)] {
+            let rows = try showKeyed(words, keys, highlight: highlight, columns: columns)
+            let titles = zip(words, keys).map { $1.isEmpty ? String($0) : "\($1)  \($0)" }
+            precondition(rows.map(\.title) == titles, "\(layout) \(name) keeps the engine's labels: \(rows.map(\.title))")
+            precondition(rows.map { $0.accessibilityLabel() ?? "" } == titles.map { $0.replacingOccurrences(of: "␣", with: "空白鍵") }, "\(layout) \(name) VoiceOver")
+            let starts = rows.map(textStart) // 格寬不是整數時，各格對齊像素會差 1 點
+            precondition(starts.max()! - starts.min()! < (columns == 1 ? 0.5 : 1.5), "\(layout) \(name) candidates start at the same x: \(starts)")
+            let heights = rows.map(\.frame.height) // 少見的字換字型時會差 1 點
+            precondition(heights.max()! - heights.min()! <= 1, "\(layout) \(name) rows have the same height: \(heights)")
+            for row in rows {
+                let field = descendants(row, of: NSTextField.self)[0]
+                precondition(row.bounds.contains(field.frame) && field.frame.width >= field.attributedStringValue.size().width, "\(layout) \(name) \(row.title) is not cut off")
+            }
+            precondition(rows.enumerated().allSatisfy { ($1.layer?.backgroundColor != nil) == ($0 == highlight) }, "\(layout) \(name) highlights row \(highlight)")
+            selected = nil
+            rows[2].performClick(nil)
+            precondition(selected == 42, "\(layout) \(name) can be clicked without a highlight or a label")
+            if points == 18 { try save("\(name)-\(layout).png") }
+        }
+    }
+}
+CandidateSize.fontSize = CandidateSize.standard
 let tenth = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":true,"cursor":{"utf16":1},"mode":"zhuyin","candidates":{"items":[{"id":1,"text":"一"},{"id":2,"text":"二"},{"id":3,"text":"三"},{"id":4,"text":"四"},{"id":5,"text":"五"},{"id":6,"text":"六"},{"id":7,"text":"七"},{"id":8,"text":"八"},{"id":9,"text":"九"},{"id":10,"text":"十"}],"page":0,"pages":1,"highlight":0}}"#.utf8))
 precondition(tenth.candidateKey(9) == "0", "legacy tenth row is 0, the key that selects it")
 let completion = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":true,"cursor":{"utf16":3},"mode":"english","preedit":[{"text":"hel","style":"normal"}],"candidates":{"items":[{"id":0,"text":"hello"},{"id":1,"text":"help"}],"page":0,"pages":1,"highlight":0,"title":"按 Tab 補全或修正拼字 · Esc 關閉"}}"#.utf8))
@@ -88,20 +140,40 @@ precondition(!footerHasJK(#"{"items":[{"id":1,"text":"是","key":"1"}],"page":0,
 precondition(!footerHasJK(#"{"items":[{"id":1,"text":"是","key":"1"}],"page":0,"pages":1,"highlight":0,"start":0,"length":1,"step_keys":false}"#), "step_keys false has no J/K hint")
 precondition(!footerHasJK(#"{"items":[{"id":1,"text":"是"}],"page":0,"pages":1,"highlight":0}"#), "legacy payload without step_keys has no J/K hint")
 
-// 速成自動列出的候選（auto_listed）：方向鍵不選字，頁尾只寫空白鍵翻頁；組字區的字不在這一頁時沒有反白（highlight -1）。
-func autoListedFooter(pages: Int) -> NSTextField {
-    let json = #"{"handled":true,"cursor":{"utf16":1},"mode":"zhuyin","candidates":{"items":[{"id":1,"text":"景","key":"1"}],"page":0,"pages":\#(pages),"highlight":-1,"auto_listed":true}}"#
+// 標題與頁尾寫成一行：候選比它們窄時（速成、單字的改字）由它們撐開面板，左右留白相同，各字級都一樣。
+func hintLines(_ candidates: String) -> [NSTextField] {
+    let json = #"{"handled":true,"cursor":{"utf16":1},"mode":"zhuyin","candidates":"# + candidates + "}"
     panel.show(try! JSONDecoder().decode(Snapshot.self, from: Data(json.utf8)), at: NSRect(x: bounds.minX + 40, y: bounds.minY + 40, width: 1, height: 20))
     panel.contentView!.layoutSubtreeIfNeeded()
-    return descendants(panel.contentView!, of: NSTextField.self).first { $0.stringValue.hasPrefix("1 / ") }!
+    return descendants(panel.contentView!, of: NSStackView.self).first!.arrangedSubviews.compactMap { $0 as? NSTextField }
 }
-let autoListed = autoListedFooter(pages: 3), oneLine = NSTextField(labelWithString: autoListed.stringValue)
-oneLine.font = autoListed.font
-precondition(autoListed.stringValue == "1 / 3　空白鍵翻頁", "auto-listed candidates turn pages with Space")
-precondition(autoListed.frame.width >= oneLine.fittingSize.width - 1 && autoListed.frame.height <= oneLine.fittingSize.height + 1,
-             "the footer stays on one line when the candidates are narrower: \(autoListed.frame)")
-precondition(autoListed.frame.maxX <= autoListed.superview!.frame.width - autoListed.frame.minX, "the footer has the same margin on both sides: \(autoListed.frame) in \(autoListed.superview!.frame)")
-precondition(autoListedFooter(pages: 1).stringValue == "1 / 1", "Space types a space when there is only one page")
+let edited = #"{"items":[{"id":1,"text":"想","key":"1"}],"page":0,"pages":3,"highlight":0,"step_keys":true,"title":"修改「想」 · Tab 切換詞長"}"#
+// 速成自動列出的候選（auto_listed）：方向鍵不選字，頁尾只寫空白鍵翻頁；組字區的字不在這一頁時沒有反白（highlight -1）。
+func autoListed(pages: Int) -> String {
+    #"{"items":[{"id":1,"text":"景","key":"1"}],"page":0,"pages":\#(pages),"highlight":-1,"auto_listed":true}"#
+}
+for points: CGFloat in [18, 24, 32] {
+    CandidateSize.fontSize = points
+    for (candidates, want) in [(edited, ["修改「想」 · Tab 切換詞長", "1 / 3　← → 翻頁 · J\u{00A0}K\u{00A0}換\u{2060}字"]),
+                               (autoListed(pages: 3), ["1 / 3　空白鍵翻頁"])] {
+        let lines = hintLines(candidates)
+        precondition(lines.map(\.stringValue) == want, "title and footer: \(lines.map(\.stringValue))")
+        for line in lines {
+            let oneLine = NSTextField(labelWithString: line.stringValue)
+            oneLine.font = line.font
+            precondition(line.frame.width >= oneLine.fittingSize.width - 1 && line.frame.height <= oneLine.fittingSize.height + 1,
+                         "\(points)pt \(line.stringValue) stays on one line when the candidates are narrower: \(line.frame)")
+            precondition(line.frame.maxX <= line.superview!.frame.width - line.frame.minX,
+                         "\(points)pt \(line.stringValue) has the same margin on both sides: \(line.frame) in \(line.superview!.frame)")
+        }
+    }
+}
+CandidateSize.fontSize = CandidateSize.standard
+precondition(hintLines(autoListed(pages: 1)).map(\.stringValue) == ["1 / 1"], "Space types a space when there is only one page")
+// 比螢幕還寬的標題才折行，面板留在螢幕裡、文字不截掉。
+let long = hintLines(edited.replacingOccurrences(of: "「想」", with: "「" + String(repeating: "想", count: 200) + "」"))[0]
+precondition(bounds.contains(panel.frame) && long.frame.height > 20 && long.frame.height >= long.intrinsicContentSize.height - 0.5,
+             "a title wider than the screen wraps: \(long.frame) in \(panel.frame)")
 
 // Grids retain stable engine IDs and actual row/column geometry. Cache the
 // rendered NSView only when an explicit output directory is supplied.
@@ -245,7 +317,7 @@ let marking = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":tr
 panel.show(marking, at: NSRect(x: bounds.minX + 40, y: bounds.minY + 40, width: 1, height: 20))
 let markFields = descendants(panel.contentView!, of: NSTextField.self).filter { $0.accessibilityIdentifier() == "mark" }
 precondition(panel.isVisible && markFields.count == 1 && markFields[0].stringValue == "Enter 加入詞庫：世傑　Esc 取消", "marking hint names the marked text")
-precondition(descendants(panel.contentView!, of: NSTextField.self).contains { $0.stringValue == "⇥ 們" }, "suggestion stays visible while marking")
+precondition(descendants(panel.contentView!, of: NSTextField.self).contains { $0.stringValue == "們" }, "suggestion stays visible while marking")
 precondition(!panel.hidesAutomatically, "marking hint stays until the mark ends")
 // 新引擎以提示送出說明時，不再重複顯示外殼自己的說明列。
 let engineHint = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":true,"cursor":{"utf16":2},"mode":"zhuyin","preedit":[{"text":"我和","style":"normal"},{"text":"世傑","style":"marked"}],"notices":["Enter 加入詞庫：世傑（ㄕˋ ㄐㄧㄝˊ）　Esc 取消"]}"#.utf8))
@@ -365,7 +437,7 @@ for points: CGFloat in [18, 24, 32] {
         let heading = texts.first { $0.stringValue == "修改「世界」 · Tab 切換詞長" }!
         let suggestion = texts.first { $0.accessibilityIdentifier() == "suggestion" }!
         precondition(footer.font?.pointSize == 12 * points / 18 && heading.font?.pointSize == 12 * points / 18, "footer and title scale")
-        precondition(fontSize(suggestion, at: 2) == points, "suggestion stays at the candidate size")
+        precondition(fontSize(suggestion) == points, "suggestion stays at the candidate size")
         let composition = descendants(panel.contentView!, of: CompositionLine.self)
         precondition(composition.count == 1 && composition[0].frame.height >= points, "floating composition scales")
         // 頁尾、標題、補全、浮動組字與候選彼此不重疊，也都在面板裡（換行的頁尾不被截斷）。

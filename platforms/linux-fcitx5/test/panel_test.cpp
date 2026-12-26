@@ -14,12 +14,16 @@ int main() {
 
     // 應用程式自己畫組字：面板第一列只有提示，照舊放 auxUp。
     auto client = zuin::panelAux(tab, true);
-    EXPECT(client.up == "⇥ 側刺 → 冊次" && client.down.empty());
+    EXPECT(client.up == "[Tab] 側刺 → 冊次" && client.down.empty());
+    // Tab 用來斷詞或換字的輸入習慣，提示用 → 接受。
+    auto arrow = tab;
+    arrow.suggestionRight = true;
+    EXPECT(zuin::panelAux(arrow, true).up == "[→] 側刺 → 冊次");
 
-    // 組字畫在面板上（#136）：Fcitx5 classicui／kimpanel 把 auxUp 接在組字前面，同一列擠成「⇥ 側刺 → 冊次側刺」；
+    // 組字畫在面板上（#136）：Fcitx5 classicui／kimpanel 把 auxUp 接在組字前面，同一列擠成「[Tab] 側刺 → 冊次側刺」；
     // 提示改放 auxDown，自成一列。
     auto panel = zuin::panelAux(tab, false);
-    EXPECT(panel.up.empty() && panel.down == "⇥ 側刺 → 冊次");
+    EXPECT(panel.up.empty() && panel.down == "[Tab] 側刺 → 冊次");
 
     // 通知同理，而且優先於補全提示。
     auto notice = tab;
@@ -45,9 +49,9 @@ int main() {
     plain.candidates = {{1, "側刺"}};
     plain.pages = 1;
     auto plainClient = zuin::panelAux(plain, true);
-    EXPECT(plainClient.up == "⇥ 側刺 → 冊次" && plainClient.down.empty());
+    EXPECT(plainClient.up == "[Tab] 側刺 → 冊次" && plainClient.down.empty());
     auto plainPanel = zuin::panelAux(plain, false);
-    EXPECT(plainPanel.up.empty() && plainPanel.down == "⇥ 側刺 → 冊次");
+    EXPECT(plainPanel.up.empty() && plainPanel.down == "[Tab] 側刺 → 冊次");
     auto pagesOnly = plain;
     pagesOnly.suggestion.clear();
     pagesOnly.pages = 2;
@@ -131,6 +135,7 @@ int main() {
     EXPECT(zuin::candidateLabels({"1", "0"}, true) == (Labels{"1. ", "0. "}));
     EXPECT(zuin::candidateLabels({"1", "0"}, false) == (Labels{"１ ", "０ "}));
     EXPECT(zuin::candidateLabels({"", ""}, false) == (Labels{"", ""}));
+    EXPECT(zuin::candidateLabels({"␣", "'"}, false) == (Labels{"␣ ", "＇ "})); // 大易
 
     // 什麼都沒有時兩列都空，面板不多出空白列。
     zuin::Snapshot empty;

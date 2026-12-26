@@ -4,3 +4,7 @@
 /* 輸入來源選單與「新增輸入方式」顯示的模式名稱，鍵是 Info.plist 的模式 ID（#87）。 */
 "com.biggo.inputmethod.zigen.Cangjie" = "靈犀倉頡";
 "com.biggo.inputmethod.zigen.Quick" = "靈犀速成";
+"com.biggo.inputmethod.zigen.Array" = "靈犀行列";
+"com.biggo.inputmethod.zigen.Dayi" = "靈犀大易";
+"com.biggo.inputmethod.zigen.Lingmi" = "靈米";
+"com.biggo.inputmethod.zigen.Table" = "靈犀自訂碼表";

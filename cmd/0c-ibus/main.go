@@ -11,6 +11,7 @@
 //	0c-ibus unregister    移除登錄
 //	0c-ibus sources       印出這個帳號輸入來源清單裡靈犀的 engine 名稱，一行一個；讀不到清單時失敗（0c-update input-methods 使用）
 //	0c-ibus add-source E  把靈犀的 engine E 加進目前桌面的輸入來源清單；要使用者自己加時印出說明
+//	0c-ibus remove-source E  把靈犀的 engine E 移出目前桌面的輸入來源清單
 //	0c-ibus toolkits      已登錄時補上缺少的 GTK／Qt 輸入設定與 X11 工作階段設定（更新器在換外殼後呼叫），不重啟 IBus
 package main
 
@@ -272,7 +273,11 @@ func (s *service) createEngine(name string) (dbus.ObjectPath, error) {
 	}
 	s.nextID++
 	path := dbus.ObjectPath(enginePrefix + strconv.Itoa(s.nextID))
-	s.engines[path] = &engine{svc: s, path: path, session: newSession(s.client, s.documentContext, kind), title: method.Short}
+	e := &engine{svc: s, path: path, session: newSession(s.client, s.documentContext, kind), title: method.Short}
+	if method.Table {
+		e.noTable = method.NoTable()
+	}
+	s.engines[path] = e
 	return path, nil
 }
 
@@ -539,6 +544,11 @@ func componentXML(exe, icons, setup string) string {
 	}
 	var engines strings.Builder
 	for _, m := range product.InputMethods {
+		rank := "80"
+		switch m.Kind {
+		case "array", "dayi", "lingmi", "table":
+			rank = "0" // IBus 自己的面板第一次啟動時，會把使用者語言 rank 大於 0 的 engine 都加進清單；後來新增的由使用者自己加
+		}
 		engines.WriteString(`        <engine>
             <name>` + m.IBus + `</name>
             <language>zh_TW</language>
@@ -547,7 +557,7 @@ func componentXML(exe, icons, setup string) string {
             <layout>us</layout>
             <longname>` + m.Name + `</longname>
             <description>` + m.Name + `</description>
-            <rank>80</rank>
+            <rank>` + rank + `</rank>
             <symbol>` + m.Symbol + `</symbol>
             <setup>` + esc(setup) + ` open-settings</setup>
         </engine>
@@ -569,7 +579,7 @@ func main() {
 	fromDaemon := flag.Bool("ibus", false, "由 ibus-daemon 啟動")
 	printComponent := flag.Bool("component", false, "印出 IBus 元件描述檔")
 	version := flag.Bool("version", false, "印出版本")
-	if len(os.Args) > 1 && (os.Args[1] == "sources" || os.Args[1] == "add-source") {
+	if len(os.Args) > 1 && (os.Args[1] == "sources" || os.Args[1] == "add-source" || os.Args[1] == "remove-source") {
 		log.SetFlags(0)
 		if err := sourceCommand(os.Args[1:], os.Stdout); err != nil {
 			log.Fatal(err)

@@ -86,17 +86,20 @@ C 執行階段靜態連結（`.cargo/config.toml` 的 `+crt-static`，x64 與 i6
 
 候選窗跟隨 Windows 應用程式亮／暗主題，收到設定變更立即重繪；高對比模式採系統文字、背景與選取色。Emoji 多排及單欄退回都使用 DirectWrite／Direct2D 彩色字型，高對比與繪圖不可用時保留系統色／GDI 退回。DPI 改變後重新排版最新快照，避免舊候選重新出現。
 
-### 靈犀字根（倉頡與速成）
+### 靈犀字根
 
 同一份外殼以 cargo feature `zigen` 建成另一套輸入法，有自己的 DLL、CLSID、候選窗、引擎、更新器與安裝檔，可以和靈犀注音裝在同一個帳號（[zigen-product.md](../../docs/zigen-product.md)）。預設建置是靈犀注音，只註冊注音一個 profile，註冊指紋和 0.9.7 相同，更新不需要系統管理員權限。
 
 - 名稱都在 `common/src/product.rs`，GUID 在 `tsf/src/guids.rs`，profile 在 `tsf/src/register.rs` 的 `PROFILES`；`internal/product/windows_test.go` 核對它們和 Go 的同一張表一致。兩份 DLL 會載入同一個應用程式，視窗類別、mutex、管道與登錄機碼同名就會接到另一套的引擎或候選窗，所以不要在別處寫死。
 - 顯示屬性與候選清單的 GUID 也要分開（`guids.rs` 的 `own`）：系統用 GUID 決定向哪一個 CLSID 問組字區的樣式，同一個 GUID 會問到另一套的 DLL。
 - 字根版不服務、也不去連舊名稱 `zuin-*` 的管道。那是靈犀注音 0.1.0-dev.15 以前的安裝。
-- 倉頡與速成是同一個 CLSID 的兩個 profile，共用 DLL 與引擎（`tsf/src/kind.rs`）。啟用時讀目前的 profile，之後由 `ITfInputProcessorProfileActivationSink` 得知切換：在兩者之間切換時 TSF 不會重新呼叫 `Activate`。工作列指示器的中文模式分別顯示「倉」「速」。引擎不支援或資料包缺少詞庫時，按鍵原樣交給應用程式，指示器顯示「！」；引擎換好後不必重開應用程式。
+- 倉頡、速成、行列、大易、靈米與自訂碼表是同一個 CLSID 的六個 profile，共用 DLL 與引擎（`tsf/src/kind.rs`）。啟用時讀目前的 profile，之後由 `ITfInputProcessorProfileActivationSink` 得知切換：在它們之間切換時 TSF 不會重新呼叫 `Activate`。工作列指示器的中文模式分別顯示「倉」「速」「列」「易」「米」「自」。
+- 引擎開不了目前的種類（不支援、資料包缺少詞庫、還沒匯入碼表）時，按鍵原樣交給應用程式，指示器顯示「！」，每次切過來在第一個打得出字的鍵提示一次。靈米與自訂碼表的提示是 `internal/product` 的 `NoTable()`。引擎換好、碼表匯入後不必重開應用程式，換一次欄位就會再問引擎。
+- 圖示一種一個，在 `icons/*.ico`，由 `scripts/make_zigen_windows_icons.py` 從 Linux 的 SVG 產生，`tsf/build.rs` 連進 DLL。索引 0 是品牌圖示（靈犀注音只有這一個），1～6 依序是倉、速、米、自、列、易，新的種類接在最後。索引在註冊時寫進 profile 的 `IconIndex`。圖示檔一律寫 x64 那份 DLL，從 32 位元的 DLL 註冊結果也相同。
+- 註冊而沒有設定「預設不啟用」的 profile，Windows 會列在 Win＋空白，不管使用者有沒有加入。0.9.8 之後才有的行列、大易、靈米與自訂碼表註冊時設成預設不啟用（`EnableLanguageProfileByDefault`），更新上來的使用者不會多出沒加入過的輸入法。倉頡與速成從 0.9.8 起就沒有設，補設會關掉已經加入的使用者。
 - cargo 的輸出固定叫 `0c_tsf.dll`、`0c-ui.exe`，打包時才改名，所以兩套要用不同的 `--target-dir`（`scripts/package_windows.py --product zigen` 用 `target/zigen`）。
 
-安裝只註冊，不改使用者的輸入法清單，由使用者在設定程式選。`0c-zigen-update input-methods` 列出倉頡、速成是否已在這個帳號的清單，`input-methods add cangjie|quick` 加入，一般權限即可（`cmd/0c-update/input_methods_windows.go`）。查詢讀使用者的語言清單 `HKCU\Control Panel\International\User Profile`（`Get-WinUserLanguageList` 的那一份）。不用 `EnumEnabledLayoutOrTip`、`ITfInputProcessorProfileMgr::GetProfile` 或 `IsEnabledLanguageProfile`：使用者沒動過清單時，它們把已註冊、還沒加入的 profile 也報成啟用。加入用 `InstallLayoutOrTip`。
+安裝只註冊，不改使用者的輸入法清單，由使用者在設定程式選。`0c-zigen-update input-methods` 列出六種是否已在這個帳號的清單，`input-methods add|remove cangjie|quick|array|dayi|lingmi|table` 加入、移除，一般權限即可（`cmd/0c-update/input_methods_windows.go`）。查詢讀使用者的語言清單 `HKCU\Control Panel\International\User Profile`（`Get-WinUserLanguageList` 的那一份）。不用 `EnumEnabledLayoutOrTip`、`ITfInputProcessorProfileMgr::GetProfile` 或 `IsEnabledLanguageProfile`：使用者沒動過清單時，它們把已註冊、還沒加入的 profile 也報成啟用。加入與移除用 `InstallLayoutOrTip`，它沒有改成也會回報成功，所以做完再查一次清單。要移除的是「中文（台灣）」唯一的鍵盤時先補上微軟注音，補不上就不移除：語言的最後一個鍵盤拿掉，Windows 會連語言一起刪掉。解除安裝同樣先把六種移出清單。
 
 測試：
 

@@ -135,6 +135,9 @@ func install(bundle string, release *update.Release) error {
 	}
 	forgetBackupApps() // 剛移入備份的舊 App 不能再被系統開啟（#77）
 	registerInstalledApp(installed)
+	if before == nil {
+		dropAllInputSourceCaches()
+	}
 	ensureSettingsEntry() // 不依賴背景排程；pkg、一行安裝與完整 App 更新都經過這裡。
 	fmt.Printf("已安裝"+product.Name+"至 %s\n%s保留。\n", installed, macKept)
 	tool := update.MacShell(installed)

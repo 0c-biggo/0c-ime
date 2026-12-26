@@ -23,7 +23,7 @@ func TestZigenItems(t *testing.T) {
 			t.Errorf("Keys 還有 %s", key)
 		}
 	}
-	for goos, want := range map[string]int{"linux": 32, "windows": 33, "darwin": 33} {
+	for goos, want := range map[string]int{"linux": 33, "windows": 34, "darwin": 34} {
 		items := s.itemsOn(goos)
 		if len(items) != want {
 			t.Errorf("%s 有 %d 項，應為 %d", goos, len(items), want)
@@ -42,6 +42,66 @@ func TestZigenItems(t *testing.T) {
 				t.Errorf("%s %s 被鎖住或有說明連結：%+v", goos, it.Key, it)
 			}
 		}
+	}
+}
+
+// 說明要合字根版實際的行為（core/native/zigen.c、cangjie.c）：沒有補全提示，選字鍵與每頁候選數在匯入的碼表另有規則，
+// 只對速成有作用的選項寫明。長度同 TestDescriptionsStayShort。
+func TestZigenTextsMatchTheEngine(t *testing.T) {
+	items := map[string]Item{}
+	for _, goos := range helpGOOS {
+		for _, it := range Default().itemsOn(goos) {
+			items[it.Key] = it
+			checkOneSentence(t, goos+" "+it.Key+" 的說明", it.Description)
+			for value, hint := range it.ValueHints {
+				checkOneSentence(t, goos+" "+it.Key+"="+value+" 的提示", hint)
+			}
+		}
+	}
+	for text, want := range map[string]string{
+		items["style-tab"].ValueLabels["0c"]:            "不使用",
+		items["style-tab"].ValueHints["0c"]:             "組字時按 Tab 沒有動作。",
+		items["selection-keys"].Description:             "行列、大易、靈米和自訂碼表用自己的選字鍵，不受影響。",
+		items["style-page-size"].Description:            "每頁顯示幾個字詞；行列、大易固定十個，自訂碼表不超過選字鍵數。",
+		items["style-shift-space"].ValueHints["single"]: "開候選窗，只列單一個字；只有速成有作用。",
+		items["selection-keys"].ValueHints[SelectHome]:  "打碼時字母是字根，要按數字鍵選；速成按 ↓ 之後才能按字母選。",
+		items["style-candidate-navigation"].Description: "速成選字和英文補字時方向鍵怎麼移動，其他輸入法一律依候選排列。",
+	} {
+		if text != want {
+			t.Errorf("%q，應為 %q", text, want)
+		}
+	}
+}
+
+// 符號鍵的例外要寫出來（cangjie.c）：碼表的字根鍵不受標點寬度影響；大易的 = 與 ` 另有用途；「所有符號鍵打半形」時，
+// 大易那六個鍵不打全形標點，選地址的照打地址。
+func TestZigenSymbolTextsNameTheExceptions(t *testing.T) {
+	read := func(width string) map[string]Item {
+		s := Default()
+		if err := s.Set("shift-symbol-halfwidth", width); err != nil {
+			t.Fatal(err)
+		}
+		items := map[string]Item{}
+		for _, it := range s.Items() {
+			items[it.Key] = it
+		}
+		return items
+	}
+	items, all := read("on"), read("all")
+	for text, want := range map[string]string{
+		items["emoji-shortcut"].Description:                "大易的 = 用來打符號",
+		items["style-punctuation"].ValueHints["microsoft"]: "大易除外",
+		items["shift-symbol-halfwidth"].ValueHints["all"]:  "字根以外的符號鍵",
+		items["dayi-keys"].ValueHints["punctuation"]:       "打逗號",
+		all["dayi-keys"].ValueHints["punctuation"]:         "現在打鍵盤上印的符號",
+	} {
+		checkOneSentence(t, want, text)
+		if !strings.Contains(text, want) {
+			t.Errorf("%q 沒有 %q", text, want)
+		}
+	}
+	if address := items["dayi-keys"].ValueHints["address"]; address == "" || address != all["dayi-keys"].ValueHints["address"] {
+		t.Errorf("地址的提示 %q、%q", address, all["dayi-keys"].ValueHints["address"])
 	}
 }
 

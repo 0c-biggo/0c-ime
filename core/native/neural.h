@@ -87,7 +87,7 @@ bool zc_score_sequence(const zc_sequence *p, const zc_seq_request *r, double *sc
 
 typedef struct {
     size_t winner, second; // 無提示時 second 為 SIZE_MAX
-    double gap;
+    double gap, gain; // 勝者領先次佳、領先統計首選的分數
 } zc_decision;
 // 統計首選固定為第 0 項。可用 vetoed 排除其他候選。分數無效時保留原首選。
 zc_decision zc_decide(const zc_seq_candidate *rows, size_t count, const double *scores,

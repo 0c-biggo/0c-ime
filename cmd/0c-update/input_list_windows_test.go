@@ -114,7 +114,8 @@ func TestEnabledInUserProfile(t *testing.T) {
 	if err != nil || len(got) != 2 || !got[added] || !got[lower] {
 		t.Fatalf("得到 %v %v", got, err)
 	}
-	if alone, err := aloneIn(registry.CURRENT_USER, path); err != nil || alone {
+	own := map[string]bool{added: true, lower: true}
+	if alone, err := aloneIn(registry.CURRENT_USER, path, own); err != nil || alone {
 		t.Fatalf("還有微軟注音，不算只剩靈犀：%v %v", alone, err)
 	}
 	write(`\en-US`, "0409:00000409", inputTip(added)) // 別的語言有鍵盤，不影響中文只剩靈犀
@@ -126,27 +127,35 @@ func TestEnabledInUserProfile(t *testing.T) {
 	if err := key.DeleteValue(microsoftBopomofo); err != nil {
 		t.Fatal(err)
 	}
-	if alone, err := aloneIn(registry.CURRENT_USER, path); err != nil || !alone {
+	if alone, err := aloneIn(registry.CURRENT_USER, path, own); err != nil || !alone {
 		t.Fatalf("中文只剩靈犀，拿掉會連語言一起消失：%v %v", alone, err)
+	}
+	if alone, err := aloneIn(registry.CURRENT_USER, path, map[string]bool{added: true}); err != nil || alone {
+		t.Fatalf("只拿掉一種，另一種還在：%v %v", alone, err)
 	}
 
 	// 預設輸入法：指向靈犀的清掉，別家的與沒設定的不動。
 	const override = "InputMethodOverride"
 	for _, x := range []struct {
-		value string
-		keep  bool
-	}{{microsoftBopomofo, true}, {strings.ToLower(inputTip(added)), false}} {
+		value, tip string
+		keep       bool
+	}{
+		{microsoftBopomofo, inputTip(""), true},
+		{strings.ToLower(inputTip(added)), inputTip(lower), true},
+		{strings.ToLower(inputTip(added)), inputTip(added), false},
+		{strings.ToLower(inputTip(added)), inputTip(""), false},
+	} {
 		if err := root.SetStringValue(override, x.value); err != nil {
 			t.Fatal(err)
 		}
-		if err := forgetDefaultIn(registry.CURRENT_USER, path); err != nil {
+		if err := forgetDefaultIn(registry.CURRENT_USER, path, x.tip); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := root.GetStringValue(override); (err == nil) != x.keep {
 			t.Fatalf("%s：應保留 %v，得到 %v", x.value, x.keep, err)
 		}
 	}
-	if err := forgetDefaultIn(registry.CURRENT_USER, path); err != nil {
+	if err := forgetDefaultIn(registry.CURRENT_USER, path, inputTip("")); err != nil {
 		t.Fatalf("沒有設定預設輸入法時不算錯：%v", err)
 	}
 }

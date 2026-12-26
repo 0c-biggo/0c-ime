@@ -281,6 +281,7 @@ int run_driver(int argc, char **argv) {
     if (flags&(1<<27)) opts.fuzzy_select=1<<1; // ㄘ／ㄔ
     if (flags&(1<<28)) opts.cjk_latin_space=true;
     if (flags&(1<<29)) opts.selection_keys="1234qweras";
+    if (flags&(1<<30)) opts.dayi_address=true;
     fixture f={.current=argv[2],.legacy=argv[3],.fail=flags&512};
     // Linux IBus 外殼測試另用自己的旗標與設定，覆寫上述選項。
     enum { IBUS=1<<19, CAPS=1<<20, CTRL=1<<21, KEYS=1<<22, VOCAB=1<<23, DIGIT=1<<24 };

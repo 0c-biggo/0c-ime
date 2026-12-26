@@ -139,9 +139,14 @@ enum InputSourceSetup {
     // select 為 false 時用 --query-input-source（只查詢）；true 時用 --confirm-input-source（已啟用時改選這一版的模式）。
     // 子行程讀不到結果、逾時或失敗時回傳 nil（當成未啟用）。
     static func readState(_ appPath: String, select: Bool = false) -> [String: Bool]? {
+        child([select ? "--confirm-input-source" : "--query-input-source", appPath]).map(InputSourceApproval.parse)
+    }
+
+    // 在新的子行程執行這個程式，回傳它的輸出；逾時或失敗時為 nil。
+    private static func child(_ arguments: [String]) -> String? {
         let process = Process()
         process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
-        process.arguments = [select ? "--confirm-input-source" : "--query-input-source", appPath]
+        process.arguments = arguments
         let output = Pipe()
         process.standardOutput = output
         let done = DispatchSemaphore(value: 0)
@@ -155,13 +160,13 @@ enum InputSourceSetup {
             return nil
         }
         reader.sync {}
-        return process.terminationStatus == 0 ? InputSourceApproval.parse(String(decoding: data, as: UTF8.self)) : nil
+        return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
     }
 
     // 0c --inspect-input-source <App 路徑>（0.2.15 起，#351）：更新交接後 0c-update 檢查輸入來源還能不能用。只查詢，
     // 不登記、不啟用、不改選。輸出一行 JSON，sources 依啟用順序（父項在前，可選取的來源在最後）：
     // {"sources":[{"id":…,"present":…,"enabled":…,"listed":…,"select_capable":…,"selected":…}]}
-    // 使用者還沒加入倉頡或速成時（靈犀字根）多一個 "awaiting_choice":true，這時只登記、沒有啟用是正常的。
+    // 使用者還沒加入任何一種時（靈犀字根）多一個 "awaiting_choice":true，這時只登記、沒有啟用是正常的。
     // present：TIS 清單（含未啟用的）有這個來源，也就是系統還登記著這個 App；enabled：TIS 顯示已啟用而且在系統的啟用清單裡
     // （#348）；listed：在啟用清單裡（讀不到清單時省略）；select_capable：可以選取
     // （輸入法選單裡不是灰的）。--query-input-source 的輸出格式舊的 0c-update 也在讀，不能加欄位，所以另開這個參數。
@@ -226,7 +231,7 @@ enum InputSourceSetup {
         return printJSON(Dictionary(uniqueKeysWithValues: InputKind.offered.map { ($0.rawValue, ids.contains($0.mode)) }))
     }
 
-    // 0c --add-input-method <App 路徑> <cangjie|quick>：請系統加入一種，已加入時不送要求。系統用呼叫的 App
+    // 0c --add-input-method <App 路徑> <種類>：請系統加入一種，已加入時不送要求。系統用呼叫的 App
     // 的名稱詢問，所以由 App 自己呼叫，不由 0c-update。輸出一行 JSON：{"added":…,"settings_open":…}；settings_open 是使用者開著
     // 「系統設定」，這時系統不問，所以沒有送要求（InputMethodAddition.run）。
     static func addMethod(appPath: String, kind name: String) -> Int32 {
@@ -260,6 +265,63 @@ enum InputSourceSetup {
             error(message)
         }
         return 2
+    }
+
+    // 0c --remove-input-method <App 路徑> <種類>：移出這個帳號的清單，已經不在時不變動，也沒有輸出。要使用者自己移除時
+    // 打開系統設定的清單，輸出要按哪裡；兩種結束碼都是 0。
+    static func removeMethod(appPath: String, kind name: String) -> Int32 {
+        guard let plan = plan(appPath), let kind = InputKind(rawValue: name), plan.modes.contains(kind.mode) else {
+            error("這個 App 沒有這種輸入法：\(name)")
+            return 1
+        }
+        let start = Date()
+        let outcome = InputMethodRemoval.run(
+            parent: plan.parent, modes: plan.modes, mode: kind.mode,
+            listed: InputMethodAddition.listed(bundle: plan.bundle, parent: plan.parent, entries: enabledList()),
+            changeable: listChangeable(),
+            leave: { leave(kind.mode) },
+            disable: { disable($0) },
+            remains: { // 另開行程讀：系統沒有寫進去時，這個行程讀到的仍是改過的
+                let output = child(["--input-methods", appPath]) ?? ""
+                return (try? JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Bool])?[name] ?? true
+            },
+            wait: { Thread.sleep(forTimeInterval: $0) },
+            clock: { Date().timeIntervalSince(start) }
+        )
+        switch outcome {
+        case .removed:
+            return 0
+        case .manual:
+            let list = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?InputSources")!
+            let place = NSWorkspace.shared.open(list) ? "已打開「系統設定」的輸入方式清單，請" : "請到「系統設定 → 鍵盤 → 文字輸入 → 編輯」"
+            print("macOS 不讓程式移除輸入法。\(place)選「\(kind.name)」，再按下面的「−」。")
+            return 0
+        case .unreadable:
+            error("讀不到系統的輸入方式清單")
+        case .failed(let message):
+            error(message)
+        }
+        return 2
+    }
+
+    // 這個行程改不改得動系統的啟用清單（見 InputMethodRemoval）。還沒有這個檔案時不知道，當成可以。
+    private static func listChangeable() -> Bool {
+        access(NSHomeDirectory() + "/Library/Preferences/com.apple.inputsources.plist", W_OK) == 0 || errno == ENOENT
+    }
+
+    // 正在用 id 時換成最近用過的英文輸入來源（ABC）。停用後系統也會自己換，先換好就不依賴它。
+    private static func leave(_ id: String) {
+        guard string(TISCopyCurrentKeyboardInputSource().takeRetainedValue(), kTISPropertyInputSourceID) == id else { return }
+        TISSelectInputSource(TISCopyCurrentASCIICapableKeyboardInputSource().takeRetainedValue())
+    }
+
+    // 停用一個來源；回傳錯誤訊息，成功為 nil。
+    private static func disable(_ id: String) -> String? {
+        guard let source = sources(includeAll: true).first(where: { string($0, kTISPropertyInputSourceID) == id }) else {
+            return "找不到輸入來源 \(id)"
+        }
+        let status = TISDisableInputSource(source)
+        return status == noErr ? nil : "無法停用 \(id)（\(status)）"
     }
 
     private static func printJSON(_ value: [String: Bool]) -> Int32 {

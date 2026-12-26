@@ -39,6 +39,8 @@ func isolateResidentEngine() func() {
 	observeMacShells = func(string) ([]uiProcess, error) { return nil, nil }
 	userAway = func() bool { return false }
 	launchMacShell = func(string) {}
+	cacheDir := userCacheDir
+	userCacheDir = func() string { return "" } // 不刪這台機器的系統快取
 	helper, probe := stuckShellHelper, probeMacShell
 	stuckShellHelper = func(string) string { return "" } // 不問、不結束這台機器上的輸入法程式（#393）
 	probeMacShell = func(string) shellProbe { return probeUnknown }
@@ -59,6 +61,7 @@ func isolateResidentEngine() func() {
 		os.RemoveAll(home)
 		supportDir = savedSupport
 		listMacShells, observeMacShells, userAway, launchMacShell = list, observe, away, launch
+		userCacheDir = cacheDir
 		stuckShellHelper, probeMacShell = helper, probe
 		checkInputSourceAfterHandover = checkInputSource
 		followUpInputSource, spawnInputSourceFollowUp = followUp, spawnFollowUp

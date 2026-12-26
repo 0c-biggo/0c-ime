@@ -3,6 +3,7 @@ package product
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -76,6 +77,30 @@ func TestWindowsHeaderMatchesGo(t *testing.T) {
 		p := profiles[i]
 		if guids[p[1]] != m.TSF || p[2] != m.Name || strings.ToLower(p[3]) != m.Kind {
 			t.Errorf("register.rs 的 %q 是 %s，Go 是 %+v", p[1:], guids[p[1]], m)
+		}
+	}
+}
+
+// kind.rs 照種類給的字、圖示與沒有碼表時的提示要和 Go 相同；圖示索引是 build.rs 連入 DLL 的順序，0 是品牌圖示。
+func TestWindowsKindsMatchGo(t *testing.T) {
+	kinds, build := rustHalf(t, "tsf/src/kind.rs"), rustHalf(t, "tsf/build.rs")
+	icons := regexp.MustCompile(`"\.\./(?:\.\./settings/)?icons/([\w/]+)\.ico"`).FindAllStringSubmatch(build, -1)
+	for _, m := range InputMethods {
+		arm := func(value string) bool {
+			return strings.Contains(strings.ToLower(kinds), "kind::"+m.Kind+" => "+value+",")
+		}
+		if !arm(`"` + m.Symbol + `"`) {
+			t.Errorf("kind.rs 的 %s 不是「%s」", m.Kind, m.Symbol)
+		}
+		if m.Table != strings.Contains(kinds, `"`+m.NoTable()+`"`) { // kind.rs 自己的測試寫著全文
+			t.Errorf("kind.rs 要不要有「%s」：%v", m.NoTable(), m.Table)
+		}
+		icon := 0
+		if Zigen {
+			icon = slices.IndexFunc(icons, func(i []string) bool { return i[1] == m.Kind })
+		}
+		if icon < 0 || !arm(strconv.Itoa(icon)) {
+			t.Errorf("%s 的圖示在 build.rs 的索引是 %d，kind.rs 不是", m.Kind, icon)
 		}
 	}
 }

@@ -6,7 +6,7 @@ ROOT     := ../..
 CXX      ?= g++
 CXXFLAGS ?= -O2 -g
 SHELL_VERSION ?= development
-# PRODUCT=zigen 建靈犀字根（倉頡與速成）的外殼 lib0c-zigen.so，見 docs/zigen-product.md。make install 只裝靈犀注音。
+# PRODUCT=zigen 建靈犀字根的外殼 lib0c-zigen.so，見 docs/zigen-product.md。make install 只裝靈犀注音。
 PRODUCT  ?=
 ID       := $(if $(PRODUCT),0c-$(PRODUCT),0c)
 # 系統安裝的位置（src/locate.h）：外殼先找家目錄的官網安裝，再找這裡。根目錄的 make install 依 PREFIX 傳入。

@@ -435,11 +435,48 @@ class ReleaseTests(unittest.TestCase):
         pages = package_macos_pkg.welcome("0.1.0", zigen) + package_macos_pkg.conclusion(zigen)
         for word in ("靈犀注音", "/0c/", "右 Shift", "個人學習"):
             self.assertNotIn(word, pages)
-        self.assertIn("加入「靈犀倉頡」或「靈犀速成」", pages)  # 安裝只登記，要說明怎麼加入
+        # 安裝只登記：說明設定程式會打開、在裡面加入哪些，以及碼表要自己匯入。
+        for word in ("自動打開「靈犀字根設定」", "靈犀倉頡、靈犀速成、靈犀行列、靈犀大易、靈米或靈犀自訂碼表", "嘸蝦米碼表"):
+            self.assertIn(word, pages)
+        self.assertNotIn("自動打開", package_macos_pkg.conclusion())
         for product in PRODUCTS.values():
             info = plistlib.loads((packager.ROOT / "platforms/macos" / product.key / "Info.plist").read_bytes())
             self.assertEqual(package_macos_pkg.BUNDLES[product.id], info["CFBundleIdentifier"])
         self.assertEqual(package_macos.settings_launcher(zigen), "Contents/Helpers/0c-zigen-settings-launcher.app")
+
+    def test_macos_zigen_pkg_opens_settings_only_after_a_first_double_click_install(self):
+        from products import PRODUCTS
+        self.assertNotIn("open-settings", package_macos_pkg.postinstall("0c-1.0.0-macos-arm64", "public-beta"))
+        if os.geteuid() == 0:
+            self.skipTest("以 root 執行時一律不開")
+        name = "0c-zigen-1.0.0-macos-arm64"
+        scripts, tools, home = self.root / "scripts", self.root / "tools", self.root / "home dir"
+        app, stable = home / "Library/Input Methods/0c-zigen.app", home / "Library/Application Support/0c-zigen/bin/0c-zigen-update"
+        log = self.root / "log"
+
+        def tool(path, body):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("#!/bin/sh\n" + body)
+            path.chmod(0o755)
+
+        def run(first=True, install=0, open_settings=0, session="Aqua", **env):
+            shutil.rmtree(home, ignore_errors=True)
+            log.write_text("")
+            if not first:
+                app.mkdir(parents=True)
+            tool(stable, f'echo "$1" >> "{log}"; exit {open_settings}')
+            tool(scripts / name / "0c-zigen-update", f'echo "$1" >> "{log}"; mkdir -p "{app}"; exit {install}')
+            tool(tools / "launchctl", f'[ "$1" = managername ] && echo {session}')
+            tool(scripts / "postinstall", package_macos_pkg.postinstall(name, "public-beta", PRODUCTS["zigen"]).removeprefix("#!/bin/sh\n"))
+            done = subprocess.run([str(scripts / "postinstall")], env={"HOME": str(home), "PATH": f"{tools}:/usr/bin:/bin", **env})
+            return done.returncode, log.read_text().split()
+
+        self.assertEqual(run(), (0, ["install", "open-settings"]))
+        self.assertEqual(run(open_settings=1), (0, ["install", "open-settings"]))  # 打不開不算安裝失敗
+        self.assertEqual(run(first=False), (0, ["install"]))
+        self.assertEqual(run(COMMAND_LINE_INSTALL="1"), (0, ["install"]))
+        self.assertEqual(run(session="Background"), (0, ["install"]))
+        self.assertEqual(run(install=3), (3, ["install"]))
 
     def test_macos_zigen_takes_only_its_own_settings_app_and_no_model(self):
         from products import PRODUCTS
@@ -579,6 +616,13 @@ category {046B8C80-1647-40F7-9B21-B93B81AABC1B}
             self.assertNotIn("靈犀注音".encode("utf-16-le"), info)
         spec = "0c-tsf-registration 1\n"
         self.assertNotEqual(package_windows.registration_fingerprint(spec, True, zhuyin), package_windows.registration_fingerprint(spec, True, zigen))
+
+    def test_windows_builds_every_native_source(self):
+        # Windows 的引擎用另一份檔案清單，新增 .c 時容易漏掉，要到 Windows 上連結才會發現。
+        listed = (packager.ROOT / "scripts/build_native_windows.cmd").read_text(encoding="utf-8")
+        for path in (packager.ROOT / "internal/nativeipc").glob("*.c"):
+            if path.name != "unix.c" and not path.name.startswith("vocab"):
+                self.assertIn('"%IPC%\\' + path.name + '"', listed)
 
     def test_windows_neural_packaging(self):
         # copy_neural 會先讀取套件內的字典 manifest，worker 也要能在簽章前寫入版本資訊。
@@ -1012,7 +1056,10 @@ Successfully verified: 0c-update.exe
             with self.subTest(name):
                 text = (Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8")
                 entries = site_manifest.parse_changelog(text)
-                site_manifest.lint_notes(entries + [{"version": "未發布", "items": site_manifest.unreleased_summary(text)}])
+                items = site_manifest.unreleased_summary(text)
+                for item in items:
+                    site_manifest.check_item("未發布", item)  # 等改成版號才擋，就來不及在建置前改
+                site_manifest.lint_notes(entries + [{"version": "未發布", "items": items}])
 
     def test_release_docs_are_explicit_and_copied_without_rewriting(self):
         with self.assertRaisesRegex(ValueError, "--release-docs"):
@@ -1325,6 +1372,9 @@ Successfully verified: 0c-update.exe
         plist = build_settings_macos.info_plist("0.1.0", PRODUCTS["zigen"])
         self.assertEqual((plist["CFBundleIdentifier"], plist["CFBundleExecutable"], plist["CFBundleName"]),
                          ("com.biggo.zigen.settings", "0c-zigen-settings", "靈犀字根設定"))
+        for product in PRODUCTS.values():  # 跟檔名不同的話，Dock 不用 InfoPlist.strings 的名稱
+            plist = build_settings_macos.info_plist("0.1.0", product)
+            self.assertEqual((plist["CFBundleDisplayName"], plist["LSHasLocalizedDisplayName"]), (product.settings_program, True))
 
     def test_settings_ui_product(self):
         # #433 兩套輸入法共用一份畫面：沒有 product 的舊版 0c-update 是靈犀注音；靈犀字根的名稱、圖示與範例不提注音。

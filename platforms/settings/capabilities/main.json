@@ -24,6 +24,10 @@
     "allow-set-update-mode",
     "allow-update-notes",
     "allow-input-methods",
+    "allow-tables-command",
+    "allow-import-table",
+    "allow-cancel-import",
+    "allow-pick-table-file",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

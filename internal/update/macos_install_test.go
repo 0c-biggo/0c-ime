@@ -17,7 +17,7 @@ func macBundle(t *testing.T, version string) string {
 	names := []string{product.ID + "-update", MacApp + "/Contents/Info.plist", MacApp + "/Contents/MacOS/" + product.ID, MacApp + "/Contents/MacOS/" + product.ID + "-server"}
 	if product.Zigen {
 		names = append(names, MacApp+"/Contents/Resources/data/zigen/manifest.json", MacApp+"/Contents/Resources/data/zigen/cangjie.bin",
-			MacApp+"/Contents/Resources/data/zigen/quick.bin")
+			MacApp+"/Contents/Resources/data/zigen/quick.bin", MacApp+"/Contents/Resources/data/zigen/array.bin", MacApp+"/Contents/Resources/data/zigen/dayi.bin")
 	} else {
 		names = append(names, MacApp+"/Contents/Resources/neural/select/model.onnx")
 	}

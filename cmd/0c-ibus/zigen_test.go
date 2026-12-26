@@ -3,10 +3,13 @@
 package main
 
 import (
+	"encoding/xml"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/godbus/dbus/v5"
@@ -56,6 +59,93 @@ func TestZigenKindUnavailable(t *testing.T) {
 	}
 }
 
+// 沒有碼表的靈米與自訂碼表：按鍵放行，頂列寫要去哪裡匯入；輸入框旁每次切過來說明一次，過一會兒收掉。
+func TestZigenNoTable(t *testing.T) {
+	old := noticeFor
+	noticeFor = 50 * time.Millisecond
+	defer func() { noticeFor = old }()
+	for engineName, want := range map[string]string{
+		"0c-lingmi": "靈米沒有可用的碼表，請到「靈犀字根設定」匯入",
+		"0c-table":  "靈犀自訂碼表沒有可用的碼表，請到「靈犀字根設定」匯入",
+	} {
+		t.Run(engineName, func(t *testing.T) {
+			_, rec, sock := newTestEngine(t)
+			svc := &service{signal: rec.emit, client: &client{socket: sock, server: "/bin/false"}, engines: map[dbus.ObjectPath]*engine{}}
+			path, err := svc.createEngine(engineName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := svc.engines[path]
+			svc.focused = e
+			kindServer(t, sock, ipc.Reply{Error: "沒有碼表"})
+			notices := func() (shown []string) {
+				for _, s := range rec.take() {
+					if s.name == "UpdateAuxiliaryText" {
+						text, _ := textOf(s.args[0].(dbus.Variant))
+						shown = append(shown, text)
+					} else if s.name == "CommitText" || s.name == "UpdateLookupTable" {
+						t.Errorf("不該送出 %+v", s)
+					}
+				}
+				return shown
+			}
+			press := func() {
+				t.Helper()
+				svc.mu.Lock()
+				defer svc.mu.Unlock()
+				if e.processKey('a', 0, 0) || e.processKey(keySpace, 0, 0) {
+					t.Fatal("沒有碼表時按鍵應交還應用程式")
+				}
+			}
+			press()
+			if p := e.modeProperty(); p.symbol != "！" || p.label != want {
+				t.Fatalf("頂列：%+v", p)
+			}
+			if got := notices(); !reflect.DeepEqual(got, []string{want}) {
+				t.Fatalf("說明：%q", got)
+			}
+			time.Sleep(4 * noticeFor)
+			press()
+			svc.mu.Lock()
+			if got := notices(); !reflect.DeepEqual(got, []string{""}) {
+				t.Fatalf("說明應收掉而且不再出現：%q", got)
+			}
+			e.enable()
+			svc.mu.Unlock()
+			press()
+			if got := notices(); !reflect.DeepEqual(got, []string{want}) {
+				t.Fatalf("再切過來應再說明一次：%q", got)
+			}
+		})
+	}
+}
+
+// 元件檔列出六種。IBus 自己的面板第一次啟動時會加入 rank 大於 0 的 engine；後來新增的四種不能跟著進去。
+func TestZigenComponentEngines(t *testing.T) {
+	var got struct {
+		Engines []struct {
+			Name     string `xml:"name"`
+			LongName string `xml:"longname"`
+			Symbol   string `xml:"symbol"`
+			Icon     string `xml:"icon"`
+			Rank     int    `xml:"rank"`
+		} `xml:"engines>engine"`
+	}
+	if err := xml.Unmarshal([]byte(componentXML("/x/0c-zigen-ibus", "/i", "/x/0c-zigen-update")), &got); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, e := range got.Engines {
+		lines = append(lines, fmt.Sprint(e.Name, e.LongName, e.Symbol, e.Icon, e.Rank))
+	}
+	want := []string{"0c-cangjie靈犀倉頡倉/i/0c-zigen-cangjie.svg80", "0c-quick靈犀速成速/i/0c-zigen-quick.svg80",
+		"0c-array靈犀行列列/i/0c-zigen-array.svg0", "0c-dayi靈犀大易易/i/0c-zigen-dayi.svg0",
+		"0c-lingmi靈米米/i/0c-zigen-lingmi.svg0", "0c-table靈犀自訂碼表自/i/0c-zigen-table.svg0"}
+	if !reflect.DeepEqual(lines, want) {
+		t.Fatalf("%q", lines)
+	}
+}
+
 // 0c-update input-methods 的查詢與加入：只加指定的 engine，已有就不動；沒有桌面清單時看 IBus 自己的清單並印出說明。
 func TestZigenSourceCommand(t *testing.T) {
 	_, log := x11Desktop(t, "ubuntu:GNOME")
@@ -95,6 +185,37 @@ func TestZigenSourceCommand(t *testing.T) {
 	}
 	if got := run("add-source", "0c-cangjie"); !strings.Contains(got, "靈犀倉頡") {
 		t.Errorf("說明 = %q", got)
+	}
+}
+
+// 移除只拿掉指定的 engine，順序與其他輸入來源不動，不留空清單；已經不在時不動。沒有桌面清單時改 IBus 自己的清單。
+func TestZigenRemoveSource(t *testing.T) {
+	_, log := x11Desktop(t, "ubuntu:GNOME")
+	for _, c := range []struct{ desktop, schema, before, after string }{
+		{"ubuntu:GNOME", gnomeSources, "[('xkb', 'us'), ('ibus', '0c-lingmi'), ('ibus', '0c-table'), ('ibus', '0c')]", "[('xkb', 'us'), ('ibus', '0c-table'), ('ibus', '0c')]"},
+		{"ubuntu:GNOME", gnomeSources, "[('ibus', '0c-lingmi'), ('xkb', 'tw')]", "[('xkb', 'tw')]"},
+		{"ubuntu:GNOME", gnomeSources, "[('ibus', '0c-lingmi')]", "[('xkb', 'us')]"},
+		{"X-Cinnamon", cinnamonSources, "[('xkb', 'us'), ('ibus', '0c-lingmi')]", "[('xkb', 'us')]"},
+		{"MATE", preloadSchema, "['xkb:tw::zho', '0c-quick', '0c-lingmi']", "['xkb:tw::zho', '0c-quick']"},
+		{"MATE", preloadSchema, "['0c-lingmi']", "['xkb:us::eng']"},
+	} {
+		t.Setenv("XDG_CURRENT_DESKTOP", c.desktop)
+		os.WriteFile(log+"."+c.schema, []byte(c.before+"\n"), 0o644)
+		for range 2 {
+			var out strings.Builder
+			if err := sourceCommand([]string{"remove-source", "0c-lingmi"}, &out); err != nil || out.String() != "" {
+				t.Fatal(err, out.String())
+			}
+			if got := sources(t, log, c.schema); got != c.after {
+				t.Errorf("%s 的 %s 移除後 = %s，要 %s", c.desktop, c.before, got, c.after)
+			}
+		}
+		if got := calls(t, log); strings.Count(got, "gsettings set") != 1 {
+			t.Errorf("已經不在清單時不該再寫：\n%s", got)
+		}
+	}
+	if err := sourceCommand([]string{"remove-source", "0c"}, os.Stdout); err == nil {
+		t.Error("只移除自己的 engine")
 	}
 }
 

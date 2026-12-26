@@ -2,6 +2,7 @@
 #include "data.h"
 #include "digest.h"
 #include "files.h"
+#include "table.h"
 #include <math.h>
 #include <time.h>
 #include <stdio.h>
@@ -130,6 +131,17 @@ int zc_host_check(const host *h) {
     if (!data) { fprintf(stderr,ZC_PRODUCT_ID "-server: 資料包無法載入 %s\n",error ? error : ""); return 1; }
     bool roots=zc_data_roots_ok(data);
     zc_data_close(data);
+    // 字根包有行列、大易時（0.9.9 起）也要開得起來。
+    static const char *const kinds[]={"array","dayi"}, *const files[]={"zigen/array.bin","zigen/dayi.bin"};
+    for (size_t i=0; roots && i<sizeof(kinds)/sizeof(*kinds); ++i) {
+        size_t bytes;
+        void *there=zc_pack_read(h->data,files[i],64u<<20,false,&bytes);
+        if (!there) continue;
+        free(there);
+        zc_table_file *t=zc_table_builtin(h->data,kinds[i]);
+        roots=t!=NULL;
+        zc_table_free(t);
+    }
     if (!roots) { fputs(ZC_PRODUCT_ID "-server: 資料包無法載入 zigen\n",stderr); return 1; }
     puts("資料包可載入");
     return 0;

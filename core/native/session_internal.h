@@ -161,6 +161,9 @@ struct zc_session {
         int kind;
         bool before;
     } cycle;
+    bool root_failed; // 碼表沒有這個碼，而且已經按過空白
+    bool root_choosing; // 按過空白，正在同碼的字裡選
+    bool root_quick; // 列出的是行列的簡碼
     bool passive_menu; // 收字後自動列出的候選，只接數字與翻頁鍵，其他鍵照常打字
     size_t split; // 多字詞後接單字清單的起點
     bool before;
@@ -172,6 +175,7 @@ struct zc_session {
     zc_syllable repair_reading[8];
     struct zc_repair_undo *repair_undo;
     bool preview, picking, marking;
+    bool arrived; // 剛用 → 回到句尾。連按或按住的 → 不接受提示，按了別的鍵才恢復
     size_t anchor;
     char *notice;
     bool allow_rerank, can_rank, neural_suggestion;
@@ -191,6 +195,7 @@ void zc_clear_tails(zc_session *s);
 bool zc_literal_tail(zc_session *s, size_t length, const char *word, zc_snapshot *out);
 bool zc_undo_tail(zc_session *s);
 void zc_touch_finish(zc_session *s, cell *c);
+bool zc_reserve(zc_session *s, size_t cells); // 插入前先要到足夠的格數，zc_insert_cell 不檢查
 void zc_insert_cell(zc_session *s, cell c);
 void zc_erase_cell(zc_session *s, size_t at);
 bool zc_layout_rows(zc_session *s, size_t a, size_t b, size_t lo, size_t hi, unsigned fuzzy, bool automatic);

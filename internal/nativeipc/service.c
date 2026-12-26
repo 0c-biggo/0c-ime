@@ -1,6 +1,7 @@
 #include "service.h"
 #include "custom.h"
 #include "data.h"
+#include "table.h"
 #include "user_file.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -12,6 +13,8 @@ struct zc_service {
     zc_data *data;
     zc_personal *model;
     zc_user_file *user, *vocab;
+    zc_table_file *tables[ZC_KINDS];
+    char *user_path, *data_dir; // 匯入的碼表與個人資料同一個目錄，內建的在資料包，用到才讀
     zc_engine *engine;
     zc_ipc_server *server;
     zc_ipc_options host;
@@ -35,6 +38,9 @@ void zc_service_free(zc_service *s) {
     zc_user_close(s->user);
     zc_personal_free(s->model);
     zc_data_close(s->data);
+    for (size_t i=0; i<ZC_KINDS; ++i) zc_table_free(s->tables[i]);
+    free(s->user_path);
+    free(s->data_dir);
     zc_writer_release(&s->writer);
     free(s);
 }
@@ -141,6 +147,9 @@ static bool input_info(const zc_options *o, zc_ipc_info *out) {
         zc_ipc_info_set(out,"ctrl_punctuation_keys",ZC_CTRL_PUNCT_KEYS) &&
         zc_ipc_info_set(out,"shift_symbol_halfwidth",boolean(o->shift_symbol_halfwidth)) &&
         zc_ipc_info_set(out,"all_symbols_halfwidth",boolean(o->all_symbols_halfwidth)) &&
+#ifdef ZC_PRODUCT_ZIGEN
+        zc_ipc_info_set(out,"dayi_address",boolean(o->dayi_address)) &&
+#endif
         zc_ipc_info_set(out,"cjk_latin_space",boolean(o->cjk_latin_space)) &&
         zc_ipc_info_set(out,"cjk_digit_space",boolean(o->cjk_digit_space)) &&
         zc_ipc_info_set(out,"caps_lock_request",boolean(o->caps_lock_english)) &&
@@ -178,6 +187,10 @@ static bool info(void *ctx, zc_ipc_info *out) {
     zc_input_kind kind=zc_ipc_info_kind(out);
     if (kind!=ZC_KIND_ZHUYIN) {
         o.kind=kind;
+        if (s->tables[kind]) {
+            o.table=zc_table_get(s->tables[kind]);
+            o.selection_keys=o.table->select;
+        }
         zc_root_options(&o);
         keys=zc_style_keys(&o);
     }
@@ -249,6 +262,15 @@ static const zc_lexicon *root_lexicon(void *ctx, zc_input_kind kind) {
     return kind==ZC_KIND_QUICK ? zc_data_quick(s->data) : zc_data_cangjie(s->data);
 }
 
+// 沒有碼表時每次切過來都再看一次檔案，匯入之後馬上能用。讀進來的用到引擎結束，更換碼表由 0c-update 請引擎交接。
+static const zc_table *table(void *ctx, zc_input_kind kind) {
+    zc_service *s=ctx;
+    static const char *const names[ZC_KINDS]={[ZC_KIND_LINGMI]="lingmi",[ZC_KIND_TABLE]="table",[ZC_KIND_ARRAY]="array",[ZC_KIND_DAYI]="dayi"};
+    if (!s->tables[kind]) s->tables[kind]=kind>=ZC_KIND_ARRAY ? zc_table_builtin(s->data_dir,names[kind]) :
+                                                                 zc_table_open(s->user_path,names[kind]);
+    return s->tables[kind] ? zc_table_get(s->tables[kind]) : NULL;
+}
+
 zc_service *zc_service_open(zc_service_config cfg, const char **failed) {
     const char *error="engine.lock";
     zc_service *s=calloc(1,sizeof(*s));
@@ -258,6 +280,15 @@ zc_service *zc_service_open(zc_service_config cfg, const char **failed) {
     s->lock=zc_writer_claim(cfg.user_file,cfg.wait_ms,cfg.serving,cfg.ipc.host,&s->writer);
     if (s->lock==ZC_WRITER_YIELD) { error=NULL; goto fail; }
     if (!s->writer) goto fail;
+    error="tables";
+    size_t length=strlen(cfg.user_file)+1;
+    s->user_path=malloc(length);
+    if (!s->user_path) goto fail;
+    memcpy(s->user_path,cfg.user_file,length);
+    length=strlen(cfg.data_dir)+1;
+    s->data_dir=malloc(length);
+    if (!s->data_dir) goto fail;
+    memcpy(s->data_dir,cfg.data_dir,length);
     s->data=zc_data_open(cfg.data_dir,&error);
     if (!s->data) goto fail;
     error="user.json";
@@ -282,6 +313,7 @@ zc_service *zc_service_open(zc_service_config cfg, const char **failed) {
     cfg.engine.session.vocab_keys=!disabled;
     if (cfg.models) cfg.models(cfg.ipc.host,zc_data_digest(s->data),zc_service_settings(s),&cfg.engine.session);
     cfg.engine.root_lexicon=root_lexicon;
+    cfg.engine.table=table;
     cfg.engine.host=s;
     error="engine";
     s->engine=zc_engine_new(s->model,zc_data_lm(s->data),cfg.engine);

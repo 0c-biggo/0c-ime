@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>靈米：中文</title>
+  <rect x=".25" y=".25" width="15.5" height="15.5" rx="2.75" stroke="#a08470" stroke-width=".5" fill="#8f3d22"/>
+  <g fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 2.6L6 5 M13 2.6L11 5 M2.5 6.5h12 M8.5 1.8v12.4 M7.9 7.2C6.6 9.6 4.9 11.6 2.5 13 M9.1 7.2C10.4 9.6 12.1 11.6 14.5 13"/>
+  </g>
+</svg>

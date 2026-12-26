@@ -3,8 +3,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(target_os = "macos")]
+mod menu_mac;
+#[cfg(target_os = "macos")]
 mod navigate_mac;
 mod product;
+mod tables;
 mod updater;
 mod watch;
 
@@ -12,7 +15,13 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+/// 建置腳本放進來的完整版本；直接 cargo 建的是 Cargo.toml 的版本。
+const VERSION: &str = match option_env!("ZC_BUILD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 static WINDOWS: AtomicU32 = AtomicU32::new(0);
 
@@ -49,6 +58,16 @@ fn focus_and_navigate(app: &AppHandle, page: &'static str) {
         let _ = window.set_focus();
     }
     let _ = app.emit("navigate", page);
+}
+
+/// macOS 加入輸入法時系統會跳出詢問，關掉後焦點有時回到別的程式，設定程式被蓋住而看不到結果。
+/// 移除時不呼叫：那是打開「系統設定」讓使用者自己按「−」。
+fn show_result(app: &AppHandle) {
+    if cfg!(target_os = "macos") {
+        for window in app.webview_windows().into_values().filter(|w| !w.is_focused().unwrap_or(true)) {
+            let _ = window.set_focus();
+        }
+    }
 }
 
 fn home() -> Option<PathBuf> {
@@ -98,7 +117,7 @@ fn app_info() -> Value {
     let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let mcp = updater::planned_mcp_path(std::env::consts::OS, std::env::current_exe().ok().as_deref(), home().as_deref(), local_app_data.as_deref(), system_bin());
     json!({
-        "version": option_env!("ZC_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")),
+        "version": VERSION,
         "platform": format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH),
         "updater": updater_path().ok().map(|p| p.display().to_string()),
         // 「讓 AI 幫你加詞」範例 5：只支援 stdio 的 AI 工具要填的 0c-mcp 路徑（不隨版本改變），與這個安裝有沒有附它。
@@ -222,12 +241,49 @@ async fn update_notes() -> Result<Value, String> {
     call(command, timeout).await
 }
 
-/// 靈犀字根總覽的「倉頡與速成」（#433）：不帶 add 時查詢，帶 add（cangjie／quick）時加入。結果或契約錯誤原樣交給前端；
-/// 靈犀注音的 0c-update 沒有這個命令，前端也不呼叫。
+/// 靈犀字根總覽的「輸入法」（#433、#463）：不帶 action 時查詢，否則加入（add）或移除（remove）kind 這一種。結果或契約錯誤
+/// 原樣交給前端；靈犀注音的 0c-update 沒有這個命令，前端也不呼叫。下面三個碼表的指令也是。
 #[tauri::command]
-async fn input_methods(add: Option<String>) -> Result<Value, String> {
-    let (command, timeout) = updater::input_methods_args(add.as_deref())?;
+async fn input_methods(app: AppHandle, action: Option<String>, kind: Option<String>) -> Result<Value, String> {
+    let (command, timeout) = updater::input_methods_args(action.as_deref(), kind.as_deref())?;
+    let result = call(command, timeout).await;
+    if action.as_deref() == Some("add") {
+        show_result(&app);
+    }
+    result
+}
+
+/// 匯入的碼表（#463）：查詢，或刪除其中一份。
+#[tauri::command]
+async fn tables_command(delete: Option<String>) -> Result<Value, String> {
+    let (command, timeout) = updater::tables_args(delete.as_deref())?;
     call(command, timeout).await
+}
+
+/// 匯入一份碼表；進行中可以用 cancel_import 取消，這時的錯誤是 updater::CANCELLED。
+#[tauri::command]
+async fn import_table(app: AppHandle, kind: String, source: String, value: Option<String>) -> Result<Value, String> {
+    let (command, timeout) = updater::table_import_args(&kind, &source, value.as_deref())?;
+    let worker = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || worker.state::<tables::Import>().run(&updater_path()?, &command, Duration::from_secs(timeout)))
+        .await
+        .map_err(|e| e.to_string())?;
+    // 有 input_methods 代表這次也加入了輸入法、系統問過；只換碼表時不搶焦點，下載期間使用者可能在別處打字。
+    if result.as_ref().is_ok_and(|doc| doc.get("input_methods").is_some()) {
+        show_result(&app);
+    }
+    result
+}
+
+#[tauri::command]
+fn cancel_import(import: State<'_, tables::Import>) {
+    import.cancel();
+}
+
+/// 開系統的檔案對話框選碼表檔，回傳路徑；使用者按取消時是 null。
+#[tauri::command]
+async fn pick_table_file(window: WebviewWindow, kind: String) -> Result<Option<String>, String> {
+    tables::pick_file(window, &kind).await
 }
 
 /// 用系統瀏覽器開外部網址：「模型」頁的 Hugging Face 連結、設定項目的「說明」連結（官網的設定說明頁，#362）、
@@ -279,7 +335,7 @@ async fn export_summary() -> Result<Value, String> {
     let settings = call(args(&["settings", "-json"]), 20).await?;
     let home = home().ok_or("找不到家目錄")?;
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let text = updater::build_summary(&status, &settings, option_env!("ZC_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")), secs, &home.to_string_lossy());
+    let text = updater::build_summary(&status, &settings, VERSION, secs, &home.to_string_lossy());
     let dir = download_dir(&home);
     let path = dir.join(format!("{}-{}.json", product::program("status"), updater::file_stamp(secs)));
     updater::write_private(&path, text.as_bytes()).map_err(|e| format!("無法寫入 {}：{e}", path.display()))?;
@@ -341,7 +397,10 @@ fn main() {
     linux_graphics_workaround();
     let argv: Vec<String> = std::env::args().collect();
     let page = updater::page_from_args(&argv);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu_mac::menu);
+    builder
         // 已經開著就聚焦既有視窗並切到要求的頁面，不開第二個。
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             let page = updater::page_from_args(&args);
@@ -355,10 +414,12 @@ fn main() {
             focus_and_navigate(app, page);
         }))
         .manage(watch::Watcher::default())
+        .manage(tables::Import::default())
         .invoke_handler(tauri::generate_handler![
             app_info, get_status, get_settings, set_settings, check_update, download_update, install_update, export_summary,
             profile_command, vocab_request, export_vocab, api_command, vocab_watch, vocab_unwatch, models_command, open_url,
-            personal_command, set_update_mode, update_notes, input_methods
+            personal_command, set_update_mode, update_notes, input_methods,
+            tables_command, import_table, cancel_import, pick_table_file
         ])
         .setup(move |app| {
             open_window(app.handle(), page)?;
@@ -373,9 +434,10 @@ fn main() {
         .build(tauri::generate_context!())
         .unwrap_or_else(|error| panic!("{}無法啟動: {error:?}", product::SETTINGS))
         .run(|app, event| {
-            // 程式結束時一併結束 watch，不留下常駐的 0c-update。
+            // 程式結束時一併結束 watch 與還沒完成的匯入，不留下執行中的 0c-update。
             if let RunEvent::Exit = event {
                 app.state::<watch::Watcher>().stop();
+                app.state::<tables::Import>().stop();
             }
         });
 }

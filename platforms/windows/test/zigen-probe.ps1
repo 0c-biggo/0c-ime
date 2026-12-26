@@ -1,7 +1,7 @@
-﻿# 在真的 TSF 裡以按鍵走過倉頡與速成的規則，並確認與靈犀注音、微軟注音互相切換時不丟字、不混用。
+﻿# 在真的 TSF 裡以按鍵走過倉頡、速成、行列與大易的規則，並確認與靈犀注音、微軟注音互相切換時不丟字、不混用。
 # 規則同 platforms/linux-fcitx5/test/zigen_probe.py；資料包用 scripts/native_toy.go 產生的，字碼見該檔；
 # 裝的是正式字典時加 -Data shipped。
-# 只向自己的測試視窗送鍵。要在已登入的互動工作階段執行，靈犀注音與靈犀字根都要裝好，三種都加入這個帳號的語言清單。
+# 只向自己的測試視窗送鍵。要在已登入的互動工作階段執行，靈犀注音與靈犀字根都要裝好，要測的五種（注音、倉頡、速成、行列、大易）都加入這個帳號的語言清單。
 param(
     [Parameter(Mandatory=$true)][string]$Out,
     [ValidateSet('wpf','winforms')][string]$App = 'wpf',
@@ -67,11 +67,13 @@ $tips = @{
     zhuyin    = @($zero, [guid]'EF62F743-9855-4C94-A658-1F0F98B7B840')
     cangjie   = @($zigen, [guid]'41E9D178-6C91-4544-BE81-5AAF7329CD78')
     quick     = @($zigen, [guid]'6CD813AA-2767-4B7B-9FA9-8AAD75F7FFFC')
+    array     = @($zigen, [guid]'38EAEFB1-89F4-4C9B-B582-54FAB2DFB306')
+    dayi      = @($zigen, [guid]'2F728152-DB2C-43C5-ADBD-2F8D91637E9D')
     microsoft = @([guid]'B115690A-EA02-48D5-A231-E3578D2FDF80', [guid]'B2F9C502-1742-11D4-9790-0080C882687E')
 }
 # hqi 的第二個候選與 dvp 的第一個猜測，兩份字典不同
 $second, $guess = if ($Data -eq 'toy') { '牛', '想' } else { '牫', '民' }
-$named = @{ Space = 0x20; Enter = 0x0D; Escape = 0x1B; Backspace = 0x08; KP2 = 0x62; Shift = 0xA1; Comma = 0xBC }
+$named = @{ Space = 0x20; Enter = 0x0D; Escape = 0x1B; Backspace = 0x08; KP2 = 0x62; Shift = 0xA1; Comma = 0xBC; Down = 0x28; Quote = 0xDE; LBracket = 0xDB }
 
 function Pump([int]$Milliseconds) {
     $until = [DateTime]::UtcNow.AddMilliseconds($Milliseconds)
@@ -167,6 +169,21 @@ try {
         Press 'Enter'; Expect '速成 Enter 送出' '想'
         Reset; Press 'h i a f'; Expect '整句依詞選字' '風景' ''
         Press 'Enter'; Expect '送出整句' '風景'
+
+        Reset; Use 'array'
+        Press 't Space'; Expect '行列只有一個字時空白送出' '的'
+        Reset; Press 'p u 2'; Expect '行列數字選簡碼' '胃'
+        Reset; Press 'p u Space'; Expect '行列有重碼時停下來選' '0^7^' ''
+        Press 'Down Enter'; Expect '行列方向鍵與 Enter 選字' '胃'
+        Reset; Press 'w 1 2'; Expect '行列數字選符號' '、'
+        Reset; Press '1 0'; Expect '行列沒有組字時數字交還' '10'
+
+        Reset; Use 'dayi'
+        Press 'd j Space'; Expect '大易空白送出' '明'
+        Reset; Press 'd Space'; Expect '大易有重碼時停下來選' '日' ''
+        Press 'Quote'; Expect "大易用 ' 選第二個" '曰'
+        Reset; Press '4 Space Space'; Expect '大易數字是字根，空白選第一個' '四'
+        Reset; Press 'Quote LBracket'; Expect '大易沒有組字時單按打標點' '，。'
 
         Reset; Use 'cangjie'; Press 'h q i'
         Use 'quick'; Expect '倉頡換速成時送字' '我'

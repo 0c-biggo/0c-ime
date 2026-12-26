@@ -12,7 +12,8 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
-// fakeTips 是假的輸入法清單；ignore 模擬 InstallLayoutOrTip 回報成功、清單卻沒有變。
+// fakeTips 是假的輸入法清單。on 裡靈犀的是 profile，別的輸入法是整個 tip。ignore 模擬 InstallLayoutOrTip 回報成功、
+// 清單卻沒有變。
 type fakeTips struct {
 	on, reg    map[string]bool
 	err        error
@@ -20,12 +21,20 @@ type fakeTips struct {
 	installed  []string
 	installErr error
 	removeErr  error
-	single     bool // 清單裡只有靈犀
 	forgot     bool
+	defaultTip string    // 「覆寫預設輸入法」
 	log        *[]string // 移除與註冊的先後
 }
 
-func (f *fakeTips) enabled() (map[string]bool, error)       { return f.on, f.err }
+func (f *fakeTips) enabled() (map[string]bool, error) {
+	own := map[string]bool{}
+	for name := range f.on {
+		if strings.HasPrefix(name, "{") {
+			own[name] = true
+		}
+	}
+	return own, f.err
+}
 func (f *fakeTips) registered(profile string) (bool, error) { return f.reg[profile], nil }
 func (f *fakeTips) install(tip string) error {
 	f.installed = append(f.installed, tip)
@@ -35,13 +44,26 @@ func (f *fakeTips) install(tip string) error {
 	return f.installErr
 }
 
-func (f *fakeTips) alone() (bool, error) { return f.single, nil }
-func (f *fakeTips) forget() error        { f.forgot = true; return nil }
+func (f *fakeTips) alone(profiles map[string]bool) (bool, error) {
+	for name := range f.on {
+		if !profiles[name] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+func (f *fakeTips) forget() error { f.forgot = true; return nil }
+func (f *fakeTips) forgetDefault(profile string) error {
+	if f.defaultTip == inputTip(profile) {
+		f.defaultTip = ""
+	}
+	return nil
+}
 func (f *fakeTips) remove(tip string) error {
 	if f.log != nil {
 		*f.log = append(*f.log, "remove")
 	}
-	if f.removeErr == nil {
+	if f.removeErr == nil && !f.ignore {
 		delete(f.on, strings.TrimPrefix(tip, inputTip("")))
 	}
 	return f.removeErr
@@ -62,7 +84,7 @@ func (f fakeRegistration) Unregister(string) error {
 
 // 解除安裝要先把自己的輸入法從清單拿掉再取消註冊，否則 Windows 會留下「無法使用的輸入法」。
 func TestUninstallTakesOwnMethodsOffTheList(t *testing.T) {
-	const other = "{11111111-2222-3333-4444-555555555555}"
+	const other = "0409:00000409"
 	all := func() map[string]bool {
 		on := map[string]bool{other: true}
 		for _, m := range product.InputMethods {
@@ -101,7 +123,7 @@ func TestUninstallTakesOwnMethodsOffTheList(t *testing.T) {
 
 	// 清單裡只有靈犀：先補上微軟注音再拿，使用者才還能打中文。補不上就不拿。
 	r, list, log, base = setup(all())
-	list.single = true
+	delete(list.on, other)
 	if err := r.Unregister("x"); err != nil || !slices.Equal(list.installed, []string{microsoftBopomofo}) {
 		t.Fatalf("要先補上微軟注音：%v %q", err, list.installed)
 	}
@@ -109,7 +131,8 @@ func TestUninstallTakesOwnMethodsOffTheList(t *testing.T) {
 		t.Fatalf("補上之後照常拿掉：%v", left)
 	}
 	r, list, log, base = setup(all())
-	list.single, list.installErr = true, errors.New("input.dll 失敗")
+	delete(list.on, other)
+	list.installErr = errors.New("input.dll 失敗")
 	if err := r.Unregister("x"); err != nil || !slices.Equal(*log, []string{"unregister"}) {
 		t.Fatalf("補不上時不能拿掉最後的鍵盤，仍要完成解除安裝：%v %q", err, *log)
 	}

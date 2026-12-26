@@ -8,18 +8,21 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
-// 倉頡與速成（#433）由已安裝的 App 自己查詢與加入：系統詢問「要允許…」時寫的是呼叫的程式，要顯示成靈犀字根。
+// 靈犀字根的輸入法（#433）由已安裝的 App 自己查詢、加入與移除：系統詢問「要允許…」時寫的是呼叫的程式，要顯示成靈犀字根。
 
 const (
-	listMethodsFlag = "--input-methods"
-	addMethodFlag   = "--add-input-method"
+	listMethodsFlag  = "--input-methods"
+	addMethodFlag    = "--add-input-method"
+	removeMethodFlag = "--remove-input-method"
 )
 
 func platformInputMethods() (map[string]bool, error) {
@@ -42,15 +45,53 @@ func platformAddInputMethod(kind string) (string, error) {
 	if err != nil || added[kind] {
 		return "", err
 	}
-	if err := reloadInputMenu(); err != nil {
-		fmt.Fprintln(os.Stderr, product.ID+"-update: 無法重新載入輸入法選單：", err)
+	if !inputMenuCurrent() {
+		if err := reloadInputMenu(); err != nil {
+			fmt.Fprintln(os.Stderr, product.ID+"-update: 無法重新載入輸入法選單：", err)
+		}
 	}
+	dropAllInputSourceCaches()
+	old := newSince098(kind) && replaceOldShell()
 	out, err := inputMethodTool(90*time.Second, addMethodFlag, kind)
 	if err != nil {
 		return "", err
 	}
-	return addMethodNote(out)
+	note, err := addMethodNote(out)
+	switch {
+	case note != "" || err != nil:
+	case old:
+		note = "已加入，登出再登入後就能使用。"
+	case keepsOldMethods(macVersion()) && !loggedInSinceInstall():
+		note = "按 Control＋空白切換。先前就開著的程式切不到的話，重新開啟就好。"
+	}
+	return note, err
 }
+
+// keepsOldMethods：這一版 macOS 上，安裝前就開著的程式不會重讀輸入法清單（見 dropInputSourceCaches），要重新開啟。15.8.2 實測如此；
+// 27.2.1 會自己重讀。26 沒有實測，它的快取在更新後也沒有重建，照舊版處理。看不出版本時不提醒。
+func keepsOldMethods(version string) bool {
+	major, err := strconv.Atoi(strings.SplitN(version, ".", 2)[0])
+	return err == nil && major <= 26
+}
+
+// 測試替換用。
+var (
+	macVersion = func() string {
+		version, _ := syscall.Sysctl("kern.osproductversion")
+		return version
+	}
+	loggedInSinceInstall = func() bool {
+		receipt, err := readMacReceiptFile(receiptPath())
+		if err != nil {
+			return false
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		session, _ := macAquaSession(ctx)
+		crossed, _ := macShellBoundary(receiptPath(), receipt.Version, session, macBootTime())
+		return crossed
+	}
+)
 
 // reloadInputMenu 測試替換用：不重啟這台機器的輸入法選單。
 var reloadInputMenu = restartTextInputMenuAgent
@@ -71,7 +112,7 @@ func addMethodNote(out []byte) (string, error) {
 		// 「系統設定」開著時系統不跳詢問，也不回報錯誤（macOS 27.2.1）。
 		return "請先關閉「系統設定」，再加入一次。", nil
 	}
-	return "請在系統的詢問中按「允許」。", nil
+	return "請在系統的詢問中按「允許」。沒看到詢問的話，先關閉「系統設定」再加入一次。", nil
 }
 
 // helperAddsMethods：這個 0c 執行檔認得這兩個參數。更早的 0c 會把不認得的參數當成輸入法程式啟動，不能呼叫。
@@ -98,7 +139,11 @@ func inputMethodTool(timeout time.Duration, flag string, args ...string) ([]byte
 		return nil, fmt.Errorf("找不到已安裝的"+product.Name+"：%w", err)
 	}
 	if !helperAddsMethods(binary) {
-		return nil, errors.New("目前安裝的版本沒有倉頡與速成，請先更新")
+		return nil, errors.New("目前安裝的版本不能選擇輸入法，請先更新")
+	}
+	// 0.9.8 只能加入。
+	if flag == removeMethodFlag && !bytes.Contains(binary, []byte(removeMethodFlag)) {
+		return nil, errors.New("目前安裝的版本不能移除輸入法，請先更新")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -117,4 +162,10 @@ func inputMethodTool(timeout time.Duration, flag string, args ...string) ([]byte
 		return nil, err
 	}
 	return out, nil
+}
+
+// platformRemoveInputMethod：macOS 通常不讓程式改啟用清單，這時 App 打開系統設定的清單，輸出要按哪裡（InputMethodRemoval）。
+func platformRemoveInputMethod(kind string) (string, error) {
+	out, err := inputMethodTool(30*time.Second, removeMethodFlag, kind)
+	return strings.TrimSpace(string(out)), err
 }

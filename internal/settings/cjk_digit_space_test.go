@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // #365：「自動加空格」三選一（cjk-latin-space：off／on／all）。all 存成 cjk_latin_space＋cjk_digit_space 兩個 true：
@@ -123,7 +125,7 @@ func TestCJKSpaceItem(t *testing.T) {
 	if d := Default(); d.Set("cjk-digit-space", "on") == nil {
 		t.Fatal("cjk-digit-space 應回報未知的設定")
 	}
-	for _, it := range Default().Items() {
+	for _, it := range Default().Items() { // 靈犀字根的說明另寫（zigen_test.go）
 		if it.Key != "cjk-latin-space" {
 			continue
 		}
@@ -131,7 +133,7 @@ func TestCJKSpaceItem(t *testing.T) {
 			it.ValueLabels["off"] != "關閉" || it.ValueLabels["on"] != "中英文之間" || it.ValueLabels["all"] != "中英文與數字之間" {
 			t.Fatalf("設定程式的項目：%+v", it)
 		}
-		if it.Description != "送出時在中文與英文、數字之間補半形空格，只看同一次送出的字。" {
+		if !product.Zigen && it.Description != "送出時在中文與英文、數字之間補半形空格，只看同一次送出的字。" {
 			t.Fatalf("說明：%q", it.Description)
 		}
 		if _, ok := it.ValueHints["off"]; ok || !strings.Contains(it.ValueHints["on"], "「用 Python 寫」") || !strings.Contains(it.ValueHints["on"], "數字旁不補") ||

@@ -172,7 +172,7 @@ dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; word-break: break-all; }
 .email { color: var(--text); font-weight: 600; -webkit-user-select: all; user-select: all; }
 code, .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Noto Sans Mono", monospace; font-size: 13px; }
-pre.cmd { background: var(--accent-soft); padding: 10px 14px; border-radius: 8px; overflow-x: auto; margin: 6px 0; }
+pre.cmd { background: var(--accent-soft); padding: 10px 14px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
 @media (max-width: 720px) {
   .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .side { flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px; }
@@ -242,6 +242,23 @@ button.link {
   font: inherit; font-size: 13px; background: transparent; border: 0; color: var(--accent); cursor: pointer; padding: 4px 6px; border-radius: 6px;
 }
 button.link:hover { background: var(--accent-soft); }
+
+/* ---- 靈犀字根總覽的「輸入法」與匯入碼表（#463） ---- */
+#page-overview .desc { overflow-wrap: anywhere; }
+.row .desc.trouble { color: var(--warn); font-weight: 600; }
+.method-actions { display: flex; align-items: center; gap: 8px; }
+.method-actions button, .method-actions .status-ok { white-space: nowrap; }
+.table-back { margin: 0 0 4px -6px; }
+.table-current { margin-bottom: 14px; }
+.table-download { padding: 14px 0 16px; display: flex; flex-direction: column; gap: 8px; }
+.table-download .label { font-weight: 600; }
+.table-download .desc { color: var(--muted); font-size: 13px; }
+.table-download progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.table-url-row { display: flex; gap: 10px; }
+.table-url-row button { flex: none; white-space: nowrap; }
+.table-url {
+  flex: 1 1 auto; min-width: 0; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--muted); border-radius: 8px; padding: 7px 10px;
+}
 /* 停用原因在另一頁時的「到「鍵盤與符號」修改…」（#207）：跟說明文字對齊。 */
 .row .desc button.link.goto { padding: 2px 4px; margin-left: -4px; }
 /* 說明後面的「說明」連結與選中選項的提示（#362）。連結接在句子後面、不換行拆開；提示用左邊一條線跟說明分開。

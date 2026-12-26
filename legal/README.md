@@ -15,6 +15,7 @@ Copyright (C) 2026 Funmula Co., Limited
 - `platforms/linux-fcitx5/icons/`
 - `platforms/macos/Icon/`
 - `platforms/settings/icons/`、`platforms/settings/ui/icon.png`
+- `platforms/windows/icons/`
 
 ## 商業授權
 

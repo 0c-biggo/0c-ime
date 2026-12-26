@@ -350,8 +350,15 @@ void zc_rerank(zc_ranking *r, const zc_rerank_options *opt, zc_decoder *d,
     }
     zc_decision decision=zc_decide(candidates,kept,scores,weight,n==1 ? opt->text_margin : opt->margin,blocked);
     zc_ranked *winner=rows+decision.winner;
-    if (last && opt->hint_gap>0 && decision.second!=SIZE_MAX && decision.gap<opt->hint_gap && supported(rows+decision.second,false)) {
-        r->hint=rows[decision.second];
+    // 模型換了字但領先不多時，提示列回原句，讓使用者能選回去。其餘情況列分數接近的次佳候選。
+    size_t second=decision.second;
+    bool close=second!=SIZE_MAX && decision.gap<opt->hint_gap;
+    if (decision.winner && decision.gain<1.5*opt->hint_gap && supported(rows,false)) {
+        second=0;
+        close=true;
+    }
+    if (last && opt->hint_gap>0 && close && supported(rows+second,false)) {
+        r->hint=rows[second];
         r->hint_at=start;
         strcpy(r->replacement,winner->text);
         // 只保留位置與複製的文字，提示可能跨過其他欄位的學習。

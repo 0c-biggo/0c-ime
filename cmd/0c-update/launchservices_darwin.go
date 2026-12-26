@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -116,5 +118,39 @@ func forgetStaleShells(apps []string) {
 func registerInstalledApp(app string) {
 	if app != "" {
 		runLSRegister("-f", "-R", app)
+		dropKeyboardSettingsCache()
 	}
+}
+
+// 系統替每個程式各存一份輸入來源的清單（<快取目錄>/<bundle ID>/com.apple.IntlDataCache.le*），程式打開時讀。macOS 15.8.2 實測：
+// 安裝或更新 App 之後，沙箱程式的那一份不會重建，要登出再登入才好。在那之前：
+//   - 「系統設定 → 鍵盤」的清單裡沒有新加的輸入法，請系統加入時它會打開，卻不詢問「允許」。
+//   - 更新前開過的程式（例如「文字編輯」）切不到新加的輸入法，關掉重開也一樣。
+// 刪掉之後由系統重建，刪除時不會詢問。這是修復輸入來源清單的已知做法（https://help.keyman.com/kb/108）。已經開著的程式另外要重新開啟。
+
+// dropKeyboardSettingsCache 只刪「系統設定 → 鍵盤」的。
+func dropKeyboardSettingsCache() { dropInputSourceCaches("com.apple.Keyboard-Settings.extension") }
+
+// dropAllInputSourceCaches 在輸入法變多時（第一次安裝、加入一種）刪每個程式的。
+func dropAllInputSourceCaches() { dropInputSourceCaches("*") }
+
+func dropInputSourceCaches(app string) {
+	dir := userCacheDir()
+	if !filepath.IsAbs(dir) {
+		return
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, app, "com.apple.IntlDataCache.le*"))
+	for _, file := range files {
+		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+			fmt.Fprintln(os.Stderr, product.ID+"-update: 無法清除系統的輸入來源快取：", err)
+		}
+	}
+}
+
+// userCacheDir 是這個帳號的暫存快取目錄（/var/folders/…/C）。測試替換用。
+var userCacheDir = func() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "/usr/bin/getconf", "DARWIN_USER_CACHE_DIR").Output()
+	return strings.TrimSpace(string(out))
 }
