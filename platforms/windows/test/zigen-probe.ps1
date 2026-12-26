@@ -73,7 +73,7 @@ $tips = @{
 }
 # hqi 的第二個候選與 dvp 的第一個猜測，兩份字典不同
 $second, $guess = if ($Data -eq 'toy') { '牛', '想' } else { '牫', '民' }
-$named = @{ Space = 0x20; Enter = 0x0D; Escape = 0x1B; Backspace = 0x08; KP2 = 0x62; Shift = 0xA1; Comma = 0xBC; Down = 0x28; Quote = 0xDE; LBracket = 0xDB }
+$named = @{ Space = 0x20; Enter = 0x0D; Escape = 0x1B; Backspace = 0x08; KP2 = 0x62; Shift = 0xA1; Comma = 0xBC; Down = 0x28; Quote = 0xDE; LBracket = 0xDB; Equal = 0xBB; Tab = 0x09 }
 
 function Pump([int]$Milliseconds) {
     $until = [DateTime]::UtcNow.AddMilliseconds($Milliseconds)
@@ -184,6 +184,8 @@ try {
         Press 'Quote'; Expect "大易用 ' 選第二個" '曰'
         Reset; Press '4 Space Space'; Expect '大易數字是字根，空白選第一個' '四'
         Reset; Press 'Quote LBracket'; Expect '大易沒有組字時單按打標點' '，。'
+        Reset; Press 'Equal Tab Quote'; Expect "大易按 = 再按 Tab 開 Emoji 選單，用 ' 選第二個" '😀'
+        Reset; Press 'Equal Tab Escape d j Space'; Expect 'Emoji 選單按 Esc 關掉，接著打字' '明'
 
         Reset; Use 'cangjie'; Press 'h q i'
         Use 'quick'; Expect '倉頡換速成時送字' '我'

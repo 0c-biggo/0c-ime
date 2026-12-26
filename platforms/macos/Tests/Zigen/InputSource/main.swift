@@ -19,7 +19,14 @@ func plan(_ entries: [[String: Any]]?) -> InputSourcePlan { InputSourcePlan(bund
 
 expect("模式 ID 與種類互相對應", InputKind.offered.map(\.mode) == [cangjie, quick, array, dayi, lingmi, table]
        && plan([]).modes == [cangjie, quick, array, dayi, lingmi, table]
-       && InputKind.offered.allSatisfy { InputKind(mode: $0.mode) == $0 } && InputKind(mode: app) == .cangjie)
+       && InputKind.offered.allSatisfy { InputKind(mode: $0.mode) == $0 } && InputKind(mode: app) == nil)
+// 收到第一次通知之前問系統選的是哪一種（InputKind.current）。
+func never() -> String? { print("FAIL 不該問系統"); exit(1) }
+expect("還沒通知過時照系統選的那一種", InputKind.offered.allSatisfy { kind in
+    InputKind.resolve(.cangjie, notified: false, selected: { kind.mode }) == kind })
+expect("問不到或不是這個 App 的模式時不改", [nil, "com.apple.keylayout.ABC", zhuyin, zhuyin + ".Bopomofo", app, app + ".Future"].allSatisfy { id in
+    InputKind.resolve(.array, notified: false, selected: { id }) == .array })
+expect("通知過以後照通知，不再問", InputKind.resolve(.quick, notified: true, selected: never) == .quick)
 let zhuyinEntries: [[String: Any]] = [["Bundle ID": zhuyin, "InputSourceKind": "Keyboard Input Method"],
                                       ["Bundle ID": zhuyin, "Input Mode": zhuyin + ".Bopomofo", "InputSourceKind": "Input Mode"]]
 expect("第一次安裝只登記，不管有沒有裝靈犀注音", plan([]).awaitingChoice && plan(zhuyinEntries).awaitingChoice && plan(nil).awaitingChoice

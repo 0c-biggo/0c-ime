@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 struct zc_lm {
     column words, off, uni, left, right, q;
@@ -187,4 +188,102 @@ double zc_lm_bi(const zc_lm *l, uint32_t left, uint32_t right) {
         else hi = mid;
     }
     return 0;
+}
+
+// 把 left 斷成詞的所有方式加總，最後一個詞可以還沒打完，與 0c-zigen 的 decode.Context 相同。
+// 字根一次打一個字，沒有讀音可以交給整句解碼，所以直接由字面算。
+enum { NEXT_LEFT=8, NEXT_WORD=4 };
+static const double next_bigram=.9;
+
+// 從 lo 起第一個不小於 word 的詞。
+static size_t from(const zc_lm *l, size_t lo, const char *word, size_t bytes) {
+    size_t hi=l->uni.count;
+    while (lo<hi) {
+        size_t mid=lo+(hi-lo)/2;
+        if (compare(l,mid,word,bytes)<0) lo=mid+1;
+        else hi=mid;
+    }
+    return lo;
+}
+
+static bool begins(const zc_lm *l, size_t i, const char *head, size_t bytes) {
+    size_t off=u32(l->off.data+4*i);
+    return u32(l->off.data+4*(i+1))-off>=bytes && !memcmp(l->words.data+off,head,bytes);
+}
+
+typedef struct {
+    zc_lm_next *items;
+    size_t count, longest;
+    const char *open; // 最後一個詞已經打出來的部分
+    size_t bytes;
+    double weight;
+} next_words;
+
+static void next_word(void *host, const char *word, size_t bytes, double p) {
+    next_words *x=host;
+    if (bytes<=x->bytes || memcmp(word,x->open,x->bytes)) return;
+    word+=x->bytes;
+    bytes-=x->bytes;
+    for (size_t n=1; n<=bytes && n<=x->longest; ++n) {
+        if (n<bytes && ((unsigned char)word[n]&0xc0)==0x80) continue;
+        size_t lo=0, hi=x->count;
+        while (lo<hi) {
+            size_t mid=lo+(hi-lo)/2, m=x->items[mid].bytes;
+            int order=memcmp(x->items[mid].text,word,m<n ? m : n);
+            if (!order) order=(m>n)-(m<n);
+            if (!order) { x->items[mid].weight+=p*x->weight; break; }
+            if (order<0) lo=mid+1;
+            else hi=mid;
+        }
+    }
+}
+
+void zc_lm_weigh(const zc_lm *l, const char *left, size_t bytes, zc_lm_next *items, size_t count) {
+    size_t at[NEXT_LEFT+1], n=0;
+    at[NEXT_LEFT]=bytes;
+    for (size_t i=bytes; i && n<NEXT_LEFT; ) {
+        do --i; while (i && ((unsigned char)left[i]&0xc0)==0x80);
+        at[NEXT_LEFT-++n]=i;
+    }
+    memmove(at,at+NEXT_LEFT-n,(n+1)*sizeof(*at));
+    // 前 end 個字斷完詞、最後一個詞有 k 個字的機率。
+    double p[NEXT_LEFT+1][NEXT_WORD+1]={{0}};
+    uint32_t id[NEXT_LEFT+1][NEXT_WORD+1];
+    p[0][0]=1;
+    id[0][0]=zc_lm_find(l,"<s>",3);
+    for (size_t end=1; end<=n; ++end) for (size_t k=1; k<=NEXT_WORD && k<=end; ++k) {
+        size_t start=end-k;
+        uint32_t w=id[end][k]=zc_lm_find(l,left+at[start],at[end]-at[start]);
+        if (w==ZC_UNSEEN_ID && k>1) continue; // 沒有的單字也算一個詞，前文才不會斷在這裡
+        for (size_t j=0; j<=NEXT_WORD; ++j) if (p[start][j]>0)
+            p[end][k]+=p[start][j]*(next_bigram*zc_lm_bi(l,id[start][j],w)+(1-next_bigram)*zc_lm_uni(l,w));
+    }
+    next_words x={.items=items,.count=count};
+    for (size_t i=0; i<count; ++i) {
+        items[i].weight=0;
+        if (items[i].bytes>x.longest) x.longest=items[i].bytes;
+    }
+    char head[128];
+    for (size_t start=n>=NEXT_WORD ? n-NEXT_WORD+1 : 0; start<=n; ++start) {
+        x.open=left+at[start];
+        x.bytes=bytes-at[start];
+        double total=0;
+        for (size_t j=0; j<=NEXT_WORD; ++j) if (p[start][j]>0) {
+            total+=p[start][j];
+            x.weight=next_bigram*p[start][j];
+            zc_lm_successors(l,id[start][j],next_word,&x);
+        }
+        if (total<=0) continue;
+        size_t w=0;
+        for (size_t i=0; i<count; ++i) {
+            size_t len=x.bytes+items[i].bytes;
+            if (len>sizeof(head)) continue;
+            memcpy(head,x.open,x.bytes);
+            memcpy(head+x.bytes,items[i].text,items[i].bytes);
+            double sum=0;
+            w=from(l,w,head,len);
+            for (size_t j=w; j<l->uni.count && begins(l,j,head,len); ++j) sum+=zc_lm_uni(l,(uint32_t)j);
+            items[i].weight+=(1-next_bigram)*total*sum;
+        }
+    }
 }

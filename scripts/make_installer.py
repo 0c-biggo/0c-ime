@@ -14,7 +14,7 @@ from products import PRODUCTS, product_option
 
 TEMPLATES = Path(__file__).resolve().parent / "installer"
 SWITCH = {"zhuyin": "請用 Win＋空白切換到「靈犀注音」",
-          "zigen": "請在「靈犀字根設定」的「總覽」加入倉頡或速成，再用 Win＋空白切換"}
+          "zigen": "請在「靈犀字根設定」的「總覽」加入要用的輸入法，再用 Win＋空白切換"}
 PLATFORMS = ("linux_amd64", "linux_arm64", "darwin_arm64", "darwin_amd64", "windows_amd64")
 
 

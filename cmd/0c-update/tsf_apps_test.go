@@ -35,6 +35,7 @@ func tsfSample(now time.Time) string {
 		// #401：組字中的按鍵沒有經過引擎就交給程式（0.2.17 起外殼先結束組字並記這一行），以及結束不了的情況。
 		fmt.Sprintf("%d pid=200 組字中的按鍵交給程式（引擎沒有處理）：照畫面結束組字、不再重播 exe=acad.exe", at(2*time.Hour)),
 		fmt.Sprintf("%d pid=200 組字中的按鍵交給程式（引擎沒有處理）：照畫面結束組字、不再重播 exe=acad.exe", at(2*time.Hour)),
+		fmt.Sprintf("%d pid=200 組字中的按鍵交給程式（沒有經過輸入法）：照畫面結束組字、不再重播 exe=acad.exe", at(2*time.Hour)),
 		fmt.Sprintf("%d pid=200 組字中的按鍵交給程式：沒有 context 可以結束組字", at(2*time.Hour)),
 		fmt.Sprintf("%d pid=200 提交 SetText 失敗：0x80040205，讀回內容不符，未寫入", at(2*time.Hour)),
 		fmt.Sprintf("%d pid=200 spawn: 沒有 C:\\Users\\王小明\\AppData\\Local\\Zuin\\versions\\0.2.8\\0c-server.exe", at(2*time.Hour)),
@@ -81,7 +82,7 @@ func TestSummarizeTSFLogGroupsJudgmentsPerProgram(t *testing.T) {
 	wantEvents := map[string]int{
 		"activate": 1, "context_imm32": 1, "field_private": 1, "imm32_no_caret": 1, "candidate_fallback": 1,
 		"composition_terminated": 1, "edit_failed": 2, "spawn_failed": 1, "engine_error": 1, "panic": 1,
-		"key_released_to_host": 2,
+		"key_released_to_host": 2, "key_bypassed": 1,
 	}
 	if fmt.Sprint(acad.Events) != fmt.Sprint(wantEvents) {
 		t.Fatalf("acad 判定 = %v，要 %v", acad.Events, wantEvents)

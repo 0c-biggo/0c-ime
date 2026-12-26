@@ -41,6 +41,8 @@ func offeredSpecs(goos string) []spec {
 // 「只有速成」一組（platforms/settings/ui/app.js 的 inputPages），對其他輸入法只有部分作用的寫在這裡。
 func zigenDescription(goos, key string) string {
 	switch key {
+	case "document-context":
+		return "速成選字、其他輸入法猜打錯的字時，參考你剛送出的文字。"
 	case "esc-clear":
 		return "關閉時 Esc 只清除還沒打完的碼，已組好的字保留。"
 	case "space-selects":
@@ -50,11 +52,13 @@ func zigenDescription(goos, key string) string {
 	case "style-page-size":
 		return "每頁顯示幾個字詞；行列、大易固定十個，自訂碼表不超過選字鍵數。"
 	case "style-candidate-space":
-		return "速成按 ↓ 選字，或選 Emoji、符號時，按空白鍵做什麼。"
+		return "速成按 ↓ 選字，或選 Emoji、符號時，按空白鍵做什麼；大易一律選字。"
 	case "style-candidate-navigation":
 		return "速成選字和英文補字時方向鍵怎麼移動，其他輸入法一律依候選排列。"
 	case "emoji-shortcut":
-		return "中文模式按 = 開 Emoji 選單，按 Tab 切換顏文字；大易的 = 用來打符號。"
+		return "中文模式按 = 開 Emoji 選單，大易按 = 再按 Tab；選單裡按 Tab 切換顏文字。"
+	case "emoji-equals-first": // 大易的 == 是符號碼，選單開著時才打得出等號
+		return "關閉時第一項直接是表情；選單開著時再按 = 也能打出等號。"
 	case "cjk-latin-space":
 		return "在中文與英文、數字之間補半形空格，只看同一次送出的字，所以主要用在速成。"
 	case "zhuyin-error-hint":

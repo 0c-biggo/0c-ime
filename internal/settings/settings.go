@@ -1074,7 +1074,7 @@ func specsOn(goos string) []spec {
 			func(s Settings) string { return s.CandidateSize }})
 	}
 	if product.Zigen {
-		out = append(out, spec{"dayi-keys", "大易的 ' [ ] - \\ ` 鍵", "沒在打字時，單按這六個鍵打標點還是地址用字。", "punctuation", []string{"punctuation", "address"},
+		out = append(out, spec{"dayi-keys", "大易的 ' [ ] - \\ ` 鍵", "沒在打字時，單按這六個鍵打標點還是地址用字；符號選單按 = 再按 Shift＋Tab。", "punctuation", []string{"punctuation", "address"},
 			func(s Settings) string {
 				if s.DayiAddress {
 					return "address"

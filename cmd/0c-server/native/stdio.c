@@ -153,6 +153,7 @@ static bool configure(console *c, field *obj, const char *path) {
             c->table=zc_table_builtin(c->data_dir,yyjson_get_str(yyjson_obj_get(obj,"Kind")));
             if (!c->table) return false;
             options.table=zc_table_get(c->table);
+            options.char_frequency=zc_data_cangjie(c->data);
             options.selection_keys=options.table->select;
             lex=options.table->lex;
         }

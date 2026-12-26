@@ -400,7 +400,7 @@ func run(args []string) error {
 		// 排程沒移除時照樣請引擎結束、清掉穩定副本，最後再回報錯誤（Windows 的排程刪除改為照實回報，#284）。
 		scheduleErr := removeSchedule()
 		removeResidentEngine()
-		// 排程使用的穩定副本；正在執行時（Windows）刪不掉就留著，重新安裝時會被取代。
+		// 排程使用的穩定副本。Windows 上多半就是它在執行解除安裝，刪不掉自己：由結束前啟動的背景清理接著移除（prune）。
 		_ = os.RemoveAll(filepath.Join(basePath(), "bin"))
 		return scheduleErr
 	case "install", "verify":

@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/enginedir"
 	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 	"golang.org/x/sys/windows"
@@ -39,20 +41,45 @@ func spawnPrune(exe string) error {
 	return err
 }
 
-// pruneExecutable：回復、解除安裝時用自己（在安裝目錄裡時），否則用收據目前版本目錄裡的 0c-update。
+// receiptUpdater 是收據目前版本目錄裡的 0c-update。
+func receiptUpdater(base string) string {
+	if data := installedDataDir(base); data != "" {
+		return filepath.Join(filepath.Dir(data), updaterName())
+	}
+	return ""
+}
+
+// keptUpdater 是解除安裝後還留著的 0c-update 裡最新的：核心更新過時用核心目錄的，否則用收據版本目錄的。
+// 解除安裝會移除引擎指標，要在那之前呼叫。
+func keptUpdater(base string) string {
+	if dir, ok := enginedir.Dir(base); ok {
+		if exe := filepath.Join(dir, updaterName()); regularFile(exe) {
+			return exe
+		}
+	}
+	return receiptUpdater(base)
+}
+
+// pruneExecutable：回復時用自己（在安裝目錄裡時），否則用收據目前版本目錄裡的 0c-update。
 func pruneExecutable() string {
 	self, _ := os.Executable()
-	fallback := ""
-	if data := installedDataDir(basePath()); data != "" {
-		fallback = filepath.Join(filepath.Dir(data), updaterName())
-	}
-	return pruneExecutableFor(self, basePath(), fallback)
+	return pruneExecutableFor(self, basePath(), receiptUpdater(basePath()))
 }
 
 // pruneCommand 是背景清理行程（0c-update prune）：低 I/O 與記憶體優先順序，拿不到安裝鎖就放棄，交給下一次。
 func pruneCommand() error {
 	_ = windows.SetPriorityClass(windows.CurrentProcess(), windows.PROCESS_MODE_BACKGROUND_BEGIN)
+	removeUninstalledBin(basePath(), time.Minute)
 	return pruneOnce(basePath())
+}
+
+// removeUninstalledBin 移除解除安裝後留下的 bin\，等執行解除安裝的穩定副本（與還在跑的啟動器）結束，最多等 limit。
+// 裡面的程式一直開著時（例如 AI 工具用著 0c-mcp.exe）就留著，重新安裝時會被取代。
+func removeUninstalledBin(base string, limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for wait := 200 * time.Millisecond; update.RemoveUninstalledBin(base) && time.Now().Before(deadline); wait = min(wait*2, 5*time.Second) {
+		time.Sleep(wait)
+	}
 }
 
 func pruneOnce(base string) error {

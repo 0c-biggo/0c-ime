@@ -24,6 +24,8 @@ bool zc_root_candidates(zc_session *s, size_t at, size_t len);
 zc_root_result zc_cangjie_key(zc_session *s, const char **key, zc_snapshot *out);
 bool zc_cangjie_close(zc_session *s);
 bool zc_cangjie_pick(zc_session *s, size_t id);
+const char *zc_root_title(const zc_session *s); // 候選窗的標題，沒有時是 NULL
+bool zc_root_recall(zc_session *s, zc_snapshot *out); // 用 * 查到的字送出後，提示它的字根與按鍵
 // 碼表列出的字：row 是這一頁的第幾項，現在按不到的標成 '\1'；還要按空白才開始選時不反白。
 char zc_table_label(const zc_session *s, size_t id, size_t row);
 bool zc_table_waiting(const zc_session *s);

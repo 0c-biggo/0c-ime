@@ -105,6 +105,7 @@ uint64_t zc_engine_open(zc_engine *e, zc_input_kind kind) {
     zc_options options=e->options;
     options.kind=kind;
     options.table=table;
+    if (table && e->root_lexicon) options.char_frequency=e->root_lexicon(e->host,ZC_KIND_CANGJIE);
     if (kind!=ZC_KIND_ZHUYIN) zc_root_options(&options);
     if (!options.chars && zc_needs_charfreq(&options)) {
         zc_charfreq **chars=e->chars+kind;

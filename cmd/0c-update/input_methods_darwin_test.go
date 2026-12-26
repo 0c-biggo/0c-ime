@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -176,6 +177,66 @@ func TestInputSourceCaches(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// 更新時清掉還沒有這套輸入法的那幾份（#422）：在安裝或更新前開過的沙箱程式查不到新的輸入法，系統的切換提示框會讓它閃退。
+func TestUpdateDropsStaleInputSourceCaches(t *testing.T) {
+	cache := t.TempDir()
+	saved := userCacheDir
+	userCacheDir = func() string { return cache }
+	t.Cleanup(func() { userCacheDir = saved })
+	var all []string
+	for _, m := range product.InputMethods {
+		all = append(all, m.MacMode())
+	}
+	files := []string{"com.apple.IntlDataCache.le", "com.apple.IntlDataCache.le.kbdx"}
+	lists := map[string]string{
+		"com.microsoft.Word":  "\x00com.apple.keylayout.ABC\x00",                                            // 安裝前產生
+		"com.apple.Notes":     "\x00" + product.MacBundle + "\x00" + strings.Join(all[1:], "\x00") + "\x00", // 少一種
+		"com.apple.TextEdit":  "\x00" + strings.Join(all, "\x00") + "\x00",
+		"com.apple.NoMethods": "",
+	}
+	write := func() {
+		for app, list := range lists {
+			if err := os.MkdirAll(filepath.Join(cache, app), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range append(files, "com.apple.other") {
+				if err := os.WriteFile(filepath.Join(cache, app, name), []byte(list), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for _, c := range []struct {
+		step  string
+		first bool
+		kept  []string
+	}{
+		{"更新", false, []string{"com.apple.TextEdit"}},
+		{"第一次安裝", true, nil},
+	} {
+		write()
+		renewInputSourceCaches(c.first)
+		for app := range lists {
+			for _, name := range files {
+				_, err := os.Stat(filepath.Join(cache, app, name))
+				if kept := slices.Contains(c.kept, app); (err == nil) != kept {
+					t.Errorf("%s後 %s/%s：留著 %v，應該是 %v", c.step, app, name, err == nil, kept)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(cache, app, "com.apple.other")); err != nil {
+				t.Errorf("%s後刪了別的檔案：%v", c.step, err)
+			}
+		}
+	}
+	userCacheDir = func() string { return "" } // 查不到目錄時不動目前資料夾裡的東西
+	write()
+	t.Chdir(cache)
+	renewInputSourceCaches(false)
+	if _, err := os.Stat("com.microsoft.Word/com.apple.IntlDataCache.le.kbdx"); err != nil {
+		t.Error(err)
 	}
 }
 

@@ -5,7 +5,7 @@
 //!
 //! 游標所在的字（#394）：除了加詞標示，另有一份外觀相同、屬性（bAttr）改成 TF_ATTR_TARGET_CONVERTED 的版本。
 //! 比照微軟注音經系統相容層（CUAS）給 IMM32 程式（Excel）的組字屬性與分段（見 `style_ranges`）：以前整段都是
-//! ATTR_INPUT、注音整串一段，跟微軟注音不同。游標字的屬性只在 Excel 標（`marks_target`，#416：Qt 程式把它畫成黑框）。
+//! ATTR_INPUT、注音整串一段，跟微軟注音不同。游標字的屬性只在 Excel 標（`current_look`，#416：Qt 程式把它畫成黑框）。
 use std::cell::Cell;
 
 use windows::Win32::Foundation::COLORREF;
@@ -177,11 +177,11 @@ pub struct StyledRange {
 /// 微軟注音：台北 → [INPUT, TARGET]、分段 [0,1,2]；← 一次同樣是 北；再 ← 到最前面 → 台北整個詞 [TARGET, TARGET]、
 /// 分段 [0,2]；台北ㄊㄞ → [INPUT, INPUT, INPUT, TARGET]、分段 [0,2,3,4]。
 ///
-/// `mark_target` 為 false 時不標目標（分段照舊），見 `marks_target`。
+/// `look` 決定標不標目標、還沒打完的符號（pending）分不分段，見 `Look`。
 pub fn style_ranges(
     segments: &[crate::session::Segment],
     cursor: usize,
-    mark_target: bool,
+    look: Look,
 ) -> Option<Vec<StyledRange>> {
     struct Unit {
         start: i32,
@@ -202,7 +202,7 @@ pub fn style_ranges(
             "reading" => Kind::Reading,
             _ => Kind::Input,
         };
-        let alone = segment.style == "pending";
+        let alone = segment.style == "pending" && !look.pending_together;
         for c in segment.text.chars() {
             let end = start.checked_add(c.len_utf16() as i32)?;
             units.push(Unit { start, end, kind, segment: i, alone, target: false });
@@ -210,7 +210,7 @@ pub fn style_ranges(
         }
     }
     let total = start;
-    if mark_target && total > 0 && !units.iter().any(|u| u.kind == Kind::Marked) {
+    if look.mark_target && total > 0 && !units.iter().any(|u| u.kind == Kind::Marked) {
         let cursor = i32::try_from(cursor).unwrap_or(i32::MAX);
         if cursor >= total {
             if let Some(last) = units.last_mut() {
@@ -251,12 +251,26 @@ pub fn style_ranges(
 /// intermediateMarkup），打字時游標前的字一直是黑框、看不到游標（#416）；微軟注音在這些程式裡也是這樣。
 /// TSF 原生的宿主照顯示屬性的外觀畫，bAttr 不影響。所以其他程式維持 0.2.16 以前全標 TF_ATTR_INPUT 的做法
 /// （同新酷音、小狼毫、PIME），只有 Excel 照微軟注音。
-pub fn marks_target() -> bool {
-    target_host(crate::log::exe_name())
+///
+/// 靈犀字根在 Excel 照的是微軟倉頡、速成：它們不標目標，整串字根一段（.14 的 IMM32 探針，見測試）。微軟另外把字根放進
+/// 讀音（GCS_COMPREADSTR），沒有照做：Excel 可能把讀音存成儲存格的注音標示，還沒有能編輯的 Excel 可以驗證。
+pub fn current_look() -> Look {
+    look_in(crate::log::exe_name(), cfg!(feature = "zigen"))
 }
 
-fn target_host(exe: &str) -> bool {
-    exe.eq_ignore_ascii_case("EXCEL.EXE")
+/// 組字給 IMM32 程式看的樣子，見 `current_look`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// 標出游標所在的字（TF_ATTR_TARGET_CONVERTED）。
+    pub mark_target: bool,
+    /// 連著還沒打完的符號合成一段；否則一個符號一段。
+    pub pending_together: bool,
+}
+
+/// `roots`：靈犀字根，組字裡還沒打完的是字根。
+fn look_in(exe: &str, roots: bool) -> Look {
+    let excel = exe.eq_ignore_ascii_case("EXCEL.EXE");
+    Look { mark_target: excel && !roots, pending_together: excel && roots }
 }
 
 #[implement(ITfDisplayAttributeInfo)]
@@ -412,7 +426,7 @@ mod tests {
             style: style.into(),
         })
         .collect::<Vec<_>>();
-        let ranges = style_ranges(&segments, 10, true).unwrap();
+        let ranges = style_ranges(&segments, 10, Look { mark_target: true, pending_together: false }).unwrap();
         // 有加詞標示時不另外標目標；還沒打完的注音（pending）自成一段。
         assert_eq!(
             ranges
@@ -472,7 +486,7 @@ mod tests {
     }
 
     fn kinds_for(parts: &[(&str, &str)], cursor: usize, mark_target: bool) -> Vec<(i32, i32, Kind)> {
-        style_ranges(&segments(parts), cursor, mark_target)
+        style_ranges(&segments(parts), cursor, Look { mark_target, pending_together: false })
             .unwrap()
             .iter()
             .map(|r| (r.start, r.end, r.kind))
@@ -561,10 +575,10 @@ mod tests {
     #[test]
     fn only_excel_marks_the_target() {
         // #416：Qt（LINE）把目標畫成反白並隱藏游標；只有 Excel 標目標，其他宿主全是 INPUT、分段照舊。
-        assert!(target_host("EXCEL.EXE"));
-        assert!(target_host("excel.exe"));
+        assert!(look_in("EXCEL.EXE", false).mark_target);
+        assert!(look_in("excel.exe", false).mark_target);
         for exe in ["LINE.exe", "notepad.exe", "WINWORD.EXE", "chrome.exe", "?", ""] {
-            assert!(!target_host(exe), "{exe}");
+            assert!(!look_in(exe, false).mark_target, "{exe}");
         }
         assert_eq!(kinds_for(&[("台北", "normal")], 2, false), vec![(0, 2, Kind::Input)]);
         assert_eq!(kinds_for(&[("台北", "normal")], 0, false), vec![(0, 2, Kind::Input)]);
@@ -581,6 +595,26 @@ mod tests {
             kinds_for(&[("台", "normal"), ("北市", "marked")], 3, false),
             vec![(0, 1, Kind::Input), (1, 3, Kind::Marked)]
         );
+    }
+
+    #[test]
+    fn roots_in_excel_follow_microsoft_changjie() {
+        // #394：微軟倉頡、速成跟微軟注音不同，.14 的 IMM32 探針上整串字根一段、全是 ATTR_INPUT（日月 → [INPUT, INPUT]、
+        // 分段 [0,2]）。字根只在 Excel 照這樣，其他程式的分段（底線一字根一段）不變。
+        let look = |parts: &[(&str, &str)], cursor: usize, exe: &str| {
+            style_ranges(&segments(parts), cursor, look_in(exe, true))
+                .unwrap()
+                .iter()
+                .map(|r| (r.start, r.end, r.kind))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(look(&[("日月", "pending")], 2, "EXCEL.EXE"), vec![(0, 2, Kind::Input)]);
+        assert_eq!(look(&[("日月", "pending")], 1, "EXCEL.EXE"), vec![(0, 2, Kind::Input)]);
+        // 速成選好的字與後面的字根還是分開。
+        assert_eq!(look(&[("明", "normal"), ("日", "pending")], 2, "EXCEL.EXE"), vec![(0, 1, Kind::Input), (1, 2, Kind::Input)]);
+        assert_eq!(look(&[("日月", "pending")], 2, "chrome.exe"), vec![(0, 1, Kind::Input), (1, 2, Kind::Input)]);
+        // 靈犀注音在 Excel 仍照微軟注音：一個注音一段、最後一個是目標。
+        assert_eq!(look_in("EXCEL.EXE", false), Look { mark_target: true, pending_together: false });
     }
 
     #[test]

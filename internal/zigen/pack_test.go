@@ -85,8 +85,8 @@ func TestCharsKeepsThirdFirst(t *testing.T) {
 	if got != "卯𠨍郎節" {
 		t.Errorf("hhsl 的順序是 %s", got)
 	}
-	if a, b := order["orse"][0].PRW, order["orye"][0].PRW; a != b {
-		t.Errorf("沒有撞碼時權重應相同：%v、%v", a, b)
+	if a, b := float32(order["orse"][0].PRW), float32(order["orye"][0].PRW); a >= b || a < b*0.99999 {
+		t.Errorf("沒有撞碼時，五代碼的權重應略低：%v、%v", a, b)
 	}
 }
 

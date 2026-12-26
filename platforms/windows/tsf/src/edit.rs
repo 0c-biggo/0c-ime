@@ -416,7 +416,7 @@ pub fn apply(
         preedit: snapshot.text().encode_utf16().collect(),
         cursor: snapshot.cursor_utf16,
         attr_atoms,
-        styles: style_ranges(&snapshot.preedit, snapshot.cursor_utf16, crate::displayattr::marks_target())
+        styles: style_ranges(&snapshot.preedit, snapshot.cursor_utf16, crate::displayattr::current_look())
             .unwrap_or_default(),
         caret: RefCell::new(Err(Miss::NotRun)),
         want_caret,

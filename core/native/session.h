@@ -43,6 +43,7 @@ typedef enum {
 typedef struct {
     zc_input_kind kind;
     const zc_table *table; // 靈米以後的種類才有，借用到 session 結束
+    const zc_lexicon *char_frequency; // 碼表猜字用的字頻：倉頡的詞庫，借用到 session 結束。沒有就看單獨成詞的頻率
     bool dayi_address; // 大易的 ' [ ] - \ ` 打號路街鄉鎮巷，預設是標點
     zc_layout layout;
     zc_input_style style;

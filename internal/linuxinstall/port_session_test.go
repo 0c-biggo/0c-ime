@@ -538,7 +538,11 @@ func TestBlockedReinstallSaysHowToStopInsteadOfPointingToFinish(t *testing.T) {
 		t.Fatalf("訊息 %q", err)
 	}
 	pcShow(f, pcProcess(f, "0c-server", "", ""))
-	assertErr(t, requireDesktopStopped(false, "移除"), "不能直接移除。") // #280：解除安裝時不說「覆蓋」
+	err = requireDesktopStopped(false, "移除")
+	assertErr(t, err, "不能直接移除。") // #280：解除安裝時不說「覆蓋」
+	if strings.Contains(err.Error(), "切回") {
+		t.Fatalf("移除後沒有可以切回的：%q", err)
+	}
 	pcShow(f)
 	must(t, requireDesktopStopped(false, "覆蓋"))
 }

@@ -46,7 +46,7 @@ stop_app
 launch zigen candidates
 if window_up; then
   ready
-  tabs $((NAV + 8)); press space # 選字排列、看整頁、每頁候選數、打錯字根時提示、候選窗的空白鍵、候選方向鍵、選字鍵、依前文選字
+  tabs $((NAV + 5)); press space # 選字排列、看整頁、每頁候選數、打錯字根時提示、依前文選字
   check "依前文選字可關閉" grep -q '"document_context": false' "$(settings_of zigen)"
   check "套用後引擎已交接退出" wait_for 10 bash -c "! kill -0 $SERVER_PID 2>/dev/null"
   engine

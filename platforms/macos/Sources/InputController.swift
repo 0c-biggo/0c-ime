@@ -26,7 +26,8 @@ final class LingxiInputController: IMKInputController {
     // 上一次交給 App 的組字；內容相同時不重送（#108）。snapshot 清空（重設、失焦、改插入文字）時一併忘記。
     private var shownMarked: MarkedText.Shown?
     private var rendering = false
-    // 最近一次提交的代號與文字：下一段組字前確認游標仍緊接其後，才請引擎以它作為前文。
+    // 最近一次提交的代號與文字：每段組字前確認游標仍緊接其後，才請引擎以它作為前文。確認過的代號是 0，組字清掉之後
+    // 還要再確認：點到別處、刪字時 App 不一定通知輸入法。
     private var pendingContext: (id: UInt64, text: String)?
     private let replacement = NSRange(location: NSNotFound, length: 0)
     // 引擎冷啟動期間暫存的請求（含原始字元，引擎不處理時補送給 App），連上後依序重送。
@@ -141,6 +142,10 @@ final class LingxiInputController: IMKInputController {
         let started = ShellStats.shared.mark()
         defer { ShellStats.shared.noteStall("key", since: started) }
         guard let event, let client = sender as? IMKTextInput else { return false }
+        if !prepared {
+            prepare(client)
+            Product.log("key before activateServer; using %@", session.kind.rawValue)
+        }
         RetireMonitor.shared.noteKey()
         if event.type == .keyDown {
             ShellStats.shared.noteKey()
@@ -280,6 +285,17 @@ final class LingxiInputController: IMKInputController {
         let started = ShellStats.shared.mark()
         defer { ShellStats.shared.noteStall("activate", since: started) }
         ShellStats.shared.noteActivate()
+        prepare(sender as? IMKTextInput)
+    }
+
+    /// 這個控制器做過 `prepare`。
+    private var prepared = false
+
+    /// 開始在一個輸入框打字前的準備：清掉狀態、確定是哪一種輸入法、固定鍵盤排列。平常由 activateServer 做；這個行程重新啟動後
+    /// （更新、當掉）使用者留在同一個輸入框時，App 那邊以為還啟用著，系統不再呼叫 activateServer，第一個按鍵直接進來
+    /// （macOS 27.2.1 實測），由 handle 補做一次。
+    private func prepare(_ client: IMKTextInput?) {
+        prepared = true
         floating.reset()
         compositionAnchor = nil
         dropQueued()
@@ -298,7 +314,7 @@ final class LingxiInputController: IMKInputController {
         panel.orderOut(nil)
         // 從設定程式改完切換鍵回到 App 時，在背景先把新設定讀進快取；單按 Shift 不在主執行緒上問引擎（#148）。
         ModelStatusMonitor.shared.refresh()
-        (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")
+        client?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")
     }
 
     override func deactivateServer(_ sender: Any!) {
@@ -309,10 +325,10 @@ final class LingxiInputController: IMKInputController {
     }
 
     /// 系統通知目前的輸入模式：每次切過來在 activateServer 之後，以及在同一套的幾種輸入法之間切換時。
+    /// 這個行程重新啟動後留在同一個輸入框時沒有通知，見 InputKind.current。
     override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
-        if tag == Int(kTextServiceInputModePropertyTag), let mode = value as? String {
-            let kind = InputKind(mode: mode)
-            InputKind.current = kind
+        if tag == Int(kTextServiceInputModePropertyTag), let mode = value as? String, let kind = InputKind(mode: mode) {
+            InputKind.note(kind)
             if kind != session.kind {
                 leave(sender as? IMKTextInput)
                 session.use(kind)
@@ -402,11 +418,13 @@ final class LingxiInputController: IMKInputController {
         guard !queued.isProcessing, queued.isEmpty, !rendering,
               snapshot?.composing != true, let pending = pendingContext else { return }
         pendingContext = nil
-        guard session.isOpen,
-              CaretText.before(selection: client.selectedRange(), length: (pending.text as NSString).length,
-                               read: { client.attributedSubstring(from: $0)?.string }) == pending.text
-        else { return }
-        _ = try? session.handle(Request(type: "context", on: true, contextID: pending.id))
+        guard session.isOpen else { return }
+        let confirmed = CaretText.before(selection: client.selectedRange(), length: (pending.text as NSString).length,
+                                         read: { client.attributedSubstring(from: $0)?.string }) == pending.text
+        if confirmed { pendingContext = (0, pending.text) }
+        if confirmed == (pending.id != 0) {
+            _ = try? session.handle(Request(type: "context", on: confirmed, contextID: pending.id))
+        }
     }
 
     /// 游標前一個字是不是阿拉伯數字（#337）：沒在組字時有字的按鍵（可能開始組字）才讀，只把是／不是交給引擎，不送、不記那個字。

@@ -19,6 +19,8 @@ _ = try peer.handle(Request(type: "toggle"))
 CandidatePanel.hints = []
 capsChanged(true)
 capsChanged(false)
+// 行程重新啟動後留在同一個輸入框：沒有 activateServer，第一個按鍵要補固定美式排列，只做一次。
+guard client.layouts == ["com.apple.keylayout.US"] else { print("FAIL layouts \(client.layouts)"); exit(1) }
 let englishHints = CandidatePanel.hints
 let englishHintOK = englishHints == ["英", "英"]
 _ = try peer.handle(Request(type: "toggle"))

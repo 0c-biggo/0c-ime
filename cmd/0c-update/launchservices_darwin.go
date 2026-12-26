@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -125,7 +126,8 @@ func registerInstalledApp(app string) {
 // 系統替每個程式各存一份輸入來源的清單（<快取目錄>/<bundle ID>/com.apple.IntlDataCache.le*），程式打開時讀。macOS 15.8.2 實測：
 // 安裝或更新 App 之後，沙箱程式的那一份不會重建，要登出再登入才好。在那之前：
 //   - 「系統設定 → 鍵盤」的清單裡沒有新加的輸入法，請系統加入時它會打開，卻不詢問「允許」。
-//   - 更新前開過的程式（例如「文字編輯」）切不到新加的輸入法，關掉重開也一樣。
+//   - 更新前開過的程式（例如「文字編輯」）切不到新加的輸入法，關掉重開也一樣。用 Control＋空白或地球鍵切過去時程式會閃退：
+//     系統的切換提示框在那個程式裡查不到這個輸入法，拿到 NULL 照樣 CFRelease（#422，macOS 27.3 還是這樣）。
 // 刪掉之後由系統重建，刪除時不會詢問。這是修復輸入來源清單的已知做法（https://help.keyman.com/kb/108）。已經開著的程式另外要重新開啟。
 
 // dropKeyboardSettingsCache 只刪「系統設定 → 鍵盤」的。
@@ -133,6 +135,22 @@ func dropKeyboardSettingsCache() { dropInputSourceCaches("com.apple.Keyboard-Set
 
 // dropAllInputSourceCaches 在輸入法變多時（第一次安裝、加入一種）刪每個程式的。
 func dropAllInputSourceCaches() { dropInputSourceCaches("*") }
+
+// renewInputSourceCaches 在 App 換好、向系統登記之前呼叫。更新時（first 為 false）只刪還沒有這一版每一種輸入法的：之前安裝時
+// 沒清到的，以及更新才多出來的輸入法。系統只比對輸入法資料夾等處的時間，不看清單的內容，重新登入或開機前不會發現。
+func renewInputSourceCaches(first bool) {
+	if first {
+		dropAllInputSourceCaches()
+		return
+	}
+	lists, _ := filepath.Glob(filepath.Join(userCacheDir(), "*", "com.apple.IntlDataCache.le.kbdx"))
+	for _, list := range lists {
+		b, err := os.ReadFile(list)
+		if err == nil && slices.ContainsFunc(product.InputMethods, func(m product.InputMethod) bool { return !bytes.Contains(b, []byte(m.MacMode())) }) {
+			dropInputSourceCaches(filepath.Base(filepath.Dir(list)))
+		}
+	}
+}
 
 func dropInputSourceCaches(app string) {
 	dir := userCacheDir()

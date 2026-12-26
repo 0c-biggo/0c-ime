@@ -212,11 +212,13 @@ func requireDesktopStopped(checkShell bool, verb string) error {
 	for i, n := range running {
 		stops[i] = "pkill -x " + n
 	}
-	after := "完成後切回「" + product.Name + "」即可。"
+	after := "；完成後切回「" + product.Name + "」即可"
 	if seen["fcitx5"] {
-		after = "完成後登出再登入。"
+		after = "；完成後登出再登入"
+	} else if verb == "移除" { // 移除之後沒有可以切回的
+		after = ""
 	}
-	return fmt.Errorf(product.Name+"正在使用中，不能直接%s。請先完成組字，再執行 %s 結束輸入法後重跑這個指令；%s", verb, strings.Join(stops, "; "), after)
+	return fmt.Errorf(product.Name+"正在使用中，不能直接%s。請先完成組字，再執行 %s 結束輸入法後重跑這個指令%s。", verb, strings.Join(stops, "; "), after)
 }
 
 // systemAddonDir 是這台電腦 Fcitx5 的系統 addon 目錄：fcitx5 實際連結的 libFcitx5Core 旁的 fcitx5/。

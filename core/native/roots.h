@@ -8,7 +8,8 @@
 enum {
     ZC_ROOT_KEYS=10, // 一個碼最多幾鍵，匯入時擋下更長的（internal/tables）
     ZC_ROOT_NAME=15, // 一個字根名稱最多幾個位元組
-    ZC_ROOT_TEXT=ZC_ROOT_NAME*ZC_ROOT_KEYS+1
+    ZC_ROOT_TEXT=ZC_ROOT_NAME*ZC_ROOT_KEYS+1,
+    ZC_ROOT_ANY='*' // 忘記的字根，代表零到多鍵
 };
 bool zc_root_key_valid(char c); // 可以當字根的按鍵：大寫以外的可見 ASCII
 bool zc_root_code(const zc_syllable *s);

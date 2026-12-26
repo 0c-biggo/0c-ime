@@ -524,10 +524,10 @@ func setupInputMethod(base string) error {
 	return nil
 }
 
-// setupByChoice 是靈犀字根首次安裝後的步驟：倉頡、速成只登記，不替使用者加進清單。現在就能加入時打開設定程式
-// （總覽最上面是兩個「加入」按鈕），不行時說明要先做什麼。
+// setupByChoice 是靈犀字根首次安裝後的步驟：各種輸入法只登記，不替使用者加進清單。現在就能加入時打開設定程式
+// （總覽最上面是各種輸入法的「加入」按鈕），不行時說明要先做什麼。
 func setupByChoice() error {
-	choose := "在「" + product.Settings + "」加入倉頡或速成"
+	choose := "在「" + product.Settings + "」加入要用的輸入法"
 	switch inputFramework() {
 	case frontendIBus:
 		cmd := exec.Command(homePath(ibusShellPath), "register")
@@ -551,7 +551,7 @@ func setupByChoice() error {
 	}
 	fmt.Println("\n安裝完成。請" + choose + "，就能切換使用。")
 	if err := openSettings(nil); err != nil {
-		fmt.Println("也可以用指令加入：~/.local/bin/" + product.ID + "-update input-methods add cangjie（速成是 quick）")
+		fmt.Println("也可以用指令加入：~/.local/bin/" + product.ID + "-update input-methods add cangjie（速成 quick、行列 array、大易 dayi）")
 	}
 	return nil
 }

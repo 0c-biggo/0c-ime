@@ -941,7 +941,7 @@ impl TextService_Impl {
         self.present_in_edit(Some(&ctx), &snapshot, edit::Request::InEdit(ec));
     }
 
-    /// 新組字的第一鍵之前：游標仍緊接著剛提交的文字，才讓引擎以它作為前文。
+    /// 每段新組字的第一鍵之前：游標仍緊接著剛提交的文字，才讓引擎以它作為前文。
     fn confirm_document_context(&self, ctx: Option<&ITfContext>) {
         let (composing, client) = {
             let st = self.state.borrow();
@@ -959,7 +959,7 @@ impl TextService_Impl {
         self.state
             .borrow_mut()
             .session
-            .confirm_context(id, confirmed);
+            .confirm_context(id, commit, confirmed);
     }
 
     /// 沒在組字的注音模式按鍵可能開始新組字：讀游標前一個字是不是阿拉伯數字（#337）。英文模式打的數字不經過引擎，
@@ -1400,6 +1400,22 @@ impl TextService_Impl {
     /// 文件留著畫面上的字（引擎沒回應，不學習），清掉外殼狀態與重播紀錄，程式接著改的是一般文字，之後也不會再放回來。
     /// Shift 等修飾鍵、鎖定鍵與 IME 控制鍵本來就在組字中直接交給程式（#106），不結束組字。
     fn release_to_host(&self, ctx: Option<&ITfContext>, vk: u32) {
+        self.end_before_host_key(ctx, vk, "引擎沒有處理");
+    }
+
+    /// #401：Chromium 的視窗組字中，程式取出了一個還是原本鍵碼的 WM_KEYDOWN（click.rs 的 hook；輸入法吃下的鍵不會
+    /// 這樣出現），而這個鍵組字中我們一定會吃：TSF 沒有問過我們就要把它交給程式。跟 release_to_host 一樣先照畫面
+    /// 結束組字，程式接著改的是一般文字。TSF 問過、我們決定不吃的鍵當時就已經結束組字，不會走到這裡。
+    /// 套用快照、請相容層完成組字的途中或狀態正被借用時不動。
+    pub(crate) fn key_bypassed(&self, vk: u32, lparam: isize) {
+        if self.applying.get() != 0 || !self.state.try_borrow_mut().is_ok_and(|st| st.composing) || !self.wants_key(vk, lparam) {
+            return;
+        }
+        let ctx = self.state.borrow().click_context.clone();
+        self.end_before_host_key(ctx.as_ref(), vk, "沒有經過輸入法");
+    }
+
+    fn end_before_host_key(&self, ctx: Option<&ITfContext>, vk: u32, why: &str) {
         if keys::is_modifier(vk) || keys::is_lock_or_ime(vk) {
             return;
         }
@@ -1411,7 +1427,7 @@ impl TextService_Impl {
             }
             (st.composition.clone(), st.client_id, st.ending_composition.clone())
         };
-        zlog!("組字中的按鍵交給程式（引擎沒有處理）：照畫面結束組字、不再重播 exe={}", crate::log::exe_name());
+        zlog!("組字中的按鍵交給程式（{why}）：照畫面結束組字、不再重播 exe={}", crate::log::exe_name());
         if let Some(composition) = composition {
             // 結束在組字範圍本身的 context（宿主可能已經把組字搬到別的文件）；拿不到才用這一鍵的。
             let target = unsafe { composition.GetRange().and_then(|r| r.GetContext()).ok() }.or_else(|| ctx.cloned());
@@ -1973,6 +1989,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             }
             zdebug!("OnKeyDown vk={} handled={}", vk, eaten);
             if eaten {
+                click::key_eaten(vk, lparam.0);
                 self.state.borrow_mut().eaten.insert(vk);
             } else {
                 self.pass_to_host(pic.as_ref(), vk, lparam.0);

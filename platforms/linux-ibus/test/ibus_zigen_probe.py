@@ -95,7 +95,7 @@ class Box:
         for name in names:
             sym = rules.KEYS.get(name) or ord(name)
             for release in (0, IBus.ModifierType.RELEASE_MASK):
-                state = release | (IBus.ModifierType.SHIFT_MASK if release and name == 'Shift_R' else 0)
+                state = release | (IBus.ModifierType.SHIFT_MASK if release and name == 'Shift_R' or name == 'BackTab' else 0)
                 if not self.ctx.process_key_event(sym, 0, state) and not release:
                     self.passed.append(name)
         pump(.04)

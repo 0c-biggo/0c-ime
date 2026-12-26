@@ -40,7 +40,7 @@ type repairHooks struct {
 	refreshStable  func(base string) (bool, error) // 穩定副本不是目前版本時換掉（見 refreshStaleUpdater）；nil 表示不處理
 	notify         func(autoupdate.Notice) error
 	now            func() time.Time
-	// uninstalled：沒有啟用中的完整安裝（Windows 解除安裝之後收據停用）。執行中的穩定更新器刪不掉自己，bin 會留下來；
+	// uninstalled：沒有啟用中的完整安裝（Windows 解除安裝之後收據停用）。bin 裡的程式還開著時會留下來；
 	// 還開著的應用程式裡的 DLL 又可能帶起 0c-ui 執行 repair。這時不可把排程重建回來（#284）。nil 表示不檢查。
 	uninstalled func() bool
 }
