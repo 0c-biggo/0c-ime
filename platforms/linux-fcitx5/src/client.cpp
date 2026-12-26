@@ -1,5 +1,8 @@
 #include "client.h"
 #include "locate.h"
+#if defined(ZC_FLATPAK) && ZC_FLATPAK
+#include "flatpak_env.h"
+#endif
 #include "product.h"
 
 #include <cerrno>
@@ -24,6 +27,10 @@ constexpr int kTimeoutMs = 2000; // 單次請求的上限；超過就放棄，�
 
 std::string runtimeDir() {
     const char *rt = std::getenv("XDG_RUNTIME_DIR");
+#if defined(ZC_FLATPAK) && ZC_FLATPAK
+    if (flatpakMode() == FlatpakMode::Extension) return std::string(rt) + ZC_FLATPAK_RUNTIME;
+    if (flatpakMode() == FlatpakMode::Invalid) return {};
+#endif
     return rt && *rt ? rt : "/tmp";
 }
 
@@ -121,6 +128,12 @@ void Client::spawnServer() {
 }
 
 bool Client::ensureConnected() {
+#if defined(ZC_FLATPAK) && ZC_FLATPAK
+    if (flatpakMode() == FlatpakMode::Invalid) {
+        error_ = "Invalid Flatpak input method environment";
+        return false;
+    }
+#endif
     if (fd_ >= 0) {
         return true;
     }
