@@ -24,8 +24,8 @@
     <key>TICapsLockLanguageSwitchCapable</key><true/>
     <key>tsInputMethodIconFileKey</key><string>0c-cangjie.tiff</string>
     <key>TISIconIsTemplate</key><true/>
-    <!-- 輸入模式：靈犀倉頡與靈犀速成，名稱在 InfoPlist.strings。都不預設啟用（tsInputModeDefaultStateKey）：安裝只登記，由使用者在設定程式
-         或系統設定加入要用的那一種（#433）；預設啟用的話，加入其中一種時系統會把兩種一起寫進啟用清單。 -->
+    <!-- 輸入模式的名稱在 InfoPlist.strings。都不預設啟用（tsInputModeDefaultStateKey）：安裝只登記，由使用者在設定程式或系統設定加入
+         要用的那一種（#433）；預設啟用的話，加入其中一種時系統會把每一種都寫進啟用清單。 -->
     <key>ComponentInputModeDict</key><dict>
         <key>tsInputModeListKey</key><dict>
             <key>com.biggo.inputmethod.zigen.Cangjie</key><dict>
@@ -54,10 +54,66 @@
                 <key>tsInputModePaletteIconFileKey</key><string>0c-quick.tiff</string>
                 <key>TISIconIsTemplate</key><true/>
             </dict>
+            <key>com.biggo.inputmethod.zigen.Array</key><dict>
+                <key>TISInputSourceID</key><string>com.biggo.inputmethod.zigen.Array</string>
+                <key>TISIntendedLanguage</key><string>zh-Hant</string>
+                <key>tsInputModeCharacterRepertoireKey</key><array><string>Hant</string><string>Han</string></array>
+                <key>tsInputModeScriptKey</key><string>smTradChinese</string>
+                <key>tsInputModePrimaryInScriptKey</key><false/>
+                <key>tsInputModeDefaultStateKey</key><false/>
+                <key>tsInputModeIsVisibleKey</key><true/>
+                <key>tsInputModeMenuIconFileKey</key><string>0c-array.tiff</string>
+                <key>tsInputModeAlternateMenuIconFileKey</key><string>0c-array.tiff</string>
+                <key>tsInputModePaletteIconFileKey</key><string>0c-array.tiff</string>
+                <key>TISIconIsTemplate</key><true/>
+            </dict>
+            <key>com.biggo.inputmethod.zigen.Dayi</key><dict>
+                <key>TISInputSourceID</key><string>com.biggo.inputmethod.zigen.Dayi</string>
+                <key>TISIntendedLanguage</key><string>zh-Hant</string>
+                <key>tsInputModeCharacterRepertoireKey</key><array><string>Hant</string><string>Han</string></array>
+                <key>tsInputModeScriptKey</key><string>smTradChinese</string>
+                <key>tsInputModePrimaryInScriptKey</key><false/>
+                <key>tsInputModeDefaultStateKey</key><false/>
+                <key>tsInputModeIsVisibleKey</key><true/>
+                <key>tsInputModeMenuIconFileKey</key><string>0c-dayi.tiff</string>
+                <key>tsInputModeAlternateMenuIconFileKey</key><string>0c-dayi.tiff</string>
+                <key>tsInputModePaletteIconFileKey</key><string>0c-dayi.tiff</string>
+                <key>TISIconIsTemplate</key><true/>
+            </dict>
+            <key>com.biggo.inputmethod.zigen.Lingmi</key><dict>
+                <key>TISInputSourceID</key><string>com.biggo.inputmethod.zigen.Lingmi</string>
+                <key>TISIntendedLanguage</key><string>zh-Hant</string>
+                <key>tsInputModeCharacterRepertoireKey</key><array><string>Hant</string><string>Han</string></array>
+                <key>tsInputModeScriptKey</key><string>smTradChinese</string>
+                <key>tsInputModePrimaryInScriptKey</key><false/>
+                <key>tsInputModeDefaultStateKey</key><false/>
+                <key>tsInputModeIsVisibleKey</key><true/>
+                <key>tsInputModeMenuIconFileKey</key><string>0c-lingmi.tiff</string>
+                <key>tsInputModeAlternateMenuIconFileKey</key><string>0c-lingmi.tiff</string>
+                <key>tsInputModePaletteIconFileKey</key><string>0c-lingmi.tiff</string>
+                <key>TISIconIsTemplate</key><true/>
+            </dict>
+            <key>com.biggo.inputmethod.zigen.Table</key><dict>
+                <key>TISInputSourceID</key><string>com.biggo.inputmethod.zigen.Table</string>
+                <key>TISIntendedLanguage</key><string>zh-Hant</string>
+                <key>tsInputModeCharacterRepertoireKey</key><array><string>Hant</string><string>Han</string></array>
+                <key>tsInputModeScriptKey</key><string>smTradChinese</string>
+                <key>tsInputModePrimaryInScriptKey</key><false/>
+                <key>tsInputModeDefaultStateKey</key><false/>
+                <key>tsInputModeIsVisibleKey</key><true/>
+                <key>tsInputModeMenuIconFileKey</key><string>0c-table.tiff</string>
+                <key>tsInputModeAlternateMenuIconFileKey</key><string>0c-table.tiff</string>
+                <key>tsInputModePaletteIconFileKey</key><string>0c-table.tiff</string>
+                <key>TISIconIsTemplate</key><true/>
+            </dict>
         </dict>
         <key>tsVisibleInputModeOrderedArrayKey</key><array>
             <string>com.biggo.inputmethod.zigen.Cangjie</string>
             <string>com.biggo.inputmethod.zigen.Quick</string>
+            <string>com.biggo.inputmethod.zigen.Array</string>
+            <string>com.biggo.inputmethod.zigen.Dayi</string>
+            <string>com.biggo.inputmethod.zigen.Lingmi</string>
+            <string>com.biggo.inputmethod.zigen.Table</string>
         </array>
     </dict>
 </dict></plist>

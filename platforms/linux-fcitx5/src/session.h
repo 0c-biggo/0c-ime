@@ -29,6 +29,7 @@ struct Snapshot {
     std::vector<Segment> preedit;
     int cursorRune = 0;
     std::string suggestion;
+    bool suggestionRight = false; // 用 → 接受提示（suggestion_key），不是 Tab
     std::vector<std::pair<int, std::string>> candidates; // （ID, 文字），目前這一頁
     std::vector<std::string> candidateNotes; // 與 candidates 等長的低調附註；模糊音近音為「近音 ㄓ ㄕˋ」，其餘為空字串
     // 與 candidates 等長的鍵標（#112）：核心給的選字鍵（1、q、;）；舊核心沒有時依位置 1–0，英文模式的補字候選為空字串（不畫）。
@@ -75,8 +76,8 @@ public:
     Snapshot handle(const nlohmann::json &request);
 
     Snapshot key(const std::string &key) { return handle({{"type", "key"}, {"key", key}}); }
-    // 這個輸入框用哪一種輸入法："" 是注音，"quick" 是速成，"cangjie" 是倉頡（proto 的 kind）。換種類時丟掉舊 session，
-    // 下一個請求以新的種類重開，中英回到開始時的模式。呼叫端先送出組字（deactivate）。
+    // 這個輸入框用哪一種輸入法："" 是注音，其他是 internal/product 的 Kind，例如 "quick" 是速成（proto 的 kind）。
+    // 換種類時丟掉舊 session，下一個請求以新的種類重開，中英回到開始時的模式。呼叫端先送出組字（deactivate）。
     void setKind(const std::string &kind);
     // 引擎不支援這個種類，或資料包沒有它的詞庫。這時按鍵一律放行，不會用注音代打；引擎重啟後重新確認。
     bool kindUnavailable() const { return kindFailed_; }

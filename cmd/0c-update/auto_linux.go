@@ -612,10 +612,31 @@ func addProfileItem(id string, has func(string) bool) error {
 	if slices.ContainsFunc(names, has) {
 		return nil
 	}
-	if err = os.WriteFile(path+".0c-backup", b, 0o644); err != nil {
+	return replaceProfile(path, b, strings.TrimRight(string(b), "\n")+fmt.Sprintf("\n\n[Groups/%d/Items/%d]\nName=%s\nLayout=\n", group, next, id))
+}
+
+// removeProfileItem 把輸入法 ID 移出 Fcitx5 profile 目前的群組；沒有 profile 或不在群組裡時不動。只能在 Fcitx5 沒有執行時呼叫。
+func removeProfileItem(id string) error {
+	path := fcitxProfilePath()
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	text := strings.TrimRight(string(b), "\n") + fmt.Sprintf("\n\n[Groups/%d/Items/%d]\nName=%s\nLayout=\n", group, next, id)
+	if text := withoutProfileItem(string(b), id); text != string(b) {
+		return replaceProfile(path, b, text)
+	}
+	return nil
+}
+
+// replaceProfile 備份原本的內容再換上新的。
+func replaceProfile(path string, old []byte, text string) error {
+	err := os.WriteFile(path+".0c-backup", old, 0o644)
+	if err != nil {
+		return err
+	}
 	tmp := path + ".0c-new"
 	if err = os.WriteFile(tmp, []byte(text), 0o644); err != nil {
 		return err
@@ -668,6 +689,55 @@ func profileGroup(text string) (group, next int, names []string) {
 		next, names = g.next, g.names
 	}
 	return group, next, names
+}
+
+var (
+	profileHeader = regexp.MustCompile(`(?m)^[ \t]*\[`)
+	profileLayout = regexp.MustCompile(`(?m)^[ \t]*Default Layout=[ \t]*(\S+)`)
+)
+
+// withoutProfileItem 從 profile 目前的群組拿掉輸入法 ID，其餘原樣保留。Fcitx5 從 0 依序讀到缺號為止，所以後面的項目往前遞補。
+// 它是預設輸入法時改成清單的第二項（第一項通常是鍵盤；同 Fcitx5 自己的規則）；原本只有它時換成群組的鍵盤，不留空清單。
+func withoutProfileItem(text, id string) string {
+	group, _, names := profileGroup(text)
+	if !slices.Contains(names, id) {
+		return text
+	}
+	names = slices.DeleteFunc(names, func(name string) bool { return name == id })
+	only := len(names) == 0
+	if only {
+		names = []string{"keyboard-" + keyboardLayout()}
+	}
+	line := func(key string) *regexp.Regexp {
+		return regexp.MustCompile(`(?m)^([ \t]*` + key + `=[ \t]*)` + regexp.QuoteMeta(id) + `[ \t]*$`)
+	}
+	item, defaultIM := line("Name"), line("DefaultIM")
+	var out strings.Builder
+	start, removed := 0, 0
+	for _, at := range append(profileHeader.FindAllStringIndex(text, -1), []int{len(text)}) {
+		part := text[start:at[0]] // 從 [ 開頭的那一行到下一段之前
+		start = at[0]
+		header, _, _ := strings.Cut(part, "\n")
+		m := profileSection.FindStringSubmatch(strings.TrimSpace(header))
+		switch {
+		case m == nil || m[1] != strconv.Itoa(group):
+		case m[2] == "":
+			if layout := profileLayout.FindStringSubmatch(part); only && layout != nil {
+				names[0] = "keyboard-" + layout[1]
+			}
+			part = defaultIM.ReplaceAllString(part, "${1}"+names[min(1, len(names)-1)])
+		case !item.MatchString(part):
+			n, _ := strconv.Atoi(m[2])
+			part = strings.Replace(part, "/Items/"+m[2]+"]", fmt.Sprintf("/Items/%d]", n-removed), 1)
+		case only:
+			part = item.ReplaceAllString(part, "${1}"+names[0])
+		default:
+			removed++
+			part = ""
+		}
+		out.WriteString(part)
+	}
+	return out.String()
 }
 
 // keyboardLayout 取系統的 X11 鍵盤配置（localectl），預設 us。

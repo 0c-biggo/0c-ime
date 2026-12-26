@@ -78,7 +78,7 @@ inline PreeditLayout preeditLayout(const std::vector<Segment> &segments, int cur
 
 // 提示（通知、Tab 補全、候選標題）與頁碼要放哪一列。Fcitx5 的 classicui 與 kimpanel 都把 auxUp 直接接在面板組字前面，
 // 畫成同一列；auxDown 自成一列，在組字之下、候選之上。應用程式自己畫組字（clientPreedit）時面板第一列只有 auxUp，
-// 提示照舊放在那裡；組字畫在面板上時提示改放 auxDown，免得與組字擠成「⇥ 側刺 → 冊次側刺」（#136），
+// 提示照舊放在那裡；組字畫在面板上時提示改放 auxDown，免得與組字擠成「[Tab] 側刺 → 冊次側刺」（#136），
 // 頁碼則接在同一列後面。
 // 通知（例如候選窗的 Shift＋Delete 之後「已從詞庫刪除：…」）是使用者剛做的動作的回饋，只出現在這一次快照，
 // 優先於候選標題；標題在下一個按鍵就回來。兩者擠在同一列會太長，kimpanel 也會截斷。
@@ -90,8 +90,8 @@ inline PanelAux panelAux(const Snapshot &snap, bool clientPreedit) {
         hint = snap.notices.front();
     } else if (!snap.readingHint.empty()) {
         hint = snap.readingHint;
-    } else if (!snap.suggestion.empty()) { // Tab 補全：在提示列顯示，不塞進應用程式的組字區
-        hint = "⇥ " + snap.suggestion;
+    } else if (!snap.suggestion.empty()) { // 補全與改字提示：在提示列顯示，不塞進應用程式的組字區
+        hint = (snap.suggestionRight ? "[→] " : "[Tab] ") + snap.suggestion;
     }
     std::string page;
     if (!snap.candidates.empty()) {
@@ -105,7 +105,8 @@ inline PanelAux panelAux(const Snapshot &snap, bool clientPreedit) {
 
 // 候選的鍵標。classicui 與 kimpanel 把鍵標直接接在候選前面、用比例字型畫，字母的寬度不同（w 寬、f 窄），
 // 數字在有些字型也不等寬（GNOME 的 Adwaita Sans 的 1 較窄），上下列的候選就對不齊（#458）。
-// 直向排列一律用全形字，每個都是一個中文字寬；橫排不必上下對齊，照舊「1. 」「q. 」。空的鍵標（英文補字）不畫。
+// 直向排列一律用全形字，每個都是一個中文字寬；橫排不必上下對齊，照舊「1. 」「q. 」。空的鍵標（英文補字、大易按空白之前）不畫。
+// 大易的空白鍵「␣」本來就不是 ASCII，直向時同樣不加點。
 inline std::vector<std::string> candidateLabels(const std::vector<std::string> &keys, bool horizontal) {
     std::vector<std::string> out;
     for (const auto &key : keys) {
@@ -113,6 +114,8 @@ inline std::vector<std::string> candidateLabels(const std::vector<std::string> &
             const unsigned code = 0xFF00u + static_cast<unsigned>(key[0]) - 0x20u; // U+FF01–FF5E
             out.push_back({static_cast<char>(0xE0u | code >> 12), static_cast<char>(0x80u | (code >> 6 & 0x3Fu)),
                            static_cast<char>(0x80u | (code & 0x3Fu)), ' '});
+        } else if (!horizontal && key.size() > 1) {
+            out.push_back(key + " ");
         } else {
             out.push_back(key.empty() ? std::string() : key + ". ");
         }

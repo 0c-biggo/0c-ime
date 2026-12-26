@@ -26,6 +26,7 @@ pub struct Snapshot {
     pub cursor_rune: usize,
     pub cursor_utf16: usize, // 核心直接提供 UTF-16 位置；TSF 的範圍以 UTF-16 計
     pub suggestion: String,
+    pub suggestion_right: bool, // 用 → 接受提示（suggestion_key），不是 Tab
     pub candidates: Vec<(i64, String)>, // 目前這一頁的（ID, 文字）
     pub candidate_notes: Vec<String>, // 與 candidates 等長的低調附註（模糊音近音為「近音 ㄓ」），其餘為空字串
     /// 與 candidates 等長的鍵標（#112）：核心給的選字鍵（1、q、;）；舊核心沒有時依位置 1–0，
@@ -99,7 +100,7 @@ impl Snapshot {
                 || matches!(key, "Backspace" | "Escape" | "Enter")
                 || (self.english_suggesting() && matches!(key, "Tab" | "Up" | "Down" | "ShiftDelete" | "ShiftBackspace"))
                 || (self.english_suggesting() && self.columns > 1
-                    && (key == "Right" && (self.highlight as usize) + 1 < self.candidates.len() || key == "Left" && self.highlight > 0))
+                    && (key == "Right" && self.highlight + 1 < self.candidates.len() as i64 || key == "Left" && self.highlight > 0))
         } else {
             self.english_can_start && letter
         }
@@ -178,10 +179,12 @@ pub struct Session {
     // 候選字大小（#396）：health／open 的 candidate_font_size（候選字幾像素，96 DPI 時），照送進候選窗的訊息。
     // 設定一改引擎就重啟、這個程式下一個按鍵重開 session（open）時拿到新值；舊引擎沒有這一項時是 0（標準大小）。
     candidate_font_size: u32,
-    // 倉頡與速成（kind.rs）：open 請求帶的種類。
+    // 靈犀字根的種類（kind.rs）：open 請求帶的種類。
     kind: Kind,
-    // 引擎開不了 kind（舊引擎不認得、資料包沒有詞庫）時是哪一代連線；按鍵一律交還宿主，不用注音代打。
+    // 引擎開不了 kind（舊引擎不認得、資料包沒有詞庫、還沒匯入碼表）時是哪一代連線；按鍵一律交還宿主，不用注音代打。
     kind_failed: Option<u32>,
+    // 這次切過來已經提示過開不了。
+    kind_warned: bool,
 }
 
 /// 重開 session（引擎重啟、斷線）時要不要送「設定模式」還原外殼記得的模式（#160）。新 session 從開始時的模式起：
@@ -261,6 +264,7 @@ impl Session {
             candidate_font_size: 0,
             kind: Kind::Zhuyin, // 測試的假引擎只會開這一種
             kind_failed: None,
+            kind_warned: false,
         }
     }
 
@@ -274,8 +278,9 @@ impl Session {
         self.kind
     }
 
-    /// 換成另一種輸入法。呼叫端先收掉組字；舊種類的 session 與按鍵設定都不沿用。
+    /// 切過來，或換成另一種輸入法。呼叫端先收掉組字；舊種類的 session 與按鍵設定都不沿用。
     pub fn set_kind(&mut self, kind: Kind) {
+        self.kind_warned = false;
         if self.kind != kind {
             self.reset();
             self.kind = kind;
@@ -287,6 +292,11 @@ impl Session {
     /// 引擎開不了目前的種類；輸入指示器寫「無法使用」。
     pub fn unavailable(&self) -> bool {
         self.kind_failed.is_some()
+    }
+
+    /// 開不了目前的種類時要提示的話，每次切過來（set_kind）只給一次。
+    pub fn take_unavailable_notice(&mut self) -> Option<String> {
+        (self.unavailable() && !std::mem::replace(&mut self.kind_warned, true)).then(|| self.kind.unavailable_notice())
     }
 
     fn refuse(&mut self) {
@@ -500,7 +510,7 @@ impl Session {
                 return false;
             }
             if self.kind != Kind::Zhuyin && self.idle_info.is_none() {
-                // 倉頡與速成都用全部字母；其他鍵等問到引擎再收。
+                // 字根都用全部字母；其他鍵等問到引擎再收。
                 return key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase();
             }
         }
@@ -517,7 +527,7 @@ impl Session {
             return true;
         }
         if self.kind != Kind::Zhuyin {
-            return self.ensure_open(); // health 回報的是注音的按鍵；倉頡與速成看 open 的回覆
+            return self.ensure_open(); // health 回報的是注音的按鍵；靈犀字根看 open 的回覆
         }
         let Some(reply) = self.client.call(&json!({"op": "health"})).filter(|r| r["ok"] == true) else {
             return false;
@@ -863,6 +873,7 @@ fn parse(reply: &Value) -> Snapshot {
     s.commit = j["commit"].as_str().unwrap_or("").to_string();
     s.context_id = j["context_id"].as_u64().unwrap_or(0);
     s.suggestion = j["suggestion"].as_str().unwrap_or("").to_string();
+    s.suggestion_right = j["suggestion_key"].as_str() == Some("Right");
     s.english = j["mode"].as_str() == Some("english");
     s.full_width = j["full_width"].as_bool().unwrap_or(false);
     s.english_autocomplete = j["english_autocomplete"].as_bool().unwrap_or(false);
@@ -922,6 +933,12 @@ fn parse(reply: &Value) -> Snapshot {
 #[cfg(test)]
 mod parse_tests {
     use super::*;
+
+    #[test]
+    fn suggestion_key_tells_which_key_accepts_the_hint() {
+        assert!(!parse(&json!({"snapshot":{"mode":"zhuyin","suggestion":"在"}})).suggestion_right);
+        assert!(parse(&json!({"snapshot":{"mode":"zhuyin","suggestion":"在","suggestion_key":"Right"}})).suggestion_right);
+    }
 
     #[test]
     fn chinese_full_width_preflight_covers_literal_keys_without_claiming_tones() {
@@ -1066,6 +1083,13 @@ mod parse_tests {
         assert_eq!(old.candidate_keys, vec!["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]);
         let english = parse(&json!({"snapshot": {"mode": "english", "candidates": {"items": [{"id": 0, "text": "hello"}]}}}));
         assert_eq!(english.candidate_keys, vec![""]);
+        // 大易按空白之前：標籤留空，不補位置數字，也沒有反白。按過空白才有「␣」。
+        let dayi = parse(&json!({"snapshot": {"mode": "zhuyin", "candidates": {"highlight": -1, "items": [
+            {"id": 0, "text": "日", "key": ""}, {"id": 1, "text": "曰", "key": ""}]}}}));
+        assert_eq!((dayi.candidate_keys, dayi.highlight), (vec![String::new(); 2], -1));
+        let dayi = parse(&json!({"snapshot": {"mode": "zhuyin", "candidates": {"highlight": 0, "items": [
+            {"id": 0, "text": "日", "key": "␣"}, {"id": 1, "text": "曰", "key": "'"}]}}}));
+        assert_eq!(dayi.candidate_keys, vec!["␣", "'"]);
     }
 
     // #300：擋下聲調的快照帶 bell，外殼嗶一聲；舊引擎或其他快照沒有這一項。
@@ -1199,6 +1223,15 @@ mod idle_tone_key_tests {
         }
         assert!(!idle_key_from(&json!({"emoji_shortcut": "off"}), "=", false));
         assert!(!idle_key_from(&json!({}), "3", false), "舊引擎沒有聲調設定：交還宿主");
+        // 大易的選字鍵沒在組字時打標點，數字是字根；行列的數字只用來選字，沒在組字時交還宿主。
+        let dayi = json!({"idle_keys": "!\"&'(),-./0123456789:;<=>?[\\]^_`abcdefghijklmnopqrstuvwxyz{}~", "input_kind": "dayi"});
+        let array = json!({"idle_keys": "!\"&'(),./:;<=>?[\\]^_`abcdefghijklmnopqrstuvwxyz{}~", "input_kind": "array"});
+        for key in ["'", "[", "]", "-", "\\", "`", "4", "0"] {
+            assert!(idle_key_from(&dayi, key, false), "大易 {key}");
+        }
+        for (key, want) in [("1", false), ("0", false), ("-", false), ("a", true), (".", true), ("/", true)] {
+            assert_eq!(idle_key_from(&array, key, false), want, "行列 {key}");
+        }
     }
 
     #[test]
@@ -1228,7 +1261,7 @@ mod idle_tone_key_tests {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! 對真的 0c-server 做整合測試：先在另一個管道名稱啟動 server，
     //! 再以 ZUIN_TEST_PIPE 指定；沒有設定就略過（不讀日常個人詞庫）。
     use super::*;
@@ -1419,6 +1452,28 @@ mod tests {
         s.set_kind(Kind::Quick);
         assert_eq!(keys(&mut s, "hiaf"), "風景");
         assert_eq!(s.key("Enter").commit, "風景");
+        s.set_kind(Kind::Array);
+        assert!(s.idle_key("k") && !s.idle_key("7"), "行列的數字只用來選字");
+        assert_eq!(keys(&mut s, "pu"), "0^7^");
+        let list = s.english_state.clone();
+        assert_eq!((list.highlight, list.candidate_keys), (-1, vec!["1".to_string(), "2".to_string()]), "空白才選第一個，還沒有反白");
+        assert_eq!(s.key("2").commit, "胃");
+        s.set_kind(Kind::Dayi);
+        for key in ["4", "'", "[", "]", "-", "\\", "`"] {
+            assert!(s.idle_key(key), "大易沒在組字時的 {key}");
+        }
+        assert_eq!(s.key("[").commit, "。");
+        keys(&mut s, "4");
+        let list = s.english_state.clone();
+        assert_eq!((list.highlight, list.candidate_keys), (-1, vec![String::new(); 2]), "選字鍵還沒有效");
+        assert_eq!(s.handle(json!({"type": "select", "index": list.candidates[1].0})).commit, "西", "沒有鍵標也點得到");
+        for key in ["Enter", "Down", " "] {
+            keys(&mut s, "4");
+            let list = s.key(key);
+            assert_eq!((list.highlight, list.candidate_keys), (0, vec!["␣".to_string(), "'".to_string()]), "{key}");
+            assert_eq!(s.key("'").commit, "西");
+        }
+        assert_eq!(keys(&mut s, "4^"), "", "Shift＋數字也送進引擎");
         s.set_kind(Kind::Zhuyin);
         assert!(s.idle_key("1"), "注音的數字是注音符號");
         assert_eq!(keys(&mut s, "j"), "ㄨ");
@@ -1697,14 +1752,14 @@ mod tests {
     // Native named-pipe fixture: the closing writer explicitly refuses all
     // requests, then its replacement accepts one key. No desktop registration,
     // daily dictionary, or external server is needed for these regressions.
-    struct HandoffServer {
-        name: String,
+    pub(crate) struct HandoffServer {
+        pub(crate) name: String,
         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
         worker: Option<std::thread::JoinHandle<usize>>,
     }
 
     impl HandoffServer {
-        fn new(error: &'static str, reject_for: Option<std::time::Duration>) -> Self {
+        pub(crate) fn new(error: &'static str, reject_for: Option<std::time::Duration>) -> Self {
             use std::io::{Read, Write};
             use std::os::windows::io::FromRawHandle;
             use std::sync::atomic::Ordering;
@@ -1792,7 +1847,7 @@ mod tests {
             }
         }
 
-        fn finish(mut self) -> usize {
+        pub(crate) fn finish(mut self) -> usize {
             use std::sync::atomic::Ordering;
             self.stop.store(true, Ordering::SeqCst);
             let worker = self.worker.take().unwrap();

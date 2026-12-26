@@ -17,7 +17,6 @@
     command: 'set punctuation off -apply',
     guide: true, // 官網有設定說明與更新紀錄
     personal: true, // 有個人詞庫
-    tones: true, // 有聲調的設定
     features: {}, // 資料還沒到時先當成這樣（同契約的 features）
   };
   const ZIGEN = {
@@ -29,12 +28,19 @@
       keyboard: '標點符號和 Emoji 怎麼打。',
     },
     candidates: '的我得等特風待私射符', // 速成 hi（竹戈）的候選
-    suggestions: ['候選', '標點', 'Shift', '倉頡', '簡體', '英文', '更新'],
+    suggestions: ['候選', '標點', 'Shift', '倉頡', '大易', '簡體', '英文', '更新'],
     repair: ['document-context', 'on'],
     command: 'set document-context off -apply',
     guide: false,
     personal: false,
-    tones: false,
+    // 「選字」頁依適用的輸入法分組（#463；對照表與依據見 README）：速成以外的都一次送出一個字，沒有留在組字區、
+    // 可以回頭修改的字，跟修改字詞有關的只有速成用得到。
+    candidateGroups: [
+      { title: '全部輸入法', keys: ['candidate-layout', 'candidate-size', 'style-page-size', 'zhuyin-error-hint', 'style-candidate-space', 'style-candidate-navigation'] },
+      { title: '倉頡、速成', keys: ['selection-keys'] },
+      { title: '只有速成', keys: ['document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'esc-clear', 'style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-enter'] },
+    ],
+    keyboardGroups: [{ title: '大易', keys: ['dayi-keys'] }], // 「鍵盤與符號」頁多出來的
     features: { vocab: false, models: false, profiles: false, input_methods: true },
   };
 
@@ -43,5 +49,13 @@
     const base = product && product.id === ZIGEN.id ? ZIGEN : ZHUYIN;
     const text = (key) => (product && typeof product[key] === 'string' && product[key]) || base[key];
     return { ...base, name: text('name'), settings: text('settings'), updater: base.id + '-update' };
+  };
+
+  // 命令列範例的程式：Linux 的 ~/.local/bin 在 PATH 上，寫名稱就好；macOS 與 Windows 不在，要寫得出能照貼的路徑
+  // （updater 是 app_info 找到的那一份）。
+  window.ZcCommand = (name, updater, platform) => {
+    if (!updater || /^linux/.test(platform || '')) return name;
+    if (/^macos/.test(platform)) return updater.replace(/^\/Users\/[^/]+\//, '~/').replace(/[^\p{L}\p{N}/._~-]/gu, '\\$&');
+    return /[\s&()']/.test(updater) ? '& "' + updater + '"' : updater; // 有空白時只有 PowerShell 能用，它是 Windows 終端機的預設
   };
 })();

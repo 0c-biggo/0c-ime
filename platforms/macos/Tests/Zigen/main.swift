@@ -1,13 +1,14 @@
 import AppKit
 import Carbon
 
-// 以正式的輸入控制器走過倉頡與速成的規則（以 -D ZIGEN 建置），規則同 platforms/linux-fcitx5/test/zigen_probe.py。
+// 以正式的輸入控制器走過倉頡、速成、行列與大易的規則，與引擎開不了的輸入法（以 -D ZIGEN 建置），規則同 platforms/linux-fcitx5/test/zigen_probe.py。
 // 由 run.py 起引擎。參數：socket <正式> <缺詞庫，之後換成正式> <舊引擎> <啟動檔> <換引擎檔>
 let codes: [String: (UInt16, String)] = [
     "Space": (49, " "), "Enter": (36, "\r"), "Escape": (53, "\u{1b}"), "Backspace": (51, "\u{7f}"), "Left": (123, "\u{f702}"),
     "KP2": (84, "2"), "a": (0, "a"), "d": (2, "d"), "f": (3, "f"), "h": (4, "h"), "i": (34, "i"), "j": (38, "j"), "p": (35, "p"),
     "q": (12, "q"), "u": (32, "u"), "v": (9, "v"), "z": (6, "z"), "1": (18, "1"), "2": (19, "2"), "3": (20, "3"), "4": (21, "4"),
-    "5": (23, "5"), "7": (26, "7"), ",": (43, ","),
+    "5": (23, "5"), "7": (26, "7"), ",": (43, ","), "0": (29, "0"), "t": (17, "t"), "w": (13, "w"), "'": (39, "'"), "[": (33, "["),
+    "=": (24, "="), "Down": (125, "\u{f701}"),
 ]
 
 final class Box {
@@ -30,7 +31,7 @@ final class Box {
         for name in names {
             if name == "Shift" { shift(); continue }
             let (code, text) = codes[name]!
-            let flags: NSEvent.ModifierFlags = name == "KP2" ? .numericPad : name == "Left" ? [.numericPad, .function] : []
+            let flags: NSEvent.ModifierFlags = name == "KP2" ? .numericPad : ["Left", "Down"].contains(name) ? [.numericPad, .function] : []
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                          windowNumber: 0, context: nil, characters: text, charactersIgnoringModifiers: text,
                                          isARepeat: false, keyCode: code)!
@@ -59,6 +60,12 @@ final class Box {
         client.inserted = []
         passed = []
     }
+    /// 候選窗的選字鍵標籤（空字串是不畫）與反白。
+    func menu(_ step: String, _ keys: [String], highlight: Int) {
+        let shown = CandidatePanel.shown, got = (shown?.candidates?.items.indices).map { $0.map { shown!.candidateKey($0) } } ?? []
+        check("\(step)：標籤 \(got)、反白 \(shown?.candidates?.highlight ?? -2)", got == keys && shown?.candidates?.highlight == highlight)
+    }
+    func click(_ index: Int) { CandidatePanel.current!.choose!(CandidatePanel.shown!.candidates!.items[index].id) }
     func waitFor(_ text: String) {
         let deadline = Date(timeIntervalSinceNow: 10)
         while client.inserted.joined() != text, Date() < deadline { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
@@ -109,6 +116,37 @@ b.press("Enter"); b.expect("送出選的字", text: want, candidates: [])
 b.press("h", "i", "a", "f"); b.expect("整句依詞選字", preedit: "風景")
 b.press("Enter"); b.expect("送出整句", text: "風景", candidates: [])
 
+b.use("Array")
+b.press("t", "Space"); b.expect("行列只有一個字時空白送出", text: "的", candidates: [])
+b.press("p", "u"); b.menu("行列打碼中列簡碼，還沒有反白", ["1", "2"], highlight: -1)
+b.expect("行列列出簡碼", preedit: "0^7^", candidates: ["明", "胃"])
+b.press("2"); b.expect("行列數字選簡碼", text: "胃", candidates: [])
+b.press("p", "u"); b.click(1); b.expect("沒有反白時滑鼠點選", text: "胃", candidates: [])
+b.press("p", "u", "Space"); b.menu("行列有重碼時停下來選", ["1", "2"], highlight: 0)
+b.press("Down", "Enter"); b.expect("行列方向鍵與 Enter 選字", text: "胃", candidates: [])
+b.press("p", "u", "Down"); b.menu("沒有反白時按方向鍵開始選", ["1", "2"], highlight: 0)
+b.press("Escape"); b.expect("行列 Esc 清掉", candidates: [])
+b.press("w", "1"); b.expect("行列符號", preedit: "2^1", candidates: ["，", "、"])
+b.press("2"); b.expect("行列數字選符號", text: "、", candidates: [])
+b.press("1", "0", "KP2", "Space"); b.expect("行列沒有組字時數字交還", candidates: [], passed: ["1", "0", "KP2", "Space"])
+
+b.use("Dayi")
+b.press("d", "j", "Space"); b.expect("大易空白送出", text: "明", candidates: [])
+b.press("d"); b.menu("大易按空白之前不標選字鍵，不補位置數字", ["", ""], highlight: -1)
+b.press("Space"); b.menu("大易按空白之後標選字鍵", ["␣", "'"], highlight: 0)
+b.expect("大易有重碼時停下來選", preedit: "日", candidates: ["日", "曰"])
+b.press("'"); b.expect("大易用 ' 選第二個", text: "曰", candidates: [])
+b.press("4", "Space", "Space"); b.expect("大易數字是字根，空白選第一個", text: "四", candidates: [])
+b.press("'", "["); b.expect("大易沒有組字時單按打標點", text: "，。", candidates: [])
+b.press("=", ","); b.expect("大易符號", preedit: "=,", candidates: ["，", "、"])
+b.press("Escape", "KP2", "Enter"); b.expect("大易沒有組字時交還按鍵", candidates: [], passed: ["KP2", "Enter"])
+for (mode, word) in [("Array", "列"), ("Dayi", "易")] {
+    b.use(mode)
+    CandidatePanel.hints = []
+    b.press("Shift", "Shift")
+    check("\(mode) 切換提示寫\(word)", CandidatePanel.hints == ["英", word])
+}
+
 b.use("Cangjie"); b.press("h", "q", "i")
 b.use("Quick"); b.expect("倉頡換速成", text: "我", candidates: [])
 b.press("d", "p"); b.expect("換成速成", preedit: "想")
@@ -122,9 +160,28 @@ second.blur()
 b.focus("Cangjie"); b.press("a"); b.expect("回到第一個輸入框", preedit: "日")
 b.press("Escape"); b.blur(); b.expect("回到第一個輸入框 Esc", candidates: [])
 
+let unavailable = ["Cangjie": "靈犀倉頡無法使用", "Quick": "靈犀速成無法使用", "Array": "靈犀行列無法使用", "Dayi": "靈犀大易無法使用",
+                   "Lingmi": "靈米沒有可用的碼表，請到「靈犀字根設定」匯入", "Table": "靈犀自訂碼表沒有可用的碼表，請到「靈犀字根設定」匯入"]
+func refuses(_ name: String, _ mode: String) {
+    CandidatePanel.hints = []
+    b.press("h", "q", "i", "7", "Space", "Enter", "Shift")
+    b.expect("\(name)：\(mode) 按鍵原樣交給應用程式", candidates: [], passed: ["h", "q", "i", "7", "Space", "Enter"])
+    check("\(name)：\(mode) 只提示一次", CandidatePanel.hints == [unavailable[mode]!])
+    check("\(name)：\(mode) 選單寫無法使用", b.controller.menu().items.first?.title == unavailable[mode])
+}
+b = Box("Cangjie")
+b.press("h", "q", "i")
+for mode in ["Lingmi", "Table", "Lingmi"] {
+    b.use(mode)
+    if b.client.inserted == ["我"] { b.expect("換成沒有碼表的輸入法時先送字", text: "我", candidates: []) }
+    refuses("沒有碼表", mode)
+}
+b.use("Quick"); b.press("d", "p", "Enter"); b.expect("換回速成照常打字", text: "想", candidates: [])
+b.blur()
+
 for (index, name) in [(2, "舊引擎"), (3, "缺詞庫")] {
     ControllerTestHost.socketPath = CommandLine.arguments[index == 2 ? 3 : 2]
-    for mode in ["Cangjie", "Quick"] {
+    for mode in ["Cangjie", "Quick", "Array", "Dayi", "Lingmi", "Table"] {
         if index == 3, mode == "Cangjie" { // 引擎還沒啟動時打的字：啟動完才知道開不了，照原樣送出
             b = Box(mode)
             b.press("h", "q")
@@ -133,11 +190,7 @@ for (index, name) in [(2, "舊引擎"), (3, "缺詞庫")] {
             b.expect("\(name)：啟動完才知道開不了", text: "hq", candidates: [])
         }
         b = Box(mode)
-        CandidatePanel.hints = []
-        b.press("h", "q", "i", "7", "Space", "Enter", "Shift")
-        b.expect("\(name)：\(mode) 按鍵原樣交給應用程式", candidates: [], passed: ["h", "q", "i", "7", "Space", "Enter"])
-        check("\(name)：\(mode) 只提示一次", CandidatePanel.hints == [mode == "Cangjie" ? "靈犀倉頡無法使用" : "靈犀速成無法使用"])
-        check("\(name)：\(mode) 選單寫無法使用", b.controller.menu().items.first?.title == CandidatePanel.hints[0])
+        refuses(name, mode)
         b.blur()
     }
 }
@@ -148,4 +201,4 @@ let done = CommandLine.arguments[5] + ".done", limit = Date(timeIntervalSinceNow
 while !FileManager.default.fileExists(atPath: done), Date() < limit { Thread.sleep(forTimeInterval: 0.02) }
 b.press("h", "q", "i", "Space"); b.waitFor("我"); b.expect("換引擎後不必重開輸入框", text: "我", candidates: [])
 b.blur()
-print("倉頡與速成：全部通過")
+print("靈犀字根：全部通過")

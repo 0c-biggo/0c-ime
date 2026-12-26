@@ -33,12 +33,15 @@ final class CandidatePanel {
     var level = NSWindow.Level.popUpMenu
     /// 目前畫著的快照；收起時是 nil。
     static var shown: Snapshot?
+    /// 最近一次畫出的面板：測試用它的 choose 當作滑鼠點選。
+    static weak var current: CandidatePanel?
     func orderOut(_ sender: Any?) { Self.shown = nil }
     static var compositions: [String] = []
     /// 每次畫出的候選頁與反白（#283）：看方向鍵有沒有真的進到候選窗。
     static var candidates: [(page: Int, highlight: Int)] = []
     func show(_ snapshot: Snapshot, at: NSRect, composition: Bool = false) {
         Self.shown = snapshot
+        Self.current = self
         if composition { Self.compositions.append(snapshot.text) }
         if let list = snapshot.candidates { Self.candidates.append((list.page, list.highlight)) }
     }

@@ -152,12 +152,20 @@ final class CandidatePanel: NSPanel {
             let widest = (candidates.kind == "kaomoji" ? 240 : 160) * scale
             let cellWidth = min(widest, (available - CGFloat(columns - 1) * gap) / CGFloat(columns))
             if columns > 1 { stack.widthAnchor.constraint(equalToConstant: cellWidth * CGFloat(columns) + CGFloat(columns - 1) * gap + inset.left + inset.right).isActive = true }
-            if let title = candidates.title, !title.isEmpty {
-                let heading = NSTextField(wrappingLabelWithString: title)
-                heading.font = .systemFont(ofSize: 12 * scale)
-                heading.textColor = .secondaryLabelColor
-                stack.addArrangedSubview(heading)
+            // 標題與頁尾：候選比較窄（速成、單字的改字）時由它們撐開面板，寫成一行；比螢幕寬、或多排的格子已經決定寬度時才折行。
+            // 折行標籤預設幾乎不抗壓縮（水平 250），不調高的話面板只有候選那麼寬，說明折成兩三行。
+            @discardableResult
+            func addLine(_ text: String) -> NSTextField {
+                let label = NSTextField(wrappingLabelWithString: text)
+                label.font = .systemFont(ofSize: 12 * scale)
+                label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+                stack.addArrangedSubview(label)
+                // NSStackView 不替撐開面板的標籤留右邊的空白，要自己限制。
+                label.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -(inset.left + inset.right)).isActive = true
+                label.widthAnchor.constraint(lessThanOrEqualToConstant: available).isActive = true
+                return label
             }
+            if let title = candidates.title, !title.isEmpty { addLine(title).textColor = .secondaryLabelColor }
             var row: NSStackView?
             var rowButtons: [NSButton] = []
             var content: CGFloat = 0 // 多排：最寬的候選（選字鍵＋候選）不折行要多寬
@@ -204,27 +212,20 @@ final class CandidatePanel: NSPanel {
             var keys = candidates.autoListed == true ? (candidates.pages > 1 ? "空白鍵翻頁" : "") : columns > 1 ? "方向鍵移動 · PgUp/PgDn 翻頁" : "← → 翻頁"
             // 改字的候選按 j／k 換前後一個字（#193）；按了有沒有作用由核心判斷（step_keys），外殼不自己猜。
             if candidates.stepKeys == true {
-                keys += " · J\u{00A0}K\u{00A0}換\u{2060}字" // 窄的候選窗換行時「J K 換字」整段移到下一行
+                keys += " · J\u{00A0}K\u{00A0}換\u{2060}字" // 折行時「J K 換字」整段移到下一行
             }
-            let line = "\(candidates.page + 1) / \(candidates.pages)" + (keys.isEmpty ? "" : "　" + keys)
-            // 速成一次一個字，沒有附註的那幾頁比頁尾還窄：不折行，翻頁時視窗的寬度也就差不多。
-            let footer = candidates.autoListed == true ? NSTextField(labelWithString: line) : NSTextField(wrappingLabelWithString: line)
-            footer.font = .systemFont(ofSize: 12 * scale)
-            stack.addArrangedSubview(footer)
-            // 不折行的頁尾比候選寬時由它撐開面板；NSStackView 不替它留右邊的空白，要自己限制。
-            footer.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -(inset.left + inset.right)).isActive = true
+            addLine("\(candidates.page + 1) / \(candidates.pages)" + (keys.isEmpty ? "" : "　" + keys))
         }
         if let suggestion = snapshot.suggestion, !suggestion.isEmpty {
-            // Tab 補全提示（長詞補全、近音修正、神經次佳、英文補全共用）跟候選同字級（#118），⇥ 用次要文字色。
-            let hint = NSMutableAttributedString(string: "⇥ ", attributes: [
-                .font: NSFont.systemFont(ofSize: 18 * scale), .foregroundColor: NSColor.secondaryLabelColor
-            ])
-            hint.append(NSAttributedString(string: suggestion, attributes: [
-                .font: NSFont.systemFont(ofSize: 18 * scale), .foregroundColor: NSColor.labelColor
-            ]))
-            let label = NSTextField(labelWithAttributedString: hint)
+            // Tab 補全提示（長詞補全、近音修正、神經次佳、英文補全共用）跟候選同字級（#118）。
+            // 前面畫成鍵帽的 Tab；以前用 ⇥，看不出是哪個鍵。
+            let label = NSTextField(labelWithString: suggestion)
+            label.font = .systemFont(ofSize: 18 * scale)
+            label.textColor = .labelColor
             label.setAccessibilityIdentifier("suggestion")
-            stack.addArrangedSubview(label)
+            let row = NSStackView(views: [Self.keycap(snapshot.suggestionKey == "Right" ? "→" : "Tab", scale: scale), label])
+            row.spacing = 8 * scale
+            stack.addArrangedSubview(row)
         }
         // 讀音提示（#162）：中英混打打 20 時在游標下方顯示 ㄉㄢ，比照常見注音輸入法在數字下方附注音，事先看得出按空白會出中文
         // （Enter 留數字）。只有讀音本身，面板很小、不擋字；開候選時引擎不送。
@@ -258,6 +259,30 @@ final class CandidatePanel: NSPanel {
             stack.insertArrangedSubview(label, at: offset)
         }
         return (stack, naturalWidth)
+    }
+
+    /// 畫成鍵帽的按鍵名稱：圓角外框加小字。NSBox 的外框顏色會跟著深淺色外觀換。
+    private static func keycap(_ name: String, scale: CGFloat) -> NSView {
+        let label = NSTextField(labelWithString: name)
+        label.font = .systemFont(ofSize: 12 * scale, weight: .medium)
+        label.textColor = .labelColor
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let box = NSBox()
+        box.boxType = .custom
+        box.titlePosition = .noTitle
+        box.cornerRadius = 4 * scale
+        box.borderWidth = 1
+        box.borderColor = .secondaryLabelColor
+        box.fillColor = .clear
+        box.setAccessibilityIdentifier("suggestion-key")
+        box.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 5 * scale),
+            label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -5 * scale),
+            label.topAnchor.constraint(equalTo: box.topAnchor, constant: 2 * scale),
+            label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -2 * scale)
+        ])
+        return box
     }
 
     /// 只有提示時面板停留的秒數。
@@ -410,9 +435,11 @@ private final class CandidateRow: NSButton {
     private let gridWidth: CGFloat?
     private let scale: CGFloat
     private let line: NSAttributedString
+    /// 這一頁有鍵標、這一項沒有（自訂碼表的選字鍵同時是字根的那一格）時，候選往右讓出鍵標的寬度，上下列才對齊。
+    private let indent: CGFloat
     /// 多排格子裡選字鍵＋候選（不含會折行的附註）不折行要多寬，含左右留白（#396 判斷要不要縮字級）。
     /// 文字框左右各有 2 點的行距留白（lineFragmentPadding）。
-    var singleLineWidth: CGFloat { ceil(line.size().width) + 4 + 2 * 8 * scale }
+    var singleLineWidth: CGFloat { indent + ceil(line.size().width) + 4 + 2 * 8 * scale }
 
     private static func prefix(_ key: String) -> String { key.isEmpty ? "" : "\(key)  " }
     /// 鍵標連同後面的空白有多寬；沒有鍵標時是 0。
@@ -420,7 +447,7 @@ private final class CandidateRow: NSButton {
         NSAttributedString(string: prefix(key), attributes: [.font: NSFont.systemFont(ofSize: 18 * scale)]).size().width
     }
 
-    /// key 是鍵標（#112，1、q、;）；空字串時不畫（英文模式的補字候選）。keyWidth 是這一頁最寬的鍵標（prefixWidth）。
+    /// key 是鍵標（#112，1、q、;）；空字串時不畫（英文模式的補字候選、現在按不到選字鍵的字）。keyWidth 是這一頁最寬的鍵標（prefixWidth）。
     /// scale 是候選字大小（#396）對標準 18 點的比例。
     init(_ candidate: Snapshot.Candidate, key: String, keyWidth: CGFloat, highlighted: Bool, gridWidth: CGFloat? = nil, largeEmoji: Bool = false,
          scale: CGFloat = 1) {
@@ -428,6 +455,7 @@ private final class CandidateRow: NSButton {
         self.gridWidth = gridWidth
         self.scale = scale
         let prefix = Self.prefix(key)
+        indent = prefix.isEmpty ? keyWidth : 0
         // 較窄的鍵標把差距補在最後一個空白的字距上，文字內容不變。
         let padding = max(0, keyWidth - Self.prefixWidth(key, scale: scale))
         func pad(_ text: NSMutableAttributedString) {
@@ -482,13 +510,13 @@ private final class CandidateRow: NSButton {
             addSubview(field)
             if gridWidth == nil { field.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true }
         }
-        let side = 8 * scale
+        let side = 8 * scale, leading = side + indent
         if let width = gridWidth {
             textField.maximumNumberOfLines = 0
             textField.lineBreakMode = .byWordWrapping
-            textField.preferredMaxLayoutWidth = max(20, width - 2 * side)
+            textField.preferredMaxLayoutWidth = max(20, width - leading - side)
             NSLayoutConstraint.activate([
-                textField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: side),
+                textField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: leading),
                 textField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -side),
                 textField.topAnchor.constraint(equalTo: topAnchor, constant: 6 * scale),
                 labelField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: side),
@@ -497,26 +525,27 @@ private final class CandidateRow: NSButton {
                 labelField.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6 * scale)
             ])
         } else { NSLayoutConstraint.activate([
-            textField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: side),
+            textField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: leading),
             labelField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -side),
             labelField.leadingAnchor.constraint(greaterThanOrEqualTo: textField.trailingAnchor, constant: 16 * scale)
         ]) }
         wantsLayer = true
         layer?.cornerRadius = 6 * scale
-        setAccessibilityLabel([title, candidate.note ?? "", labelField.stringValue].filter { !$0.isEmpty }.joined(separator: " "))
+        let spoken = key == "␣" ? "空白鍵  " + candidate.text : title // 旁白要唸得出是哪個鍵
+        setAccessibilityLabel([spoken, candidate.note ?? "", labelField.stringValue].filter { !$0.isEmpty }.joined(separator: " "))
         updateHighlight()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override var intrinsicContentSize: NSSize {
         if let width = gridWidth {
-            let rect = textField.attributedStringValue.boundingRect(with: NSSize(width: max(20, width - 16 * scale), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading])
+            let rect = textField.attributedStringValue.boundingRect(with: NSSize(width: max(20, width - 16 * scale - indent), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading])
             // 字放大後（#396）只算文字本身的高度會少掉文字框自己的上下留白，折成兩行的附註底下被切掉 1 點；
             // 取文字框照格寬折行後的高度，兩者取大，標準字級的格子高度不變。
             let text = max(ceil(rect.height), ceil(textField.intrinsicContentSize.height))
             return NSSize(width: width, height: text + labelField.intrinsicContentSize.height + 14 * scale)
         }
-        return NSSize(width: textField.intrinsicContentSize.width + labelField.intrinsicContentSize.width + 32 * scale,
+        return NSSize(width: indent + textField.intrinsicContentSize.width + labelField.intrinsicContentSize.width + 32 * scale,
                height: max(20 * scale, textField.intrinsicContentSize.height) + 8 * scale)
     }
     override func draw(_ dirtyRect: NSRect) {} // 文字由子視圖繪製，整列仍是可點擊的 NSButton

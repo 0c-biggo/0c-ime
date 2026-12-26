@@ -12,7 +12,7 @@ enum Product {
     static let data = "Library/Application Support/0c-zigen"
     static let caches = "Library/Caches/0c-zigen"
     static let agent = "com.biggo.zigen.update"
-    static let methods = ["cangjie", "quick"]
+    static let methods = ["cangjie", "quick", "array", "dayi", "lingmi", "table"]
 #else
     static let id = "0c" // 程式名的前綴：0c、0c-server、0c-update
     static let name = "靈犀注音"

@@ -4,6 +4,7 @@
 #include "decode.h"
 #include "english.h"
 #include "neural.h"
+#include "roots.h"
 
 // 每個輸入框獨立持有組字和選字狀態。詞庫、語言模型及個人模型由宿主維護。
 typedef struct zc_session zc_session;
@@ -34,10 +35,15 @@ typedef struct {
 } zc_input_style;
 
 // 輸入法種類，與使用者選的注音鍵盤排列無關。詞庫種類不合時 zc_session_new 回傳 NULL。
-typedef enum { ZC_KIND_ZHUYIN, ZC_KIND_QUICK, ZC_KIND_CANGJIE } zc_input_kind;
+// 靈米（嘸蝦米碼表）與自訂碼表用使用者匯入的碼表，行列與大易用資料包裡的，打法同倉頡。
+typedef enum {
+    ZC_KIND_ZHUYIN, ZC_KIND_QUICK, ZC_KIND_CANGJIE, ZC_KIND_LINGMI, ZC_KIND_TABLE, ZC_KIND_ARRAY, ZC_KIND_DAYI, ZC_KINDS
+} zc_input_kind;
 
 typedef struct {
     zc_input_kind kind;
+    const zc_table *table; // 靈米以後的種類才有，借用到 session 結束
+    bool dayi_address; // 大易的 ' [ ] - \ ` 打號路街鄉鎮巷，預設是標點
     zc_layout layout;
     zc_input_style style;
     bool esc_keep_composition, space_inserts_space, advance_after_select;
@@ -71,6 +77,7 @@ typedef struct {
 } zc_options;
 // 關掉只對注音有意義的選項，建立速成或倉頡輸入框時會套用。新增注音專屬選項時也要列進去。
 void zc_root_options(zc_options *o);
+zc_personal *zc_root_personal(const zc_lexicon *lex); // 字根用的空白個人資料，帶字根的語言模型權重
 
 typedef enum {
     ZC_KEY, ZC_VIEW, ZC_CANCEL, ZC_COMMIT, ZC_TOGGLE, ZC_MODE, ZC_CAPS_LOCK, ZC_PAUSE,
@@ -134,7 +141,7 @@ typedef struct {
     const char *kind; // emoji、kaomoji、phrases、start，其他為 NULL
     size_t ids[10]; // 選取用的固定 ID，first_id 僅代表本頁在清單中的起點
     const char *items[10], *notes[10], *labels[10];
-    char keys[10]; // 每項的 ASCII 選字鍵，英文補全為 0
+    char keys[10]; // 每項的 ASCII 選字鍵，英文補全為 0；空白是空白鍵，'\1' 表示現在按不到
     const char *title;
     unsigned columns;
     bool step_keys; // 可用 j／k 移到相鄰詞
@@ -150,6 +157,7 @@ typedef struct {
     size_t nine_count;
     zc_nine_readings nine; // count 為 0 時沒有可選讀音
     zc_hint reading_hint, suggestion_edit;
+    bool suggestion_right; // 用 → 接受提示，不是 Tab
 } zc_snapshot;
 
 // 依 ctrl_punct 的對照順序列出可送進引擎的 Ctrl＋標點。

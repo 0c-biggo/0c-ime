@@ -62,6 +62,8 @@ func keywords(key string) []string {
 		return []string{"免聲調", "無聲調", "音調", "拼音"}
 	case "shift-symbol-halfwidth":
 		return []string{"全半形", "英文標點", "括號"}
+	case "dayi-keys":
+		return []string{"地址鍵", "標點", "號路街鄉鎮巷", "引號", "中括號"}
 	case "cjk-latin-space":
 		return []string{"空白", "間距", "排版", "盤古"}
 	case "zhuyin-error-hint":

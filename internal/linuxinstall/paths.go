@@ -67,6 +67,7 @@ var optional = func() []pair {
 	}
 	out = append(out, statusIcons...)
 	out = append(out, legacyStatusIcons...)
+	out = append(out, tableFiles...)
 	for _, name := range []string{"words.bin", "bigram.bin", "manifest.json", "NOTICE.txt"} {
 		out = append(out, pair{"data/english/" + name, product.LinuxData + "/data/english/" + name})
 	}

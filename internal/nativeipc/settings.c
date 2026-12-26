@@ -283,6 +283,7 @@ static bool decode(zc_settings *cfg, json *obj) {
     o->document_context_off=!flag(obj,"document_context",true);
     o->shift_symbol_halfwidth=flag(obj,"shift_symbol_halfwidth",false);
     o->all_symbols_halfwidth=o->shift_symbol_halfwidth && flag(obj,"all_symbols_halfwidth",false);
+    o->dayi_address=flag(obj,"dayi_address",false);
     o->cjk_latin_space=flag(obj,"cjk_latin_space",false);
     o->cjk_digit_space=o->cjk_latin_space && flag(obj,"cjk_digit_space",false);
     o->no_learning=!flag(obj,"personal_learning",true);

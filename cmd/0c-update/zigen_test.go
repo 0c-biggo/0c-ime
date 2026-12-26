@@ -34,11 +34,11 @@ func TestZigenHasEveryUpdateFeatureFromTheFirstVersion(t *testing.T) {
 	}
 }
 
-// fakeInputMethods 換掉平台函式：added 是使用者的清單，加入時記到 calls。
+// fakeInputMethods 換掉平台函式：added 是使用者的清單，加入時把種類記到 calls，移除時前面多一個減號。
 func fakeInputMethods(t *testing.T, added map[string]bool, note string, queryErr, addErr error) *[]string {
 	t.Helper()
-	query, add := listInputMethodsFn, addInputMethodFn
-	t.Cleanup(func() { listInputMethodsFn, addInputMethodFn = query, add })
+	query, add, remove := listInputMethodsFn, addInputMethodFn, removeInputMethodFn
+	t.Cleanup(func() { listInputMethodsFn, addInputMethodFn, removeInputMethodFn = query, add, remove })
 	calls := &[]string{}
 	listInputMethodsFn = func() (map[string]bool, error) { return added, queryErr }
 	addInputMethodFn = func(kind string) (string, error) {
@@ -48,6 +48,13 @@ func fakeInputMethods(t *testing.T, added map[string]bool, note string, queryErr
 		}
 		added[kind] = true
 		return note, nil
+	}
+	removeInputMethodFn = func(kind string) (string, error) {
+		*calls = append(*calls, "-"+kind)
+		if addErr == nil {
+			delete(added, kind)
+		}
+		return note, addErr
 	}
 	return calls
 }
@@ -71,7 +78,9 @@ func TestZigenInputMethodsList(t *testing.T) {
 	calls := fakeInputMethods(t, map[string]bool{"quick": true}, "", nil, nil)
 	doc, err := runInputMethods(t)
 	want := map[string]any{"schema": 1.0, "ok": true, "note": "", "input_methods": []any{
-		method("cangjie", "靈犀倉頡", false), method("quick", "靈犀速成", true)}}
+		method("cangjie", "靈犀倉頡", false), method("quick", "靈犀速成", true),
+		method("array", "靈犀行列", false), method("dayi", "靈犀大易", false),
+		method("lingmi", "靈米", false), method("table", "靈犀自訂碼表", false)}}
 	if err != nil || !reflect.DeepEqual(doc, want) {
 		t.Fatalf("%v\n有 %v\n要 %v", err, doc, want)
 	}
@@ -102,6 +111,20 @@ func TestZigenInputMethodsAdd(t *testing.T) {
 	}
 }
 
+func TestZigenInputMethodsRemove(t *testing.T) {
+	calls := fakeInputMethods(t, map[string]bool{"cangjie": true, "lingmi": true}, "", nil, nil)
+	doc, err := runInputMethods(t, "remove", "lingmi")
+	want := []any{method("cangjie", "靈犀倉頡", true), method("quick", "靈犀速成", false),
+		method("array", "靈犀行列", false), method("dayi", "靈犀大易", false),
+		method("lingmi", "靈米", false), method("table", "靈犀自訂碼表", false)}
+	if err != nil || doc["ok"] != true || doc["note"] != "" || !reflect.DeepEqual(doc["input_methods"], want) {
+		t.Fatalf("%v %v", err, doc)
+	}
+	if !reflect.DeepEqual(*calls, []string{"-lingmi"}) {
+		t.Fatalf("移除的種類：%v", *calls)
+	}
+}
+
 func TestZigenInputMethodsErrors(t *testing.T) {
 	boom := errors.New("壞了")
 	for _, c := range []struct {
@@ -117,7 +140,10 @@ func TestZigenInputMethodsErrors(t *testing.T) {
 		{"沒有種類", []string{"add"}, nil, nil, codeUsage, 0},
 		{"不認得的種類", []string{"add", "zhuyin"}, nil, nil, codeUsage, 0},
 		{"多餘的參數", []string{"add", "quick", "cangjie"}, nil, nil, codeUsage, 0},
-		{"不認得的動作", []string{"remove", "quick"}, nil, nil, codeUsage, 0},
+		{"不認得的動作", []string{"delete", "quick"}, nil, nil, codeUsage, 0},
+		{"移除失敗", []string{"remove", "quick"}, nil, boom, codeIO, 1},
+		{"移除時沒有種類", []string{"remove"}, nil, nil, codeUsage, 0},
+		{"移除不認得的種類", []string{"remove", "zhuyin"}, nil, nil, codeUsage, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			calls := fakeInputMethods(t, map[string]bool{}, "", c.queryErr, c.addErr)
@@ -126,14 +152,14 @@ func TestZigenInputMethodsErrors(t *testing.T) {
 			if !errors.Is(err, errReported) || doc["ok"] != false || detail["code"] != c.code || detail["message"] == "" {
 				t.Fatalf("%v %v", err, doc)
 			}
-			if c.code == codeUsage && !strings.HasSuffix(fmt.Sprint(detail["message"]), "input-methods [add cangjie|quick]") {
+			if c.code == codeUsage && !strings.HasSuffix(fmt.Sprint(detail["message"]), "input-methods [add|remove cangjie|quick|array|dayi|lingmi|table]") {
 				t.Fatalf("用法：%v", detail)
 			}
 			if c.code == codeIO && detail["message"] != boom.Error() {
 				t.Fatalf("原因要原樣帶出：%v", detail)
 			}
 			if len(*calls) != c.calls {
-				t.Fatalf("加入呼叫了 %d 次：%v", len(*calls), *calls)
+				t.Fatalf("呼叫了 %d 次：%v", len(*calls), *calls)
 			}
 		})
 	}
@@ -143,14 +169,14 @@ func TestZigenInputMethodsErrors(t *testing.T) {
 func TestZigenPackageManagedAllowsInputMethods(t *testing.T) {
 	setPackageManaged(t, true)
 	calls := fakeInputMethods(t, map[string]bool{}, "", nil, nil)
-	for _, args := range [][]string{{"input-methods"}, {"input-methods", "add", "quick"}} {
+	for _, args := range [][]string{{"input-methods"}, {"input-methods", "add", "quick"}, {"input-methods", "remove", "quick"}} {
 		out, err := captureStdout(t, func() error { return run(args) })
 		var doc inputMethodsDoc
-		if err != nil || json.Unmarshal([]byte(out), &doc) != nil || !doc.OK || len(doc.InputMethods) != 2 {
+		if err != nil || json.Unmarshal([]byte(out), &doc) != nil || !doc.OK || len(doc.InputMethods) != 6 {
 			t.Fatalf("%v：%v %s", args, err, out)
 		}
 	}
-	if !reflect.DeepEqual(*calls, []string{"quick"}) {
+	if !reflect.DeepEqual(*calls, []string{"quick", "-quick"}) {
 		t.Fatalf("%v", *calls)
 	}
 }
@@ -172,7 +198,7 @@ func TestZigenContractDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantProduct := map[string]any{"id": "0c-zigen", "name": "靈犀字根", "settings": "靈犀字根設定"}
-	wantFeatures := map[string]any{"vocab": false, "models": false, "profiles": false, "input_methods": true, "update_mode": true, "update_notes": true}
+	wantFeatures := map[string]any{"vocab": false, "models": false, "profiles": false, "input_methods": true, "tables": true, "update_mode": true, "update_notes": true}
 	if _, has := doc["profiles"]; has || !reflect.DeepEqual(doc["product"], wantProduct) || !reflect.DeepEqual(doc["features"], wantFeatures) {
 		t.Fatalf("%s", b)
 	}

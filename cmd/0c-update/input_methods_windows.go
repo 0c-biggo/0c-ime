@@ -3,10 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/0c-biggo/0c-ime/internal/product"
+	"github.com/0c-biggo/0c-ime/internal/update"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -20,7 +22,8 @@ type windowsTips struct{}
 
 // enabled 直接讀語言清單。input.dll 的 EnumEnabledLayoutOrTip 與 TSF 的 GetProfile、IsEnabledLanguageProfile 不能用：
 // 使用者還沒動過清單時，它們把 HKLM 註冊了的 profile 都算成啟用，剛註冊、還沒加入的倉頡與速成會變成「已加入」
-// （2026-12-25 在 Windows 11 25H2 的新帳號實測）。
+// （2026-12-25 在 Windows 11 25H2 的新帳號實測）。Win＋空白的清單也這樣算，所以 0.9.8 之後才有的種類（行列、大易、靈米、
+// 自訂碼表）在註冊時設成預設不啟用（register.rs 的 register_profiles）。
 func (windowsTips) enabled() (map[string]bool, error) {
 	return enabledIn(registry.CURRENT_USER, userProfileKey)
 }
@@ -41,9 +44,11 @@ func enabledIn(root registry.Key, path string) (map[string]bool, error) {
 	return out, nil
 }
 
-func (windowsTips) alone() (bool, error) { return aloneIn(registry.CURRENT_USER, userProfileKey) }
+func (windowsTips) alone(profiles map[string]bool) (bool, error) {
+	return aloneIn(registry.CURRENT_USER, userProfileKey, profiles)
+}
 
-func aloneIn(root registry.Key, path string) (bool, error) {
+func aloneIn(root registry.Key, path string, profiles map[string]bool) (bool, error) {
 	languages, err := keyboardsIn(root, path)
 	if err != nil {
 		return false, err
@@ -51,7 +56,7 @@ func aloneIn(root registry.Key, path string) (bool, error) {
 	for _, keyboards := range languages {
 		own := 0
 		for _, name := range keyboards {
-			if strings.HasPrefix(name, inputTip("")) {
+			if profile, ok := strings.CutPrefix(name, inputTip("")); ok && profiles[profile] {
 				own++
 			}
 		}
@@ -108,11 +113,15 @@ func (windowsTips) forget() error {
 	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 		err = nil
 	}
-	return errors.Join(err, forgetDefaultIn(registry.CURRENT_USER, userProfileKey))
+	return errors.Join(err, forgetDefaultIn(registry.CURRENT_USER, userProfileKey, inputTip("")))
 }
 
-// forgetDefaultIn 清掉「覆寫預設輸入法」；指向別的輸入法時不動。
-func forgetDefaultIn(root registry.Key, path string) error {
+func (windowsTips) forgetDefault(profile string) error {
+	return forgetDefaultIn(registry.CURRENT_USER, userProfileKey, inputTip(profile))
+}
+
+// forgetDefaultIn 清掉以 tip 開頭的「覆寫預設輸入法」；指向別的輸入法時不動。
+func forgetDefaultIn(root registry.Key, path, tip string) error {
 	const name = "InputMethodOverride"
 	key, err := registry.OpenKey(root, path, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
@@ -123,7 +132,7 @@ func forgetDefaultIn(root registry.Key, path string) error {
 	if errors.Is(err, registry.ErrNotExist) {
 		return nil
 	}
-	if err != nil || !strings.HasPrefix(strings.ToUpper(value), inputTip("")) {
+	if err != nil || !strings.HasPrefix(strings.ToUpper(value), tip) {
 		return err
 	}
 	return key.DeleteValue(name)
@@ -146,13 +155,38 @@ func (windowsTips) remove(tip string) error  { return changeTip(tip, ilotUninsta
 
 func platformInputMethods() (map[string]bool, error) { return addedTips(windowsTips{}) }
 
-// platformAddInputMethod 以一般權限執行即可：清單是目前帳號的設定。加入後立刻出現在 Win＋空白的清單，沒有下一步。
+// platformAddInputMethod 以一般權限執行即可：清單是目前帳號的設定。加入後立刻出現在 Win＋空白的清單。
 func platformAddInputMethod(kind string) (string, error) {
-	name := kind
-	for _, m := range inputMethodNames {
-		if m.Kind == kind {
-			name = m.Name
+	if err := addTip(windowsTips{}, kind, inputMethodName(kind)); err != nil {
+		return "", err
+	}
+	return reopenNote(basePath(), kind), nil
+}
+
+// reopenNote：還有程式載著 0.9.8 的 DLL 時，提醒要重新開啟（見 newSince098）。
+func reopenNote(base, kind string) string {
+	if !newSince098(kind) {
+		return ""
+	}
+	_, _ = update.RepairFixed(base) // 沒有程式在用的舊 DLL 先清掉，剩下的才是還載著的
+	for _, dir := range []string{"", "x86"} {
+		if old, _ := filepath.Glob(filepath.Join(base, update.FixedDir, dir, "*_tsf.dll.old-0.9.8*")); len(old) > 0 {
+			return "按 Win＋空白切換。更新前就開著的程式，要重新開啟才能用。"
 		}
 	}
-	return "", addTip(windowsTips{}, kind, name)
+	return ""
+}
+
+// platformRemoveInputMethod 同樣以一般權限執行，立刻從 Win＋空白的清單消失。
+func platformRemoveInputMethod(kind string) (string, error) {
+	return "", removeTip(windowsTips{}, kind, inputMethodName(kind))
+}
+
+func inputMethodName(kind string) string {
+	for _, m := range inputMethodNames {
+		if m.Kind == kind {
+			return m.Name
+		}
+	}
+	return kind
 }

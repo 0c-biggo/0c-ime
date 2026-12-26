@@ -151,6 +151,8 @@ func Verify(root, targetOS, targetArch string) (*Release, error) {
 		return nil, fmt.Errorf("unknown release channel")
 	}
 	data := []string{"manifest.json", "lexicon.bin", "lm.bin", "NOTICE.txt", "report.txt"}
+	// 行列、大易是 0.9.9 起才有的檔案，不列為必要：回復到 0.9.8 時也用這份檢查。新套件有沒有帶齊由 package_release.py 檢查。
+	zigenData := []string{"data/zigen/manifest.json", "data/zigen/cangjie.bin", "data/zigen/quick.bin"}
 	var required []string
 	for _, n := range data {
 		required = append(required, "data/"+n)
@@ -163,13 +165,13 @@ func Verify(root, targetOS, targetArch string) (*Release, error) {
 			required = append(required, MacApp+"/Contents/Resources/data/"+n)
 		}
 		if product.Zigen {
-			for _, n := range []string{"manifest.json", "cangjie.bin", "quick.bin"} {
-				required = append(required, MacApp+"/Contents/Resources/data/zigen/"+n)
+			for _, n := range zigenData {
+				required = append(required, MacApp+"/Contents/Resources/"+n)
 			}
 		}
 	case "linux":
 		if product.Zigen {
-			required = append(required, "data/zigen/manifest.json", "data/zigen/cangjie.bin", "data/zigen/quick.bin")
+			required = append(required, zigenData...)
 		} else {
 			required = append(required, "install.py")
 		}
@@ -185,7 +187,7 @@ func Verify(root, targetOS, targetArch string) (*Release, error) {
 		}
 		required = append(required, product.ID+"-update.exe", layout.DLL, layout.Server, layout.UI)
 		if product.Zigen {
-			required = append(required, "data/zigen/manifest.json", "data/zigen/cangjie.bin", "data/zigen/quick.bin")
+			required = append(required, zigenData...)
 		}
 		if r.TSFRegistration != "" && !hashPattern.MatchString(r.TSFRegistration) {
 			return nil, fmt.Errorf("invalid tsf_registration")

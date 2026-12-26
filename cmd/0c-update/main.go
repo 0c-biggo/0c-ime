@@ -101,6 +101,10 @@ func listSettings(w io.Writer, r settings.Report, path string) {
 	fmt.Fprintf(w, "ctrl-punctuation=%s（注音模式按 Ctrl＋, . ' ; 與 Ctrl＋Shift＋/ 1 ; 9 0 打全形標點；關閉時交給應用程式）\n", onOff(s.CtrlPunctuation))
 	symbolWidth, _ := s.Value("shift-symbol-halfwidth")
 	fmt.Fprintf(w, "shift-symbol-halfwidth=%s（標點寬度：off 全形標點；on Shift＋符號打半形，例如 Shift＋, 打 ,、Shift＋9 打 (，[ ] 照舊打「」；all 所有符號鍵打按鍵上的字，例如 Shift＋- 打 _、[ 打 [，這時 Ctrl＋標點固定開、聲調選填暫停。全形改按 Ctrl＋符號或 ↓）\n", symbolWidth)
+	if product.Zigen {
+		dayiKeys, _ := s.Value("dayi-keys")
+		fmt.Fprintf(w, "dayi-keys=%s（大易沒在打字時的 ' [ ] - \\ `：punctuation 打 ，。？、；：；address 打 號路街鄉鎮巷）\n", dayiKeys)
+	}
 	cjkSpace, _ := s.Value("cjk-latin-space")
 	fmt.Fprintf(w, "cjk-latin-space=%s（自動加空格：off 不補；on 送出時在中文字和英文字母相連處補半形空格，例如「用Python寫」送出「用 Python 寫」，數字旁不補；all 數字旁也補，例如「第2版」送出「第 2 版」、「有50%%的人」送出「有 50%% 的人」。已有空格與標點旁不補，也不跟前面已送出的字補；數字要在組字裡打才補得到；「我的片語」照原樣送出）\n", cjkSpace)
 	fmt.Fprintf(w, "zhuyin-error-hint=%s（打錯注音時提示：按了聲調但讀音沒有字時不收聲調、注音留著修改並提示；緊接著再按同一個聲調照舊留下注音；中英混打與不打聲調時不作用）\n", onOff(s.ZhuyinErrorHint))
@@ -258,6 +262,8 @@ func run(args []string) error {
 		return apiCommand(args[1:])
 	case "input-methods": // 倉頡與速成的加入（#433，只有靈犀字根）
 		return inputMethodsCommand(args[1:], os.Stdout)
+	case "tables": // 使用者匯入的碼表（#463，只有靈犀字根）
+		return tablesCommand(args[1:], os.Stdout)
 	case "open-settings":
 		return openSettings(args[1:])
 	case "download-now":

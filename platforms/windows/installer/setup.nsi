@@ -19,9 +19,21 @@ Unicode true
   !define DATA_DIR "0c-Zigen"
   !define ARP_ID "0c-Zigen"
   !define PREFIX_LENGTH 17
-  !define WELCOME "此精靈會安裝或升級靈犀字根 ${VERSION}${VERSION_SUFFIX}，包含倉頡與速成。設定會保留。"
-  !define FINISHED "安裝完成，不必登出。$\r$\n$\r$\n第一次安裝請選要用哪一種：從開始功能表開啟「靈犀字根設定」，或在 Windows 語言設定的「中文（台灣）」新增「靈犀倉頡」「靈犀速成」鍵盤。加入後使用 Win＋空白切換。"
+  !define WELCOME "此精靈會安裝或升級靈犀字根 ${VERSION}${VERSION_SUFFIX}，包含倉頡、速成、行列、大易、靈米（可匯入嘸蝦米碼表）與自訂碼表。設定會保留。"
+  ; 有勾選框的完成頁，文字只放得下五行，再長會被截掉。
+  !define FINISHED "安裝完成，不必登出。更新時，已經開著的應用程式要重新開啟才會換成新版。$\r$\n$\r$\n第一次安裝請在設定選輸入法（靈米、自訂碼表要先匯入），再用 Win＋空白切換。"
   !define KEPT "設定"
+  !define MUI_FINISHPAGE_TEXT_LARGE
+  !define MUI_FINISHPAGE_RUN
+  !define MUI_FINISHPAGE_RUN_TEXT "開啟${PRODUCT_NAME}設定"
+  !define MUI_FINISHPAGE_RUN_FUNCTION OpenSettings
+  ; 精靈有系統管理員權限，設定程式不能跟著有：交給桌面的檔案總管開，就是使用者平常的權限。開的是開始功能表捷徑指向的穩定副本；
+  ; 它可能被防毒軟體拿走，檔案不在時檔案總管會改開「文件」資料夾，所以先看。
+  Function OpenSettings
+    ${If} ${FileExists} "$LOCALAPPDATA\${DATA_DIR}\bin\${PRODUCT_ID}-settings.exe"
+      Exec '"$WINDIR\explorer.exe" "$LOCALAPPDATA\${DATA_DIR}\bin\${PRODUCT_ID}-settings.exe"'
+    ${EndIf}
+  FunctionEnd
 !else
   !define PRODUCT_NAME "靈犀注音"
   !define PRODUCT_ID "0c"
@@ -29,7 +41,7 @@ Unicode true
   !define ARP_ID "0c-Zhuyin"
   !define PREFIX_LENGTH 11
   !define WELCOME "專心把話打完，少為選字停下來。$\r$\n$\r$\n此精靈會安裝或升級靈犀注音 ${VERSION}${VERSION_SUFFIX}。個人詞庫會保留。"
-  !define FINISHED "安裝完成，不必登出。$\r$\n$\r$\n「靈犀注音」已加入 Windows 語言設定「中文（台灣）」的鍵盤，使用 Win＋空白切換；清單裡沒有時，在「中文（台灣）」新增「靈犀注音」鍵盤。個人詞庫已保留。"
+  !define FINISHED "安裝完成，不必登出。$\r$\n$\r$\n「靈犀注音」已加入 Windows 語言設定「中文（台灣）」的鍵盤，使用 Win＋空白切換；清單裡沒有時，在「中文（台灣）」新增「靈犀注音」鍵盤。個人詞庫已保留。$\r$\n$\r$\n更新時，已經開著的應用程式要重新開啟才會換成新版。"
   !define KEPT "個人詞庫"
 !endif
 !define UPDATER "${PRODUCT_ID}-update.exe"
@@ -64,7 +76,7 @@ ShowUninstDetails hide
 !insertmacro MUI_PAGE_LICENSE "terms.txt"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "${PRODUCT_NAME}已安裝"
-!define MUI_FINISHPAGE_TEXT "${FINISHED}$\r$\n$\r$\n更新時，已經開著的應用程式要重新開啟才會換成新版。"
+!define MUI_FINISHPAGE_TEXT "${FINISHED}"
 !insertmacro MUI_PAGE_FINISH
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "解除安裝會停用${PRODUCT_NAME}，保留${KEPT}及版本備份。請先完成正在輸入的文字；已經開著的應用程式要重新開啟才會停用。"
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -172,6 +184,29 @@ Function DescribeFailure
   Pop $2
 FunctionEnd
 
+; 每個版本的安裝檔各放一份解除安裝程式在 setup\<版本>（約 20 MB）。裝好新版之後，之前的都用不到了；只刪這裡放的檔案。
+!macro TidySetups un
+Function ${un}TidySetups
+  FindFirst $3 $4 "$LOCALAPPDATA\${DATA_DIR}\setup\*"
+  ${DoWhile} $4 != ""
+    StrCpy $5 "$LOCALAPPDATA\${DATA_DIR}\setup\$4"
+    ${If} $4 != "."
+    ${AndIf} $4 != ".."
+    ${AndIf} $5 != $INSTDIR
+      Delete "$5\maintenance.exe"
+      Delete "$5\README.txt"
+      Delete "$5\app.ico"
+      Delete "$5\uninstall.exe"
+      RMDir "$5"
+    ${EndIf}
+    FindNext $3 $4
+  ${Loop}
+  FindClose $3
+FunctionEnd
+!macroend
+!insertmacro TidySetups ""
+!insertmacro TidySetups "un."
+
 Section "安裝"
   StrCpy $PreviousEntry "unknown"
   InitPluginsDir
@@ -264,6 +299,7 @@ install_success:
     Goto install_failed
   ${EndIf}
   WriteRegStr HKCU "${ARP_KEY}" "DisplayVersion" "${VERSION}"
+  Call TidySetups
   SetErrorLevel 0
 SectionEnd
 
@@ -338,5 +374,7 @@ Section "Uninstall"
   Delete "$INSTDIR\app.ico"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
+  Call un.TidySetups
+  RMDir "$LOCALAPPDATA\${DATA_DIR}\setup"
   SetErrorLevel 0
 SectionEnd

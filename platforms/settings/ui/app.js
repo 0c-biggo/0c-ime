@@ -29,7 +29,7 @@
   let vocab = null;
   let styles = null;
   let models = null; // 「模型」頁（#180，models.js）
-  let inputMethods = null; // 總覽的「倉頡與速成」（#433，input-methods.js）
+  let inputMethods = null; // 總覽的「輸入法」與匯入碼表（#433、#463，input-methods.js）
 
   // ---- DOM ----
   function h(tag, attrs, ...kids) {
@@ -210,6 +210,7 @@
       state.error = null;
       applyProduct(settings.product || status.product || window.ZC_PRODUCT);
       if (pageGone(page)) page = 'overview';
+      if (page === 'overview' && inputMethods.waiting()) refreshInputMethods(); // 這時才知道能不能匯入碼表
     } catch (error) {
       state.error = String(error);
     }
@@ -421,6 +422,8 @@
   }
 
   function overview(root) {
+    const importing = !state.error && inputMethods.importPage();
+    if (importing) { root.append(...importing); return; }
     root.append(h('h1', {}, '總覽'));
     if (problem(root)) return;
     const status = state.status;
@@ -429,7 +432,7 @@
     const engine = window.ZcEngineState(status, state.info?.platform);
     root.append(h('p', { class: 'lead' }, '已安裝版本 ' + (engine.expected || '（尚無版本收據）')));
     root.append(...fileNotices(settings));
-    // 靈犀字根裝好之後的第一件事是加入倉頡或速成，所以排在狀態前面（#433）。
+    // 靈犀字根裝好之後的第一件事是加入要用的輸入法，所以排在狀態前面（#433）。
     if (feature('input_methods')) root.append(...inputMethods.section(), h('h2', {}, '狀態'));
     if (settings.pending_restart) {
       // 帶到第一個尚未套用的項目所在的那一頁（#207）。
@@ -610,7 +613,6 @@
   function inputPage(title, groups) {
     return { title, groups, keys: groups.flatMap((group) => group.keys) };
   }
-  // 「打錯…時提示」：靈犀注音跟聲調的設定放在一起，靈犀字根沒有聲調，跟選字的設定放在一起（#433）。
   const inputPages = () => ({
     mode: inputPage('中英切換', [
       { keys: ['toggle-key', 'shift-tap-ms'] },
@@ -618,10 +620,10 @@
       { title: '英文輸入', keys: ['mixed-input', 'english-autocomplete', 'caps-lock-english', 'mode-switch-hint'] },
       { title: '組合鍵', keys: ['style-shift-letter', 'style-caps-letter'] },
     ]),
-    candidates: inputPage('選字', [
+    candidates: inputPage('選字', product.candidateGroups || [
       { title: '候選窗', keys: ['candidate-layout', 'candidate-size', 'selection-keys', 'style-page-size'] },
-      { title: '選字與修改', keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', ...(product.tones ? [] : ['zhuyin-error-hint']), 'chinese-completion', 'right-accepts-rewrite', 'esc-clear'] },
-      { title: '聲調與學習', keys: ['toneless', ...(product.tones ? ['zhuyin-error-hint'] : []), 'personal-learning'] },
+      { title: '選字與修改', keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'chinese-completion', 'right-accepts-rewrite', 'esc-clear'] },
+      { title: '聲調與學習', keys: ['toneless', 'zhuyin-error-hint', 'personal-learning'] },
       { title: '按鍵操作', keys: ['style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-candidate-navigation'] },
     ]),
     keyboard: inputPage('鍵盤與符號', [
@@ -629,6 +631,7 @@
       { title: '標點與空格', keys: ['ctrl-punctuation', 'shift-symbol-halfwidth', 'cjk-latin-space', 'punctuation'] },
       { title: '表情符號', keys: ['emoji-shortcut', 'emoji-equals-first'] },
       { title: '按鍵操作', keys: ['style-punctuation', 'style-shift-space', 'style-shift-delete'] },
+      ...(product.keyboardGroups || []),
     ]),
   });
   let INPUT_PAGES = inputPages();
@@ -848,7 +851,7 @@
         h('div', { class: 'value' }, h('span', { class: item.active ? 'status-ok' : 'muted' }, item.active ? '使用中' : '未使用（官網安裝優先）'))))));
     }
     // 系統套件的 0c-update 不在 PATH 上，命令列範例寫完整路徑。
-    const cli = active?.kind === 'system' && active.updater ? active.updater : product.updater;
+    const cli = active?.kind === 'system' && active.updater ? active.updater : window.ZcCommand(product.updater, state.info?.updater, state.info?.platform);
     root.append(h('h2', {}, '命令列'),
       h('p', { class: 'muted' }, '設定程式打不開、或你偏好終端機時，同樣的設定可以這樣查看與修改：'),
       h('pre', { class: 'cmd' }, cli + ' settings\n' + cli + ' ' + product.command));
@@ -930,8 +933,12 @@
       if (spec || note) {
         const entry = { id: 'page:' + name, kind: 'page', page: name, label: find.titles[name] || name, description: spec ? spec.description : '', note,
           keywords: spec ? spec.keywords : [], options: [], value: '' };
-        // 「倉頡與速成」（#433）在總覽，有顯示時才搜得到。
-        if (name === 'overview' && feature('input_methods')) entry.keywords = [...entry.keywords, '倉頡', '速成'];
+        // 輸入法的加入與碼表的匯入（#433、#463）在總覽，有顯示時才搜得到。
+        if (name === 'overview' && feature('input_methods')) entry.keywords = [...entry.keywords, ...inputMethods.names()];
+        if (name === 'overview' && feature('tables')) {
+          entry.description = '加入或移除輸入法、匯入碼表，以及版本與更新的狀態。';
+          entry.keywords = [...entry.keywords, '嘸蝦米', '行易'];
+        }
         // 輸入習慣：有哪些風格、目前選用哪一個也搜得到。
         const profiles = name === 'styles' ? state.settings?.profiles : null;
         if (profiles) {
@@ -1222,6 +1229,7 @@
     find.heading = entry.kind === 'page' ? entry.page : null;
     find.hit = entry.kind === 'item' ? { kind: 'item', page: entry.page, key: entry.key, fading: false } : null;
     page = entry.page;
+    inputMethods.leave();
     if (page === 'overview') refreshInputMethods();
     if (page === 'overview' && vocabEnabled()) vocab.refreshOverview().then(() => { if (page === 'overview') render(); });
     if (page === 'models') models.refresh().then(() => { if (page === 'models') render(); });
@@ -1303,7 +1311,7 @@
   // 滑鼠或空白鍵按著時重畫會換掉那個按鈕，放開就不算點到；一樣先不畫，放開後補畫。
   let pressed = false;
   function trackPress() {
-    const press = (event) => { if (event.target.closest('button, label, input:not([type=text], [type=search])')) pressed = true; };
+    const press = (event) => { if (event.target.closest('button, label, input:not([type=text], [type=search], [type=url])')) pressed = true; };
     const release = () => setTimeout(() => { pressed = false; if (renderLater) render(); });
     window.addEventListener('pointerdown', press);
     window.addEventListener('keydown', (event) => { if (event.key === ' ') press(event); });
@@ -1312,7 +1320,7 @@
   }
   function render() {
     // 名稱輸入仍在組字時保留原欄位；背景 refresh 的結果等 compositionend 再畫。
-    if (!find.open && page === 'styles' && styles?.composing()) return;
+    if (!find.open && ((page === 'styles' && styles?.composing()) || (page === 'overview' && inputMethods?.composing()))) return;
     if (pressed || holdingUpdateMode()) { renderLater = true; return; }
     renderLater = false;
     inputRefreshPending = false;
@@ -1321,7 +1329,7 @@
     const found = find.open ? window.ZcSearch.search(searchEntries(), find.query, PAGES) : null;
     const scroll = { top: main.scrollTop, left: main.scrollLeft };
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.focus : null;
-    const selection = focused === 'style-name' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    const selection = focused === 'style-name' || focused === 'table-url' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     const vocabOn = vocabEnabled();
     if (page === 'vocab' && vocabOn === false) { page = 'overview'; vocab.setActive(false); }
     document.querySelectorAll('.nav').forEach((button) => {
@@ -1373,6 +1381,7 @@
     clearHit();
     if (next !== page) document.querySelector('main').scrollTop = 0;
     page = next;
+    inputMethods.leave();
     if (page === 'overview') refreshInputMethods();
     if (page === 'overview' && vocabEnabled()) vocab.refreshOverview().then(() => { if (page === 'overview') render(); });
     if (page === 'models') models.refresh().then(() => { if (page === 'models') render(); });
@@ -1428,7 +1437,10 @@
       h, invoke, toast, copyText, modelLabel, render,
       visible: () => page === 'models' && !document.hidden,
     });
-    inputMethods = window.ZcInputMethods({ h, row, invoke, toast, errorText, isMac, render });
+    inputMethods = window.ZcInputMethods({
+      h, row, invoke, toast, errorText, isMac, render,
+      platform: () => state.info?.platform || '', hasTables: () => feature('tables'), visible: () => page === 'overview' && !find.open,
+    });
     trackPress();
     document.querySelectorAll('.nav').forEach((button) => button.addEventListener('click', () => show(button.dataset.page)));
     initSearch();

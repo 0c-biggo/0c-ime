@@ -18,11 +18,16 @@ Files: .github/assets/*
        platforms/macos/Icon/0c.tiff
        platforms/macos/Icon/0c-cangjie.tiff
        platforms/macos/Icon/0c-quick.tiff
+       platforms/macos/Icon/0c-array.tiff
+       platforms/macos/Icon/0c-dayi.tiff
+       platforms/macos/Icon/0c-lingmi.tiff
+       platforms/macos/Icon/0c-table.tiff
        platforms/macos/Icon/AppIcon.icns
        platforms/macos/Icon/AppIcon-zigen.icns
        platforms/settings/icons/*
        platforms/settings/ui/icon.png
        platforms/settings/ui/icon-zigen.png
+       platforms/windows/icons/*
 Copyright: 2026 Funmula Co., Limited
 License: CC-BY-SA-4.0
 Comment: App 圖示的設計原檔是 .github/assets/logo.svg；macOS 的 0c.tiff、AppIcon.icns 由
@@ -116,6 +121,24 @@ Files: core/native/third_party/yyjson/*
 Copyright: 2020 YaoYuan <ibireme@gmail.com>
 License: Expat
 Comment: yyjson 0.12.0，原樣收錄。
+
+Files: data/zigen/cangjie5.tsv
+       data/zigen/LICENSE-cangjie5.txt
+Copyright: 2025 朱邦復（發明）／倉頡之友·馬來西亞（修訂）／倉頡五代補完計劃（修訂）
+License: Expat
+Comment: 由倉頡五代補完計劃（Cangjie5）的碼表轉成，只留和三代不同的碼。
+
+Files: data/zigen/array30.tsv
+       data/zigen/LICENSE-array30.txt
+Copyright: 廖明德（發明）／gontera/array30（維護）
+License: Array30
+Comment: 由 gontera/array30 的大字集版 v2026-1.11 轉成。
+
+Files: data/zigen/dayi4.tsv
+       data/zigen/LICENSE-dayi.txt
+Copyright: 太易資訊股份有限公司
+License: Dayi
+Comment: 由 OpenVanilla 的 dayi3.cin 轉成；兩碼的重碼依字頻調整了順序，字與碼不變。
 
 License: AGPL-3
                      GNU AFFERO GENERAL PUBLIC LICENSE
@@ -1277,3 +1300,13 @@ License: SCOWL
    and/or database.  Title to copyright in this software, database and
    any associated documentation shall at all times remain with
    Princeton University and LICENSEE agrees to preserve same.
+
+License: Array30
+ 行列輸入法由廖明德發明。鍵碼表依「行列輸入法 Porting 規格」（廖明德，2017 年修訂）移植，
+ 由 gontera/array30 維護，提供給其他輸入法軟體使用。
+
+License: Dayi
+ 本表格由太易資訊公司 (http://www.dayi.com) 授權，開放給使用者下載使用。
+ .
+ 使用者不得任意更改此表格中每個字的編碼規則並重新散佈，但允許改變此表格
+ 的格式以適合其他平台或輸入法軟體使用。

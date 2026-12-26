@@ -31,6 +31,16 @@ BUNDLE="$(cd "$(dirname "$0")" && pwd)/{name}"
 exec "$BUNDLE/{id}-update" install -bundle "$BUNDLE" -channel {channel} </dev/null
 """
 
+# 靈犀字根裝完還要自己加入輸入法（#433），第一次雙擊安裝完就打開設定程式。更新不開；以 root 執行（MDM、sudo installer）、
+# 用 installer 指令安裝（COMMAND_LINE_INSTALL，例如 ssh）或不在圖形桌面時也不開。打不開不影響安裝。
+# 用穩定副本：設定程式會記住打開它的更新工具，這個腳本的目錄裝完就會刪掉。
+POSTINSTALL_ZIGEN = POSTINSTALL.replace("exec ", """FIRST=
+[ -e "$HOME/Library/Input Methods/{id}.app" ] || FIRST=1
+""") + """if [ -n "$FIRST" ] && [ "$(id -u)" -ne 0 ] && [ -z "${{COMMAND_LINE_INSTALL:-}}" ] && [ "$(launchctl managername)" = Aqua ]; then
+    "$HOME/Library/Application Support/{id}/bin/{id}-update" open-settings </dev/null || true
+fi
+"""
+
 DISTRIBUTION = """<?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
     <title>{product} {version}</title>
@@ -80,15 +90,17 @@ WELCOME = """<h2>{product} {version}</h2>
 CONCLUSION = """<h2>安裝完成</h2>
 <p>如果系統詢問是否允許「靈犀注音」，請按「允許」（第一次安裝只問一次）；按下後選單列就有「靈犀注音」。</p>
 <p>從舊版升級時不必登出，照常可以打字：正在用「靈犀注音」的話，下次鎖定螢幕或螢幕關閉後就會換成新版；正在用別的輸入法的話，切換過來就是新版。</p>
-<p>第一次安裝時，選單列找不到的話，到「系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文」加入「靈犀注音」。</p>
+<p>第一次安裝時，選單列找不到的話，到「系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文」加入「靈犀注音」。先前就開著的程式切不到的話，重新開啟就好。</p>
 <p><b>如果輸入來源清單一直沒有出現「靈犀注音」，請先儲存工作，登出目前帳號再重新登入，然後回到上述設定加入。</b></p>
 <p>切換：第一次安裝預設用系統的輸入來源切換（例如 Control＋空白鍵或地球鍵）；從舊版升級的保留原本的單按右 Shift。要開啟或關閉單按 Shift 切換注音／英文，可以在設定程式「中英切換」頁的「中英切換鍵」調整。</p>
 <p>移除：在終端機執行 <code>~/Library/Application\\ Support/0c/bin/0c-update uninstall</code>。</p>"""
 
 
-# 倉頡與速成由使用者自己選（#433），所以安裝不會跳出系統的詢問，說明先講怎麼加入。
+# 要用哪幾種由使用者自己選（#433），所以安裝不會跳出系統的詢問，說明先講怎麼加入。
 CONCLUSION_ZIGEN = """<h2>安裝完成，接著選要用的輸入法</h2>
-<p>打開「靈犀字根設定」，在「總覽」加入「靈犀倉頡」或「靈犀速成」，兩種都可以加；系統會問要不要允許，請按「允許」（第一次加入會問兩次）。也可以到「系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文」加入。</p>
+<p>第一次安裝時會自動打開「靈犀字根設定」，請在「總覽」加入要用的輸入法：靈犀倉頡、靈犀速成、靈犀行列、靈犀大易、靈米或靈犀自訂碼表，可以加不只一種。系統會問要不要允許，請按「允許」（第一次加入會問兩次）。</p>
+<p>靈米用的是嘸蝦米碼表，靈犀自訂碼表用的是其他 .cin 碼表，都要先在「靈犀字根設定」匯入。</p>
+<p>「靈犀字根設定」沒有打開的話，可以從「應用程式」打開；也可以到「系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文」加入。</p>
 <p>清單裡找不到的話，請先儲存工作，登出目前帳號再重新登入。</p>
 <p>切換：用系統的輸入來源切換（例如 Control＋空白鍵或地球鍵）。</p>
 <p>從舊版升級時不必登出，已經加入的輸入法照舊，也照常可以打字：正在用靈犀字根的話，下次鎖定螢幕或螢幕關閉後就會換成新版；正在用別的輸入法的話，切換過來就是新版。</p>
@@ -117,6 +129,10 @@ def welcome(version, product=ZHUYIN):
 
 def conclusion(product=ZHUYIN):
     return CONCLUSION_ZIGEN if product.key else CONCLUSION
+
+
+def postinstall(name, channel, product=ZHUYIN):
+    return (POSTINSTALL_ZIGEN if product.key else POSTINSTALL).format(name=name, id=product.id, channel=channel)
 
 
 def distribution(version, arch="arm64", product=ZHUYIN):
@@ -151,7 +167,7 @@ def build(archive, out, identity=None, keychain=None, notary=None):
         if release["product"] != product.id:
             raise ValueError(f"檔名是 {product.id}，套件是 {release['product']}")
         version, channel = release["version"], release["channel"]
-        (scripts / "postinstall").write_text(POSTINSTALL.format(name=name, id=product.id, channel=channel), encoding="utf-8")
+        (scripts / "postinstall").write_text(postinstall(name, channel, product), encoding="utf-8")
         (scripts / "postinstall").chmod(0o755)
         subprocess.run(["pkgbuild", "--nopayload", "--scripts", str(scripts), "--identifier", BUNDLES[product.id] + ".pkg",
                         "--version", version, str(temp / (product.id + ".pkg"))], check=True)

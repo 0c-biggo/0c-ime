@@ -41,10 +41,19 @@ class ProductTests:
         cls.docs = {product: documents(product) for product in ("zhuyin", "zigen")}
         super().setUpClass()
 
-    def open_product(self, product, page="overview", missing=False):
-        settings, status = self.docs[product]
+    def open_product(self, product, page="overview", missing=False, tables=False, kinds=None):
+        """tables: an updater with features.tables (#463); without it only 倉頡 and 速成 are listed. kinds: what it reports."""
+        settings, status = json.loads(json.dumps(self.docs[product]))
+        for doc in (settings, status):
+            doc["features"].pop("tables", None)
+            if tables:
+                doc["features"]["tables"] = True
+        names = {"cangjie": "靈犀倉頡", "quick": "靈犀速成", "array": "靈犀行列", "dayi": "靈犀大易", "lingmi": "靈米", "table": "靈犀自訂碼表"}
+        names = {kind: names[kind] for kind in kinds or (names if tables else ("cangjie", "quick"))}
         methods = {"schema": 1, "ok": True, "note": "", "input_methods": [
-            {"kind": "cangjie", "name": "靈犀倉頡", "added": False}, {"kind": "quick", "name": "靈犀速成", "added": True}]}
+            {"kind": kind, "name": name, "added": kind == "quick"} for kind, name in names.items()]}
+        imported = {"schema": 1, "ok": True, "installed": {"supported": False}, "tables": [
+            {"kind": "lingmi", "state": "none"}, {"kind": "table", "state": "ready", "file": "array.cin", "chars": 27000}]}
         self.page = self.browser.new_page(viewport={"width": 960, "height": 680})
         self.addCleanup(self.page.close)
         self.errors = []
@@ -53,15 +62,17 @@ class ProductTests:
           window.setInterval = () => 0;
           window.ZC_PRODUCT = %s;
           window.testCommands = [];
+          window.testImport = () => ({schema: 1, ok: false, error: {code: 'error', message: '這個網址是網頁，不是碼表檔。'}});
           const docs = %s;
           window.__TAURI__ = {core: {invoke: async (command, args) => {
             window.testCommands.push(command);
             if (command === 'app_info') return {platform: 'linux/x86_64', version: '0.1.0'};
             if (command in docs) return structuredClone(docs[command]);
+            if (command === 'import_table') return window.testImport(args);
             throw '找不到更新器';
           }}, event: {listen: async () => () => {}}};
         """ % (json.dumps(settings["product"], ensure_ascii=False), json.dumps({} if missing else {
-            "get_settings": settings, "get_status": status, "input_methods": methods, "update_notes": {"schema": 1, "ok": True, "notes": None}}, ensure_ascii=False)))
+            "get_settings": settings, "get_status": status, "input_methods": methods, "tables_command": imported, "update_notes": {"schema": 1, "ok": True, "notes": None}}, ensure_ascii=False)))
         self.page.goto(f"http://127.0.0.1:{self.server.server_port}/index.html?page={page}")
         self.page.locator("main > .page:not([hidden]) :is(.card, .notice)").first.wait_for(state="attached")
         self.page.wait_for_function("window.testCommands.includes('app_info')")
@@ -97,7 +108,115 @@ class ProductTests:
                 self.page.locator("[data-focus=candidate-preview]").click()
                 self.assertEqual(self.js("Array.from(document.querySelectorAll('.candidate-example > span')).map((n) => n.lastChild.textContent).join('')"), "的我得等特風待私射符")
                 self.assertIn("打錯字根時提示", self.labels())
+                self.assertEqual(self.headings(), ["全部輸入法", "倉頡、速成", "只有速成"])  # nothing falls into 其他
         self.assertNotIn("models_command", self.js("window.testCommands"))
+        self.assertEqual(self.errors, [])
+
+    def test_zigen_groups_say_which_input_methods_use_them(self):
+        """依據見 README 的對照表；文字來自更新器。"""
+        self.open_product("zigen", "candidates", tables=True)
+        groups = self.js("""Array.from(document.querySelectorAll('#page-candidates .card')).map((card) =>
+          [card.previousElementSibling.textContent, Array.from(card.querySelectorAll('.label')).map((n) => n.textContent)])""")
+        self.assertEqual([(title, set(labels) - {"候選字大小"}) for title, labels in groups], [
+            ("全部輸入法", {"選字排列", "每頁候選數", "打錯字根時提示", "候選窗的空白鍵", "候選方向鍵"}),
+            ("倉頡、速成", {"選字鍵"}),
+            ("只有速成", {"依前文選字", "空白鍵選字", "修改字詞的位置", "選字後游標移到下一個字", "按 Esc 清除整段組字",
+                      "組字時的 Tab", "組字時的 ↑", "候選窗的 Tab", "候選窗的 Enter"})])
+        text = self.js("document.querySelector('#page-candidates').innerText")
+        self.assertIn("行列、大易、靈米和自訂碼表用自己的選字鍵，不受影響。", text)
+        self.assertIn("行列、大易固定十個", text)
+        self.assertNotIn("補上提示的字詞", text)
+        self.assertEqual(self.js("""document.querySelector('[aria-labelledby="label-style-tab"]').selectedOptions[0].textContent"""), "不使用")
+
+    def test_zigen_lists_the_methods_that_need_a_table(self):
+        self.open_product("zigen", tables=True)
+        self.assertEqual(self.headings(), ["輸入法", "狀態"])
+        self.assertEqual(self.labels(), ["倉頡", "速成", "行列", "大易", "靈米", "自訂碼表", "目前執行的輸入引擎", "更新", "更新方式"])
+        self.assert_no_zhuyin(self.js("document.body.innerText"))
+        self.assertNotIn("靈犀行列", self.js("document.body.innerText"))
+        # At the smallest window size the four rows without a table stay on one line.
+        self.page.set_viewport_size({"width": 640, "height": 480})
+        self.assertEqual(len(set(self.js("Array.from(document.querySelectorAll('#page-overview .card')[0].children).slice(0, 4).map((n) => Math.round(n.offsetHeight / 2))"))), 1)
+        self.assertEqual(self.js("document.documentElement.scrollWidth <= innerWidth"), True)
+        self.page.set_viewport_size({"width": 960, "height": 680})
+        self.page.locator("#search-input").focus()
+        for word in ("行列", "大易", "靈米", "嘸蝦米", "自訂碼表", "匯入碼表", "行易"):
+            self.page.locator("#search-input").fill(word)
+            self.assertIn("page:overview", [r["id"] for r in self.results()], word)
+        self.page.keyboard.press("Enter")
+        self.assertEqual(self.shown_page(), ["page-overview"])
+        self.assertEqual(self.errors, [])
+
+    def test_methods_the_updater_does_not_know_are_not_listed(self):
+        self.open_product("zigen", tables=True, kinds=["cangjie", "quick", "lingmi", "table"])
+        self.assertEqual(self.labels()[:5], ["倉頡", "速成", "靈米", "自訂碼表", "目前執行的輸入引擎"])
+        self.page.locator("#search-input").fill("行列")
+        self.assertNotIn("page:overview", [r["id"] for r in self.results()])
+        self.assertEqual(self.errors, [])
+
+    def test_zigen_dayi_keys(self):
+        self.open_product("zigen", "keyboard", tables=True)
+        self.assertEqual(self.headings()[-1], "大易")
+        card = self.page.locator("#page-keyboard .card").last
+        self.assertEqual(card.locator(".label").all_text_contents(), ["大易的 ' [ ] - \\ ` 鍵"])
+        self.assertEqual(card.locator("fieldset.segments span").all_text_contents(), ["標點", "地址"])
+        self.assertEqual(self.js("document.querySelector('input[name=dayi-keys]:checked').value"), "punctuation")
+        self.page.locator("#search-input").focus()
+        for word in ("大易", "地址", "標點", "號路街"):
+            self.page.locator("#search-input").fill(word)
+            self.assertIn("item:dayi-keys", [r["id"] for r in self.results()], word)
+        self.page.locator("#search-input").fill("行列")
+        self.assertEqual([r["id"] for r in self.results()], ["page:overview", "item:style-page-size", "item:selection-keys"])
+        self.assertEqual(self.errors, [])
+
+    def test_old_zigen_updater_keeps_the_two_rows(self):
+        self.open_product("zigen")
+        self.assertEqual(self.labels()[:2], ["靈犀倉頡", "靈犀速成"])
+        self.assertEqual(self.page.locator("#page-overview button", has_text="移除").count(), 0)
+        self.assertNotIn("tables_command", self.js("window.testCommands"))
+        self.page.locator("#search-input").fill("嘸蝦米")
+        self.assertEqual(self.results(), [])
+
+    def test_import_page_keeps_the_address_and_the_focus_when_redrawn(self):
+        self.open_product("zigen", tables=True)
+        self.page.locator("[data-focus=table-open-lingmi]").click()
+        self.assertEqual(self.js("[document.activeElement.textContent, document.querySelector('.nav[aria-current=page]').textContent]"), ["匯入靈米碼表", "總覽"])
+        box = self.page.locator("#table-url")
+        box.click()
+        self.page.keyboard.type("https://example.com/liu.cin")
+        self.js("document.activeElement.setSelectionRange(8, 15)")
+        redraw = "() => { window.dispatchEvent(new Event('focus')); return new Promise((done) => setTimeout(done, 100)); }"
+        # Something else changed meanwhile, so the background refresh really redraws the page.
+        self.js("document.querySelector('#table-url').dataset.old = '1'")
+        self.js(redraw)
+        self.assertEqual(self.js("(({id, value, selectionStart, selectionEnd, dataset}) => [id, value, selectionStart, selectionEnd, dataset.old])(document.activeElement)"),
+                         ["table-url", "https://example.com/liu.cin", 8, 15, None])
+        # An input method is composing in the box: do not take the box away.
+        box.dispatch_event("compositionstart")
+        self.js("document.querySelector('#table-url').dataset.old = '1'")
+        self.js(redraw)
+        self.assertEqual(self.js("document.querySelector('#table-url').dataset.old"), "1")
+        box.dispatch_event("compositionend")
+        self.page.keyboard.press("Enter")
+        self.page.locator("[role=alert]").wait_for()
+        self.assertEqual(self.js("[document.querySelector('[role=alert]').textContent, document.activeElement.id]"), ["這個網址是網頁，不是碼表檔。", "table-url"])
+        # Clicking 總覽 in the sidebar leaves the page.
+        self.page.locator(".nav[data-page=overview]").click()
+        self.assertEqual(self.headings(), ["輸入法", "狀態"])
+        self.assertEqual(self.errors, [])
+
+    def test_leaving_during_an_import_keeps_the_progress(self):
+        self.open_product("zigen", tables=True)
+        self.js("() => { window.testImport = () => new Promise((resolve) => { window.testDone = resolve; }); }")
+        self.page.locator("[data-focus=table-open-lingmi]").click()
+        self.page.locator("#table-url").fill("https://example.com/liu.cin")
+        self.page.keyboard.press("Enter")
+        self.assertEqual(self.js("[document.activeElement.textContent, document.querySelector('progress').hasAttribute('value')]"), ["取消", False])
+        self.page.locator(".nav[data-page=output]").click()
+        self.page.locator(".nav[data-page=overview]").click()
+        self.assertEqual(self.page.locator("[data-focus=table-cancel]").count(), 1)
+        self.js("window.testDone({schema: 1, ok: false, error: {code: 'error', message: '連不上這個網站。'}})")
+        self.page.locator("[role=alert]").wait_for()
         self.assertEqual(self.errors, [])
 
     def test_zigen_opens_overview_for_pages_it_does_not_have(self):
@@ -128,6 +247,12 @@ class ProductTests:
         self.assertNotIn("倉頡", text)
         self.assertNotIn("字根", text)
         self.assertEqual(self.headings(), [])
+        self.page.locator(".nav[data-page=keyboard]").click()
+        self.assertEqual(self.headings(), ["標點與空格", "表情符號", "按鍵操作"])
+        for word in ("大易", "行列", "倉頡"):
+            self.page.locator("#search-input").fill(word)
+            self.assertEqual(self.results(), [], word)
+        self.page.locator(".nav[data-page=overview]").click()
         self.assertNotIn("input_methods", self.js("window.testCommands"))
         self.assertEqual(self.js("document.title"), "靈犀注音設定")
 

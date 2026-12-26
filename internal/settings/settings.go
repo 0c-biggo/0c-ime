@@ -114,6 +114,8 @@ type Settings struct {
 	// 沒有對應半形的（『』……——）打鍵帽字元；全形標點改按 Ctrl＋符號。
 	// 預設 false（缺欄位時也是），照舊打全形標點。不屬於輸入習慣風格，任何風格都能單獨開關。
 	ShiftSymbolHalfwidth bool `json:"shift_symbol_halfwidth"`
+	// DayiAddress：靈犀大易沒在打字時，' [ ] - \ ` 打號、路、街、鄉、鎮、巷，不打標點。只有靈犀字根讀寫這一欄。
+	DayiAddress bool `json:"dayi_address,omitempty"`
 	// AllSymbolsHalfwidth：「標點寬度」選「所有符號鍵打半形」（#282）：注音模式所有排列有全形標點的鍵（含未按 Shift 的
 	// [ ] ' \）都打鍵帽上的半形字元，全形標點用 Ctrl＋符號（這時 Ctrl＋標點固定開啟，「不打聲調也能選字」暫停）。
 	// 只在 ShiftSymbolHalfwidth 也是 true 時成立：舊版只認得那一個欄位，讀到的是最接近的「Shift＋符號打半形」；
@@ -419,18 +421,19 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 			kept["selection"] = raw
 		}
 	}
+	boolean := func(key string, dst *bool) {
+		if raw, ok := take(key); ok && json.Unmarshal(raw, dst) != nil {
+			kept[key] = raw
+		}
+	}
 	for _, field := range []struct {
 		key string
 		dst *bool
 	}{{"punctuation", &s.Punctuation}, {"document_context", &s.DocumentContext}, {"mixed_input", &s.MixedInput}, {"english_autocomplete", &s.EnglishAutocomplete}, {"left_shift", &s.LeftShift}, {"esc_clear", &s.EscClear}, {"space_selects", &s.SpaceSelects}, {"advance_after_select", &s.AdvanceAfterSelect}, {"chinese_completion", &s.ChineseCompletion}, {"right_accepts_rewrite", &s.RightAcceptsRewrite}, {"emoji_equals_first", &s.EmojiEqualsFirst}, {"output_simplified", &s.OutputSimplified}, {"simplified_hotkey", &s.SimplifiedHotkey}, {"ctrl_punctuation", &s.CtrlPunctuation}, {"shift_symbol_halfwidth", &s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", &s.AllSymbolsHalfwidth}, {"cjk_latin_space", &s.CJKLatinSpace}, {"cjk_digit_space", &s.CJKDigitSpace}, {"zhuyin_error_hint", &s.ZhuyinErrorHint}, {"personal_learning", &s.PersonalLearning}, {"caps_lock_english", &s.CapsLockEnglish}, {"mode_switch_hint", &s.ModeSwitchHint}, {"toneless", &s.Toneless}} {
-		if raw, ok := take(field.key); ok {
-			var v bool
-			if json.Unmarshal(raw, &v) == nil {
-				*field.dst = v
-			} else {
-				kept[field.key] = raw
-			}
-		}
+		boolean(field.key, field.dst)
+	}
+	if product.Zigen {
+		boolean("dayi_address", &s.DayiAddress)
 	}
 	s.AllSymbolsHalfwidth = s.AllSymbolsHalfwidth && s.ShiftSymbolHalfwidth // #282：見欄位說明
 	s.CJKDigitSpace = s.CJKDigitSpace && s.CJKLatinSpace                    // #365：見欄位說明
@@ -542,6 +545,11 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 			return nil, err
 		}
 	}
+	if product.Zigen {
+		if err := typed("dayi_address", s.DayiAddress); err != nil {
+			return nil, err
+		}
+	}
 	if s.profiles != "" {
 		put("input_profile", []byte(s.profiles))
 	}
@@ -592,7 +600,7 @@ func (s Settings) notes() []string {
 	if s.extra != "" {
 		_ = json.Unmarshal([]byte(s.extra), &kept)
 	}
-	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "chinese_completion", "right_accepts_rewrite", "candidate_layout", "candidate_size", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "cjk_latin_space", "cjk_digit_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "mode_switch_hint", "toneless"} {
+	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "chinese_completion", "right_accepts_rewrite", "candidate_layout", "candidate_size", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "cjk_latin_space", "cjk_digit_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "mode_switch_hint", "toneless", "dayi_address"} {
 		if raw, ok := kept[key]; ok {
 			out = append(out, fmt.Sprintf("%s：本版不認得 %s，暫用預設值，存檔時保留原值", strings.ReplaceAll(key, "_", "-"), raw))
 			delete(kept, key)
@@ -810,6 +818,8 @@ func (s Settings) valueLabels(key string) map[string]string {
 		return out
 	case "shift-symbol-halfwidth":
 		return map[string]string{"off": "全形標點", "on": "Shift＋符號打半形", "all": "所有符號鍵打半形"}
+	case "dayi-keys":
+		return map[string]string{"punctuation": "標點", "address": "地址"}
 	case "cjk-latin-space": // #365
 		return map[string]string{"off": "關閉", "on": "中英文之間", "all": "中英文與數字之間"}
 	case "candidate-size": // #396
@@ -1063,6 +1073,15 @@ func specsOn(goos string) []spec {
 		out = append(out, spec{"candidate-size", "候選字大小", candidateSizeDescription, SizeStandard, CandidateSizes,
 			func(s Settings) string { return s.CandidateSize }})
 	}
+	if product.Zigen {
+		out = append(out, spec{"dayi-keys", "大易的 ' [ ] - \\ ` 鍵", "沒在打字時，單按這六個鍵打標點還是地址用字。", "punctuation", []string{"punctuation", "address"},
+			func(s Settings) string {
+				if s.DayiAddress {
+					return "address"
+				}
+				return "punctuation"
+			}})
+	}
 	for _, p := range fuzzy.Pairs() {
 		out = append(out, spec{"fuzzy-" + p.ID(), "模糊音 " + p.Symbols(), "把近音的字也列進候選，原音排在前面。", DefaultFuzzy, []string{"off", "select", "auto"},
 			func(s Settings) string { return s.FuzzyConfig().Mode(p).String() }})
@@ -1214,11 +1233,16 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 			LayoutPinyin:   "ni3hao3 是「你好」，1–4 是四聲、5 是輕聲，ü 打 v；這時沒有中英混打。",
 			LayoutXiaohe:   "每兩鍵一個音節，nihc 是「你好」；這時沒有中英混打。",
 		}
+	case "dayi-keys":
+		return map[string]string{
+			"punctuation": "和新版大易一樣，例如單按 ' 打逗號。",
+			"address":     "和鍵盤上印的一樣，例如單按 ' 打「號」。",
+		}
 	case "shift-symbol-halfwidth":
-		if product.Zigen { // 標點的分配同漢語拼音鍵盤（zc_root_options）
+		if product.Zigen { // 標點的分配同漢語拼音鍵盤（zc_root_options），碼表的字根鍵除外
 			return map[string]string{
 				"on":  "Shift＋, 打 <、Shift＋. 打 >、Shift＋' 打雙引號。",
-				"all": "符號鍵都打鍵盤上印的字，" + ctrl + "標點固定開啟。",
+				"all": "字根以外的符號鍵都打鍵盤上印的字，" + ctrl + "標點固定開啟。",
 			}
 		}
 		if s.pinyinFamily() {
@@ -1261,9 +1285,9 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 	case "style-up":
 		return map[string]string{"cycle": "不開候選窗，直接換成下一個候選字詞。"}
 	case "style-punctuation":
-		if product.Zigen {
+		if product.Zigen { // 大易的 ` 直接送出標點或地址
 			return map[string]string{
-				"microsoft": "先按 ` 再按符號鍵打全形標點；只參考常用規則，不是完整重現。",
+				"microsoft": "先按 ` 再按符號鍵打全形標點，大易除外；只參考常用規則，不是完整重現。",
 				"standard":  "參考小麥的標點規則，不是完整重現。",
 				"chewing":   "參考新酷音的標點規則，不是完整重現。",
 			}
@@ -1400,6 +1424,9 @@ func (s Settings) itemsOn(goos string) []Item {
 		}
 		if out[i].Key == "candidate-layout" {
 			out[i].ValueLabels = map[string]string{"vertical": "直排", "grid": "多排", "horizontal": "橫排"}
+		}
+		if product.Zigen {
+			s.zigenValues(&out[i])
 		}
 		if s.profileLocked(out[i].Key) {
 			out[i].Locked = true
@@ -1543,6 +1570,9 @@ func (s *Settings) set(key, value string) error {
 		s.AllSymbolsHalfwidth = value == "all"
 		s.forget("shift_symbol_halfwidth")
 		s.forget("all_symbols_halfwidth")
+	case "dayi-keys":
+		s.DayiAddress = value == "address"
+		s.forget("dayi_address")
 	case "cjk-latin-space":
 		// off：不補；on：中英文之間（#273）；all：中英文與數字之間（#365）。
 		s.CJKLatinSpace = value != "off"

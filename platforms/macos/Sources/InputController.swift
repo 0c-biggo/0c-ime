@@ -205,7 +205,7 @@ final class LingxiInputController: IMKInputController {
             menu.insertItem(item, at: at)
         }
         if session.refused {
-            let item = NSMenuItem(title: session.kind.name + "無法使用", action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: session.kind.unavailable, action: nil, keyEquivalent: "")
             item.isEnabled = false
             menu.insertItem(item, at: 0)
             menu.insertItem(.separator(), at: 1)
@@ -308,7 +308,7 @@ final class LingxiInputController: IMKInputController {
         leave(sender as? IMKTextInput)
     }
 
-    /// 系統通知目前的輸入模式：每次切過來在 activateServer 之後，以及在靈犀注音、倉頡、速成之間切換時。
+    /// 系統通知目前的輸入模式：每次切過來在 activateServer 之後，以及在同一套的幾種輸入法之間切換時。
     override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
         if tag == Int(kTextServiceInputModePropertyTag), let mode = value as? String {
             let kind = InputKind(mode: mode)
@@ -480,7 +480,7 @@ final class LingxiInputController: IMKInputController {
         guard !kindWarned else { return }
         kindWarned = true
         hint.level = panel.level
-        hint.showHint(session.kind.name + "無法使用", at: caretRect(client), for: 1.6)
+        hint.showHint(session.kind.unavailable, at: caretRect(client), for: session.kind.needsTable ? 3 : 1.6) // 沒有碼表的那句較長
     }
 
     private func replay(_ client: IMKTextInput) {

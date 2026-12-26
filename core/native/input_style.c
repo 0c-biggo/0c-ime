@@ -58,9 +58,14 @@ zc_idle_keys zc_style_keys(const zc_options *o) {
         bool phonetic=zc_phonetic_key(o->layout,k);
         bool punct=zc_punct(o->layout,k)!=NULL;
         bool use=phonetic || punct || k=='`' || (k=='=' && !o->disable_emoji) ||
-                 (o->layout>=ZC_PINYIN && k>='a' && k<='z');
+                 (o->layout>=ZC_PINYIN && !o->table && k>='a' && k<='z');
         // 全形時原本交還宿主的可見鍵也要接收，交由 style_key 轉全形。
         keys.full_width[w++]=k;
+        // 碼表的字根鍵一定要收，不受標點寬度與標點操作影響。不能當第一碼的（行列的數字）沒在打字時還是原本的鍵。
+        if (o->table && (zc_table_root(o->table,k) || zc_direct_key(o,k))) {
+            keys.idle[n++]=k;
+            continue;
+        }
         if (!use && !(mixed && !strchr("=+*%$#@|",k))) continue;
         if (o->style.punctuation==ZC_PUNCT_MS && zc_ms_raw(k)) continue;
         if (punct && (o->all_symbols_halfwidth || (o->shift_symbol_halfwidth &&

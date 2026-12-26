@@ -274,14 +274,14 @@ pub fn menu_items(s: &UpdateStatus) -> Vec<MenuItem> {
         },
         (String::new(), false, true, vec![]),
     ]);
-    if !ZIGEN { // 靈犀字根沒有模型
+    if !ZIGEN { // 靈犀字根沒有模型；依前文選字只有速成用得到，放在設定程式
         v.extend([
             (format!("神經選字：{}", model_label(&s.selection_state, &s.runtime, "統計引擎")), s.selection == "neural", false,
              args(&["set", "selection", if s.selection == "neural" { "statistical" } else { "neural" }, "-apply"])),
             (format!("補標點：{}", model_label(&s.punctuation_state, &s.runtime, "原文提交")), s.punctuation, false, args(&["set", "punctuation", onoff(s.punctuation), "-apply"])),
+            ("依前文選字".into(), s.document_context, false, args(&["set", "document-context", onoff(s.document_context), "-apply"])),
         ]);
     }
-    v.push(("依前文選字".into(), s.document_context, false, args(&["set", "document-context", onoff(s.document_context), "-apply"])));
     // 「輸出簡體字」（#169）：0c-update 回報這項設定時才有；DLL 能直接請引擎即時切換時改用 IPC（langbar）。
     if let Some(on) = s.output_simplified {
         v.push(("輸出簡體字".into(), on, false, simplified_command(!on)));
@@ -471,14 +471,14 @@ mod tests {
         assert!(!allowed_command(&["open-settings".to_string(), "about".to_string()]));
     }
 
-    // 靈犀字根沒有神經選字、補標點與自訂詞彙；其餘項目照常。
+    // 靈犀字根沒有神經選字、補標點、依前文選字與自訂詞彙；其餘項目照常。
     #[cfg(feature = "zigen")]
     #[test]
     fn zigen_menu_leaves_out_what_it_does_not_have() {
         let labels: Vec<String> = menu_items(&parse_status(r#"{"installed":"1.0.0","settings":{"output_simplified":false}}"#))
             .into_iter().filter(|i| !i.separator).map(|i| i.label).collect();
         assert_eq!(labels, ["設定…", "靈犀字根 1.0.0 · 尚未檢查更新", "檢查更新", "更新方式：自動更新（建議）", "更新方式：下載後詢問",
-                            "更新方式：手動更新", "暫停自動更新 7 天", "依前文選字", "輸出簡體字"]);
+                            "更新方式：手動更新", "暫停自動更新 7 天", "輸出簡體字"]);
     }
 
     #[test]
@@ -524,11 +524,11 @@ mod tests {
         let old = parse_status(r#"{"settings":{"selection":"neural"}}"#);
         assert_eq!(old.output_simplified, None);
         assert!(menu_items(&old).iter().all(|i| i.label != "輸出簡體字"));
-        // 設定檔的值；放在「依前文選字」下面，打勾表示開著，點了切成相反的值。
+        // 設定檔的值；放在「依前文選字」下面（靈犀字根沒有那一項，上面是分隔線），打勾表示開著，點了切成相反的值。
         let stored = parse_status(r#"{"settings":{"output_simplified":true,"document_context":true}}"#);
         let items = menu_items(&stored);
         let at = items.iter().position(|i| i.label == "輸出簡體字").unwrap();
-        assert_eq!(items[at - 1].label, "依前文選字");
+        assert_eq!(items[at - 1].label, if ZIGEN { "" } else { "依前文選字" });
         assert!(items[at].checked);
         assert_eq!(items[at].args, vec!["set", "output-simplified", "off", "-apply", "-notify"]);
         assert_eq!(simplified_target(&items[at].args), Some(false));

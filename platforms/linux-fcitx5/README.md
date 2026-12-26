@@ -67,7 +67,7 @@ gdbus call --session --dest org.fcitx.Fcitx5 --object-path /controller --method 
 | | ↓ 或空白（沒有未完成的符號時） | 在游標位置開候選，由最長的詞開始；設定「空白鍵選字」關閉或開了中英混打時，空白改在游標處輸入空格，只用 ↓ 開候選 |
 | | ← → | 移動游標 |
 | | Home／End | 移到組字區最前／最後；注音打到一半時同 ← → 不移動。沒在組字時照常交給應用程式 |
-| | Tab | 接受提示列的補全（「⇥ 豆腐」）；沒有一般建議時可要求「小龍 → 小籠包」同音預覽，再 Tab 接受；沒有合格補全時吃掉不動作 |
+| | Tab | 接受提示列的補全（「[Tab] 豆腐」）；沒有一般建議時可要求「小龍 → 小籠包」同音預覽，再 Tab 接受；沒有合格補全時吃掉不動作。輸入習慣選新酷音、小麥注音時 Tab 另有用途，提示列標「[→]」，改按 → 接受 |
 | | ↑、PageUp／PageDown、Shift+Tab | 吃掉不動作，組字留著、應用程式游標不動（以上各鍵沒在組字時照常交給應用程式） |
 | 同音替換預覽中 | Enter／Esc | Enter 提交目前組字、不接受預覽；Esc 關閉預覽、保留組字 |
 | | Enter／Esc／Backspace | 提交／放棄組字／刪除 |
@@ -131,17 +131,19 @@ docker run --rm -v "$PWD":/w:ro <有 fcitx5 與 python3-gi 的映像> dbus-run-s
 
 它在私有 session bus 起 Fcitx5（只開 DBus 與 IBus 介面）與 0c-server，從 Fcitx5 的 InputContext1 與 IBus portal 兩個入口單按左右 Shift，確認按下、放開都回 false 而且注／英確實切換。不要在日常桌面的 session bus 上執行。
 
-### 靈犀字根（倉頡與速成）
+### 靈犀字根
 
-`make PRODUCT=zigen` 用同一份原始碼建出靈犀字根的外殼 `build-zigen/lib0c-zigen.so`，登記檔是 [0c-zigen-addon.conf](0c-zigen-addon.conf)、[0c-cangjie.conf](0c-cangjie.conf) 與 [0c-quick.conf](0c-quick.conf)，檔名決定種類。它可以和靈犀注音載入同一個 Fcitx5。引擎不支援或缺少詞庫時，按鍵原樣交給應用程式，切換提示寫「無法使用」，不會改用注音代打。
+`make PRODUCT=zigen` 用同一份原始碼建出靈犀字根的外殼 `build-zigen/lib0c-zigen.so`，登記檔是 [0c-zigen-addon.conf](0c-zigen-addon.conf) 與六種輸入法各一份的 [0c-cangjie.conf](0c-cangjie.conf)、[0c-quick.conf](0c-quick.conf)、[0c-array.conf](0c-array.conf)、[0c-dayi.conf](0c-dayi.conf)、[0c-lingmi.conf](0c-lingmi.conf)、[0c-table.conf](0c-table.conf)，檔名決定種類。它可以和靈犀注音載入同一個 Fcitx5。引擎不支援或缺少詞庫時，按鍵原樣交給應用程式，切換提示寫「無法使用」，不會改用注音代打。靈米與自訂碼表的碼表由使用者匯入（[docs/zigen-tables.md](../../docs/zigen-tables.md)），還沒有碼表時按鍵同樣放行，每次切過來在輸入框旁說明要到「靈犀字根設定」匯入，四秒後收掉。
 
 同一支腳本多給靈犀字根的外殼與引擎，就會在載入兩套外殼的 Fcitx5 裡按過整套規則，也會測與注音互相切換：
 
 ```sh
 go run scripts/native_toy.go <資料目錄>
 docker run --rm -v "$PWD":/w:ro -v <資料目錄>:/toy:ro <有 fcitx5 與 python3-gi 的映像> dbus-run-session -- \
-  sh /w/platforms/linux-fcitx5/test/shift_release_test.sh <lib0c.so> <0c-server> /toy <lib0c-zigen.so> <0c-zigen-server>
+  sh /w/platforms/linux-fcitx5/test/shift_release_test.sh <lib0c.so> <0c-server> /toy <lib0c-zigen.so> <0c-zigen-server> [<0c-zigen-update>]
 ```
+
+最後再給更新器時，接著測 `0c-zigen-update input-methods` 的查詢、加入與移除：Fcitx5 執行中經 D-Bus 改目前的群組，沒在執行時改 `profile`；兩種都核對其他輸入法、順序與預設輸入法沒有變。
 
 `test/products_test.sh` 用兩套真的套件測安裝、打字與移除互不影響，發布靈犀字根前要跑。
 

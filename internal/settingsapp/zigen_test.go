@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/internal/product"
@@ -19,6 +20,16 @@ func TestZigenSettingsProgramNames(t *testing.T) {
 	var conf struct{ ProductName, Identifier string }
 	if err != nil || json.Unmarshal(b, &conf) != nil || conf.ProductName != product.Settings || conf.Identifier != product.SettingsID {
 		t.Errorf("tauri.zigen.conf.json：%v %+v", err, conf)
+	}
+}
+
+// 精靈的歡迎頁列出這一套的每一種輸入法。
+func TestZigenInstallerListsEveryInputMethod(t *testing.T) {
+	_, defines := setupScript(t)
+	for _, m := range product.InputMethods {
+		if !strings.Contains(defines["WELCOME"], m.Short) {
+			t.Errorf("setup.nsi 的歡迎頁沒有%s：%s", m.Short, defines["WELCOME"])
+		}
 	}
 }
 

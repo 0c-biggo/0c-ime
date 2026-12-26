@@ -49,7 +49,8 @@ def info_plist(version, product=PRODUCTS["zhuyin"]):
         raise ValueError("版本請用 0.1.0-beta.1 形式")
     return {
         "CFBundleDevelopmentRegion": "zh_TW",
-        "CFBundleDisplayName": product.settings,
+        # 要跟檔名相同，系統才採用 InfoPlist.strings 的名稱；不同時當成使用者改過名，Dock 與 Cmd＋Tab 顯示檔名（同 #25）。
+        "CFBundleDisplayName": product.settings_program,
         "CFBundleName": product.settings,
         "CFBundleExecutable": product.settings_program,
         "CFBundleIconFile": "AppIcon",
@@ -57,6 +58,7 @@ def info_plist(version, product=PRODUCTS["zhuyin"]):
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": match.group(1),
         "CFBundleVersion": bundle_version(version),  # 隨版本遞增，見 macos_version.py（#77）
+        "LSHasLocalizedDisplayName": True,
         "LSMinimumSystemVersion": MINIMUM_SYSTEM,
         "LSApplicationCategoryType": "public.app-category.utilities",
         "LSMultipleInstancesProhibited": True,
@@ -65,9 +67,9 @@ def info_plist(version, product=PRODUCTS["zhuyin"]):
     }
 
 
-def assemble(app, binary, version, key):
+def assemble(app, binary, version, name):
     """把編好的執行檔包成 App：Info.plist、圖示與執行檔，全部是一般檔案。"""
-    product = PRODUCTS[key]
+    product = PRODUCTS[name]
     program = app / "Contents/MacOS" / product.settings_program
     if app.exists():
         shutil.rmtree(app)
@@ -75,9 +77,13 @@ def assemble(app, binary, version, key):
     (app / "Contents/Resources").mkdir()
     shutil.copy2(binary, program)
     program.chmod(0o755)
-    shutil.copy2(ICONS[key], app / "Contents/Resources/AppIcon.icns")
+    shutil.copy2(ICONS[name], app / "Contents/Resources/AppIcon.icns")
     with open(app / "Contents/Info.plist", "wb") as handle:
         plistlib.dump(info_plist(version, product), handle)
+    for language in ("en", "zh_TW"):
+        strings = app / "Contents/Resources" / (language + ".lproj") / "InfoPlist.strings"
+        strings.parent.mkdir()
+        strings.write_text("".join(f'"{key}" = "{product.settings}";\n' for key in ("CFBundleDisplayName", "CFBundleName")), encoding="utf-8")
     # 權限不跟著來源或 umask 走：0c-update 會拒絕群組或其他人可寫的檔案。
     for path in app.rglob("*"):
         path.chmod(0o755 if path.is_dir() or path == program else 0o644)

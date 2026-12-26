@@ -426,6 +426,7 @@ Snapshot Session::parse(const nlohmann::json &reply) {
     s.commit = j.value("commit", "");
     s.contextID = j.value("context_id", uint64_t(0));
     s.suggestion = j.value("suggestion", "");
+    s.suggestionRight = j.value("suggestion_key", "") == "Right";
     s.english = j.value("mode", "") == "english";
     s.englishPending = j.value("english_pending", false);
     s.capsLock = j.value("caps_lock", false);

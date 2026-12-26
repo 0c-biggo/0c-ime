@@ -148,6 +148,9 @@ pub struct UiMessage {
     pub title: String,
     /// Tab 補全提示（一般為後半；同音替換時為「原文 → 完整詞」）。
     pub suggestion: String,
+    /// 接受提示的按鍵是 →（輸入習慣把 Tab 用在斷詞或換字）；否則是 Tab。舊 DLL 沒送時為 false。
+    #[serde(default)]
+    pub suggestion_right: bool,
     /// 核心的一次性提示（例如「已加入詞庫：世傑」，#123），畫在最上面；幾秒後或下一鍵後消失。
     /// 舊 DLL 沒送時為空字串。
     #[serde(default)]

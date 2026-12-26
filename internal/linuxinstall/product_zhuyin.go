@@ -10,6 +10,9 @@ var installShim = []pair{{"install.py", product.LinuxData + "/tools/install.py"}
 // inputMethodFiles 是 Fcitx5 的登記檔。檔名是 Fcitx 記在每位使用者設定裡的輸入法 ID，不能改。
 var inputMethodFiles = []pair{{"config/0c-im.conf", ".local/share/fcitx5/inputmethod/zuin.conf"}}
 
+// tableFiles 只有靈犀字根有。
+var tableFiles []pair
+
 // statusIcons 是自有的彩色狀態圖示；legacyStatusIcons 是舊套件曾附的單色圖。新版不再附單色圖，避免 Kimpanel
 // 優先選它而失去綠底；保留它們的交易路徑，才能清除、降版及回復舊套件。
 var statusIcons = []pair{

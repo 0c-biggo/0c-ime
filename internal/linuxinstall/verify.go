@@ -95,6 +95,9 @@ func Verify(bundle string) (*Release, error) {
 	if anyOf(legacyStatusIcons) && !allOf(legacyStatusIcons) {
 		return nil, fmt.Errorf("舊版單色狀態圖示缺少注音或英文檔案")
 	}
+	if anyOf(tableFiles) && !allOf(tableFiles) {
+		return nil, fmt.Errorf("行列、大易、靈米或自訂碼表缺少登記檔、碼表或圖示")
+	}
 	if has(kimpanelSpacing) && !allOf(statusIcons) {
 		return nil, fmt.Errorf("Kimpanel 留白修正需要注音與英文狀態圖示")
 	}

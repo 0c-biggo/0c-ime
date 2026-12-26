@@ -12,6 +12,17 @@ void zc_root_options(zc_options *o) {
     o->no_learning=true;
 }
 
+zc_personal *zc_root_personal(const zc_lexicon *lex) {
+    zc_personal *p=zc_personal_new(lex);
+    // 速成同碼的字常常詞性不同（「我」「的」「得」都是 hi），比注音的同音字更要看前後文，少看單獨的字頻。
+    // 句首另外看哪些字會開頭，「我很好」才不會變成「得很好」。
+    if (p) {
+        p->mu=0.9;
+        p->start_mu=0.99;
+    }
+    return p;
+}
+
 bool zc_root_candidates(zc_session *s, size_t at, size_t len) {
     zc_syllable codes[UINT8_MAX];
     if (len>UINT8_MAX) return true;
@@ -82,12 +93,12 @@ static zc_root_result quick_key(zc_session *s, const char **key, zc_snapshot *ou
 }
 
 bool zc_root_close(zc_session *s, bool strict, zc_snapshot *out) {
-    return s->opt.kind==ZC_KIND_CANGJIE ? zc_cangjie_close(s) : quick_close(s,strict,out);
+    return zc_by_char(s->opt.kind) ? zc_cangjie_close(s) : quick_close(s,strict,out);
 }
 
 zc_root_result zc_root_key(zc_session *s, const char **key, zc_snapshot *out) {
     if (s->english) return ZC_ROOT_PASS;
-    return s->opt.kind==ZC_KIND_CANGJIE ? zc_cangjie_key(s,key,out) : quick_key(s,key,out);
+    return zc_by_char(s->opt.kind) ? zc_cangjie_key(s,key,out) : quick_key(s,key,out);
 }
 
 bool zc_root_append(zc_session *s, char key) {

@@ -680,6 +680,7 @@ impl TextService_Impl {
             kind: snapshot.candidate_kind.clone(),
             title: snapshot.candidate_title.clone(),
             suggestion: snapshot.suggestion.clone(),
+            suggestion_right: snapshot.suggestion_right,
             notice,
             marking: snapshot.marking(),
             reading,
@@ -1522,6 +1523,25 @@ impl TextService_Impl {
         toggle
     }
 
+    /// 按鍵交給程式之前要做的事。OnTestKeyDown 與 OnKeyDown 都要做：新版記事本不先問 OnTestKeyDown，其他宿主多半
+    /// 只來 OnTestKeyDown；做過的第二次沒有作用。
+    fn pass_to_host(&self, ctx: Option<&ITfContext>, vk: u32, lparam: isize) {
+        self.sync_langbar(); // 引擎剛回答開不了這種輸入法時換成「無法使用」
+        self.release_to_host(ctx, vk);
+        self.warn_unavailable(ctx, vk, lparam);
+    }
+
+    /// 引擎開不了這種輸入法時，在第一個打得出字的鍵提示一次。按鍵已經決定交給程式，提示不改變它。
+    fn warn_unavailable(&self, ctx: Option<&ITfContext>, vk: u32, lparam: isize) {
+        if !self.state.borrow().session.unavailable() || keys::modifier_down() || keys::printable(vk, lparam, true).is_none() {
+            return;
+        }
+        let notice = self.state.borrow_mut().session.take_unavailable_notice();
+        if let Some(notice) = notice {
+            self.present(ctx, &Snapshot { ok: true, notices: vec![notice], ..Default::default() });
+        }
+    }
+
     fn wants_key(&self, vk: u32, lparam: isize) -> bool {
         // Ctrl＋標點（#168）：中文模式而且引擎回報 ctrl_punctuation 時吃，組字中或沒在組字都一樣；核心插進組字區。
         if keys::modifier_down() && self.state.borrow_mut().ctrl_punct_key(vk, lparam).is_some() {
@@ -1825,8 +1845,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             };
             zdebug!("OnTestKeyDown vk={} -> {}", wparam.0, wants);
             if !wants {
-                self.sync_langbar(); // 引擎剛回答開不了這種輸入法時換成「無法使用」
-                self.release_to_host(pic.as_ref(), vk);
+                self.pass_to_host(pic.as_ref(), vk, lparam.0);
             }
             self.state.borrow_mut().key_tested.record(vk, wants);
             Ok(wants.into())
@@ -1925,7 +1944,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 if literal_fallback {
                     return Ok(self.type_literal(pic.as_ref(), vk, lparam.0).into());
                 }
-                self.release_to_host(pic.as_ref(), vk);
+                self.pass_to_host(pic.as_ref(), vk, lparam.0);
                 return Ok(false.into());
             }
             let (vocab, english) = {
@@ -1956,7 +1975,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             if eaten {
                 self.state.borrow_mut().eaten.insert(vk);
             } else {
-                self.release_to_host(pic.as_ref(), vk);
+                self.pass_to_host(pic.as_ref(), vk, lparam.0);
             }
             Ok(eaten.into())
         })
@@ -2151,7 +2170,7 @@ impl ITfTextLayoutSink_Impl for TextService_Impl {
 }
 
 impl TextService_Impl {
-    /// 使用者在靈犀注音、倉頡、速成之間切換：照換欄位收掉原本的組字，之後的按鍵開新種類的 session。
+    /// 使用者在同一個 CLSID 的幾種輸入法之間切換：照換欄位收掉原本的組字，之後的按鍵開新種類的 session。
     fn switch_kind(&self, kind: Kind) {
         if self.state.borrow().session.kind() == kind {
             return;
@@ -2424,6 +2443,10 @@ mod terminate_host_tests;
 #[cfg(test)]
 #[path = "engine_lost_host_tests.rs"]
 mod engine_lost_host_tests;
+
+#[cfg(test)]
+#[path = "unavailable_host_tests.rs"]
+mod unavailable_host_tests;
 
 #[cfg(test)]
 mod shift_tests {

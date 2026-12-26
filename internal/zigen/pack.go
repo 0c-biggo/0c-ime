@@ -12,10 +12,14 @@ import (
 
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/internal/englishpack"
+	"github.com/0c-biggo/0c-ime/internal/tables"
 )
 
 // Dir 是資料包裡放字根詞庫的子目錄。它有自己的清單，主字典的 manifest.json 不變，神經模型不必重新配對。
 const Dir = "zigen"
+
+// Files 是引擎要讀的四份資料。
+var Files = []string{"quick.bin", "cangjie.bin", "array.bin", "dayi.bin"}
 
 const maxCode = 5 // 倉頡一個字最多的碼數
 
@@ -27,10 +31,42 @@ type Manifest struct {
 	Files      map[string]englishpack.File `json:"files"`
 }
 
-type sourceFile struct {
-	Source        englishpack.Source `json:"source"`
-	TableSHA256   string             `json:"table_sha256"`
-	LicenseSHA256 string             `json:"license_sha256"`
+// sourceTable 是 source.json 的一項。License 是附進 NOTICE.txt 的聲明檔。
+type sourceTable struct {
+	Source  englishpack.Source `json:"source"`
+	Files   map[string]string  `json:"files"` // 檔名 → SHA-256
+	License string             `json:"license"`
+}
+
+// readSources 讀 data/zigen，核對每個檔案的雜湊。
+func readSources(dir string) ([]sourceTable, map[string][]byte, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "source.json"))
+	if err != nil {
+		return nil, nil, err
+	}
+	var list []sourceTable
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, nil, fmt.Errorf("source.json：%w", err)
+	}
+	files := map[string][]byte{}
+	for _, t := range list {
+		for name, sum := range t.Files {
+			b, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				return nil, nil, err
+			}
+			if englishpack.Sum(b) != sum {
+				return nil, nil, fmt.Errorf("%s 與 source.json 的雜湊不符", name)
+			}
+			files[name] = b
+		}
+	}
+	for _, name := range []string{"cangjie3.tsv", "cangjie5.tsv", "array30.tsv", "dayi4.tsv", "dayi-symbols.tsv"} {
+		if files[name] == nil {
+			return nil, nil, fmt.Errorf("source.json 沒有列出 %s", name)
+		}
+	}
+	return list, files, nil
 }
 
 // ReadTable 讀碼表：每行是碼、Tab、這個碼的所有字，依碼排序。回傳每個字的碼，短的在前。
@@ -91,27 +127,15 @@ func QuickCodes(codes map[rune][]string) map[rune][]string {
 
 // Compile 用主字典的詞庫（lexicon.bin 的內容）與詞機率編出子包，寫到 out。source 是 data/zigen。
 func Compile(source, out string, dictionary []byte, uni func(string) float64) (*Manifest, error) {
-	read := func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(source, name)) }
-	raw, err := read("source.json")
+	sources, files, err := readSources(source)
 	if err != nil {
 		return nil, err
 	}
-	var src sourceFile
-	if err = json.Unmarshal(raw, &src); err != nil {
-		return nil, fmt.Errorf("source.json：%w", err)
-	}
-	table, err := read("cangjie3.tsv")
+	codes, err := ReadTable(files["cangjie3.tsv"])
 	if err != nil {
 		return nil, err
 	}
-	license, err := read("LICENSE.txt")
-	if err != nil {
-		return nil, err
-	}
-	if englishpack.Sum(table) != src.TableSHA256 || englishpack.Sum(license) != src.LicenseSHA256 {
-		return nil, fmt.Errorf("碼表或 LICENSE.txt 與 source.json 的雜湊不符")
-	}
-	codes, err := ReadTable(table)
+	fifth, err := ReadTable(files["cangjie5.tsv"])
 	if err != nil {
 		return nil, err
 	}
@@ -125,22 +149,48 @@ func Compile(source, out string, dictionary []byte, uni func(string) float64) (*
 	if err != nil {
 		return nil, err
 	}
-	cangjie, err := lexicon.Build(Chars(words, codes, uni))
+	cangjie, err := lexicon.Build(Chars(words, codes, fifth, uni))
 	if err != nil {
 		return nil, err
 	}
-	s := src.Source
-	notice := fmt.Sprintf("靈犀字根的碼表使用下列來源。\n\n== %s ==\n授權：%s\n版本：%s\n網址：%s\n姓名標示：%s\n\n%s\n",
-		s.Name, s.License, s.Version, s.URL, s.Attribution, strings.TrimSpace(string(license)))
-	m := &Manifest{Format: 1, Dictionary: englishpack.Sum(dictionary), Sources: []englishpack.Source{s}}
-	return m, m.write(out, map[string][]byte{"quick.bin": quick.Encode(), "cangjie.bin": cangjie.Encode(), "NOTICE.txt": []byte(notice)})
+	packed := map[string][]byte{"quick.bin": quick.Encode(), "cangjie.bin": cangjie.Encode()}
+	array, err := Array(files["array30.tsv"])
+	if err != nil {
+		return nil, err
+	}
+	dayi, err := Dayi(files["dayi4.tsv"], files["dayi-symbols.tsv"])
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range []*tables.Builtin{array, dayi} {
+		if packed[t.Kind+".bin"], err = t.Encode(); err != nil {
+			return nil, err
+		}
+	}
+	m := &Manifest{Format: 1, Dictionary: englishpack.Sum(dictionary)}
+	notice := "靈犀字根的碼表使用下列來源。\n"
+	for _, t := range sources {
+		s := t.Source
+		m.Sources = append(m.Sources, s)
+		notice += fmt.Sprintf("\n== %s ==\n授權：%s\n版本：%s\n網址：%s\n姓名標示：%s\n\n%s\n",
+			s.Name, s.License, s.Version, s.URL, s.Attribution, strings.TrimSpace(string(files[t.License])))
+	}
+	packed["NOTICE.txt"] = []byte(notice)
+	return m, m.write(out, packed)
 }
 
 // Write 把詞庫寫成只有 files 的子包，供測試與玩具資料使用。
-func Write(out string, lexicons map[string]*lexicon.Compact) error {
+func Write(out string, lexicons map[string]*lexicon.Compact, builtin ...*tables.Builtin) error {
 	files := map[string][]byte{}
 	for name, lex := range lexicons {
 		files[name] = lex.Encode()
+	}
+	for _, t := range builtin {
+		b, err := t.Encode()
+		if err != nil {
+			return err
+		}
+		files[t.Kind+".bin"] = b
 	}
 	return (&Manifest{Format: 1}).write(out, files)
 }

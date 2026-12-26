@@ -14,6 +14,21 @@ var inputMethodFiles = []pair{
 	{"data/zigen/NOTICE.txt", product.LinuxData + "/data/zigen/NOTICE.txt"},
 }
 
+// tableFiles 是 0.9.9 起才有的輸入法：行列、大易，和碼表由使用者匯入的靈米與自訂碼表（docs/zigen-tables.md）。0.9.8 沒有
+// 它們，所以是選用的檔案：那一版的套件與安裝紀錄沒有也算完整，回復時一併拿掉。
+var tableFiles = []pair{
+	{"config/0c-array.conf", ".local/share/fcitx5/inputmethod/0c-array.conf"},
+	{"config/0c-dayi.conf", ".local/share/fcitx5/inputmethod/0c-dayi.conf"},
+	{"data/zigen/array.bin", product.LinuxData + "/data/zigen/array.bin"},
+	{"data/zigen/dayi.bin", product.LinuxData + "/data/zigen/dayi.bin"},
+	{"icons/0c-zigen-array.svg", ".local/share/icons/hicolor/scalable/status/0c-zigen-array.svg"},
+	{"icons/0c-zigen-dayi.svg", ".local/share/icons/hicolor/scalable/status/0c-zigen-dayi.svg"},
+	{"config/0c-lingmi.conf", ".local/share/fcitx5/inputmethod/0c-lingmi.conf"},
+	{"config/0c-table.conf", ".local/share/fcitx5/inputmethod/0c-table.conf"},
+	{"icons/0c-zigen-lingmi.svg", ".local/share/icons/hicolor/scalable/status/0c-zigen-lingmi.svg"},
+	{"icons/0c-zigen-table.svg", ".local/share/icons/hicolor/scalable/status/0c-zigen-table.svg"},
+}
+
 var statusIcons = []pair{
 	{"icons/0c-zigen-cangjie.svg", ".local/share/icons/hicolor/scalable/status/0c-zigen-cangjie.svg"},
 	{"icons/0c-zigen-quick.svg", ".local/share/icons/hicolor/scalable/status/0c-zigen-quick.svg"},

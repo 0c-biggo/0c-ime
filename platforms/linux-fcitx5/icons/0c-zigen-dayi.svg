@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>靈犀大易：中文</title>
+  <rect x=".25" y=".25" width="15.5" height="15.5" rx="2.75" stroke="#a08470" stroke-width=".5" fill="#8f3d22"/>
+  <g fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.5 2h7v5h-7z M4.5 4.5h7 M4.8 7C4.2 8.9 3.1 10.3 1.7 11.3 M4 8.9h9.5C13.4 11.4 13 13.2 12.4 14h-1.5 M7.6 8.9C6.7 11 5.3 12.6 3.4 13.7 M10.7 8.9C9.9 11.2 8.6 12.9 6.7 14.2"/>
+  </g>
+</svg>

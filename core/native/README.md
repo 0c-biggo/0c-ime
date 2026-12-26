@@ -69,7 +69,7 @@
 - 大千排列開啟 `toneless` 後，`sucl` 可直接組成「你好」。空白指定一聲，組字中的 `'` 可切開音節，例如 `vu'0` 輸入「西安」。聲調選填預設會停用中英混打。手機可另開啟 [mixed_with_toneless](#觸控候選列)。含省調的同一起訖位置在整句搜尋時最多保留 64 個詞條，手選鎖定和原音選單不受此限制。送出時用可還原的詞庫讀音學習。
 - 單獨一個省調音節會參考[含詞內用量的字頻](charfreq.c)。宿主可在載入詞庫和語言模型後呼叫 `zc_charfreq_new`，透過 `zc_options.chars` 共用唯讀字頻表，所有輸入框結束後呼叫 `zc_charfreq_free`。省略此選項時，開啟聲調選填的輸入框各自建表及釋放。
 - `selection_keys` 設定選字鍵，`candidate_page_size` 選擇 8、9 或 10 項，`candidate_columns` 設定欄數，`candidate_before_cursor` 優先從游標前選字。可用 Tab 切換詞長、方向鍵跨頁與跨詞長、j／k 移到相鄰詞。選字鍵優先。宿主可用 `ZC_CANDIDATES`、`ZC_PAGE`、`ZC_DISPLAY`、`ZC_SELECT` 和 `ZC_CLOSE` 操作選單。
-- 組字尾端可用 Tab 預覽同音改寫，例如「小龍 → 小籠包」。預覽時 `suggestion_edit` 回傳替換範圍。再次 Tab 或 `ZC_ACCEPT` 接受，直接 Enter 送出原文。
+- 組字尾端可用 Tab 預覽同音改寫，例如「小龍 → 小籠包」。預覽時 `suggestion_edit` 回傳替換範圍。再次 Tab 或 `ZC_ACCEPT` 接受，直接 Enter 送出原文。`style.tab` 不是預設時，Tab 用來斷詞或換字，中文補全與改字提示改用句尾的 → 接受，快照的 `suggestion_right` 為真，外殼把提示列的按鍵標示換成「→」。混打的英文補字仍用 Tab。用 → 回到句尾後，接著的 → 不接受提示，按過別的鍵才恢復。
 - `ZC_PINYIN` 使用[漢語拼音](pinyin.c)。按 1～5 指定末音聲調，空白預設為一聲，開啟 `toneless` 後空白送出整段。輸入 `xian` 保留一個音節，`xi'an` 強制切開。像 `fangan` 這樣有多種切法的字串會和游標左側的中文一起解碼。按聲調或空白時無法完成的拼音會留在組字區，按 Enter 則照字面送出無法切分的字串。
 - `ZC_XIAOHE` 使用小鶴雙拼，每兩鍵預覽一個拼音，例如 `nihc` 顯示 `ni hao`。開啟 `toneless` 後第二鍵立即轉換，緊接的數字可補聲調，退格會留下第一鍵。兩種排列都使用拼音顯示候選讀音。[逐鍵對照](../../internal/nativecheck/pinyin_test.go)涵蓋全部鍵盤拼法、無效鍵對與固定快照。修改 Go 鍵盤表後，在專案根目錄執行 `go run scripts/native_pinyin_table.go > core/native/pinyin_table.h` 更新內附表。
 - `zc_options.kind` 選擇輸入法種類，與注音排列無關。`ZC_KIND_QUICK`（速成）和 `ZC_KIND_CANGJIE`（倉頡）在各平台是另外兩個輸入法，不是注音的鍵盤排列。
@@ -110,7 +110,7 @@
 
 - `complete`（`ZC_ACCEPT_COMPLETION`）先嘗試完成末音，重新計算補全。只有整個詞與請求相同才補上後半段並鎖定，過時或同音改寫的建議回傳 `handled=false`。
 - `literal`（`ZC_LITERAL`）將結尾的 `length` 個已輸入音節和待定注音換成指定文字，最多 48 個 UTF-8 位元組。合併的音節照合併前的數量計，不能從中切開。[尾端復原](literal_tail.c)保留最近 16 次替換。游標在句尾且該段文字仍在原處時，退格會還原音節、未完成的注音與鄰鍵資訊。送出或取消時清除紀錄。
-- `commit`（`ZC_COMMIT`）帶有指定整句時，若與畫面不同，引擎會限定每個位置的文字重新找斷詞，沿用一般提交的學習規則。已有手選、候選開啟或無法對齊時，回傳 `handled=false` 並保留組字。省略文字時仍按失焦規則提交。
+- `commit`（`ZC_COMMIT`）帶有指定整句時，若與畫面不同，引擎會限定每個位置的文字重新找斷詞，沿用一般提交的學習規則。使用者主動選回另一句時加上 `on=true`，整句會比照接受提示鎖成手選，下次直接出現。已有手選、候選開啟或無法對齊時，回傳 `handled=false` 並保留組字。省略文字時仍按失焦規則提交。
 - 手機可同時啟用 `toneless`、`mixed_input` 和 `mixed_with_toneless`。以 `ZC_SYMBOL` 輸入的注音可省調，接著以 `ZC_KEY` 輸入字母會先完成注音再走混打。Backspace 和 Escape 直接編輯未完成的注音。
 
 ## 文件前文與聯想詞
@@ -141,8 +141,8 @@
 
 - `zc_nbest_lattice` 依整句文字去重，回傳分數、切詞、非詞疊字及弱前綴標記。每個前詞保留 1 到 16 條路徑，組字重排取前八名。續打時另鎖住先前的顯示文字搜尋延伸詞，句尾可依模型設定擴充輕聲候選。
 - `zc_score_sequence` 接受 2 至 16 個不同的整句候選。音字模式接受 2 至 32 個音節，文字模式預設用於有前文的單音節。九宮格有多種拼法時，讀音模型只能在統計首選的拼法內換字。宿主明確設定 `text_any_length` 後，可用整句文字評分跨拼法選字。依套件設定處理輕聲與未知聲調。桌面目前仍讓省調輸入走統計解碼。回呼接收 `qsel_score_packed` 的小端序資料，所有分支通過檢查後才寫入分數。失敗時保留統計首選。
-- `zc_decide` 將統計對數分數加上加權後的神經分數，超過首選的差距必須大於門檻才換字。除首選外可排除受保護的候選。另回傳次佳候選與差距。
-- 把 `zc_rerank_options` 借給 `zc_options.rerank` 即可在組字時逐段評分。只在統計首選等於原顯示時才重排。個人更正、手選詞和代名詞習慣仍有效。無補全時可用 Tab 接受次佳候選。`context_runes` 控制前文長度，隨附模型取已確認的文件前文和組字內前面各段的末 64 字。開啟 `digit_context` 後，外殼在沒有組字時可用 `digit_known=true` 和 `digit_before` 告知游標前是否為半形數字，無須傳回實際數字。
+- `zc_decide` 將統計對數分數加上加權後的神經分數，超過首選的差距必須大於門檻才換字。除首選外可排除受保護的候選。另回傳次佳候選、與次佳的差距 `gap`，以及領先統計首選的分數 `gain`。
+- 把 `zc_rerank_options` 借給 `zc_options.rerank` 即可在組字時逐段評分。只在統計首選等於原顯示時才重排。個人更正、手選詞和代名詞習慣仍有效。無補全時，與次佳的差距小於 `hint_gap` 就提示次佳候選，可用 Tab 接受。模型換了字、領先統計首選又不到 `hint_gap` 的 1.5 倍時，改為提示原句。`context_runes` 控制前文長度，隨附模型取已確認的文件前文和組字內前面各段的末 64 字。開啟 `digit_context` 後，外殼在沒有組字時可用 `digit_known=true` 和 `digit_before` 告知游標前是否為半形數字，無須傳回實際數字。
 - 每次組字只快取成功的分數。宿主可在背景完成評分後，在輸入執行緒呼叫 `zc_rescore` 再以 `ZC_VIEW` 讀取畫面。開著候選、有手選、暫停、私密或其他輸入框已更新個人模型時，不接受遲到的結果。
 - 自動補標點（Beta）預設關閉。啟用時把 `zc_punctuator` 借給 `zc_options.punct`。提交後只在兩個漢字之間插入標點，學習依原文。私密、暫停、英文或超過 256 字時不評分。任一窗口失敗、分數無效或插入位置不合規都送出原文。
 - [套件載入](../../internal/nativeneural/package.h)另連結 `package.c`、`digest.c` 與 `internal/nativedata/files.c`。選字使用 `zc_package_open_digest(dir, zc_data_digest(data))`，依載入時的字典配對，避免檔案更換後配到不同版本。只有字典清單路徑時亦可使用 `zc_package_open(dir, dictionary_manifest)`。補標點傳 `NULL`。載入時驗證套件欄位、字表、選字字典配對及 qsel 的種類、來源和完整資料段雜湊，失敗回傳 `NULL`。用 `zc_package_worker` 取得啟動參數，複製 `zc_package_select` 或 `zc_package_punct` 回傳的設定再填入評分回呼。設定借用套件的字表，所有輸入框和程序結束後才呼叫 `zc_package_free`。

@@ -26,7 +26,7 @@ if not exist obj mkdir obj || goto fail
 cl %FLAGS% /Foobj\ /c "%CORE%\*.c" "%ROOT%\internal\nativedata\*.c" "%ROOT%\internal\nativeuser\*.c" "%CORE%\third_party\yyjson\yyjson.c" "%HOST%\worker.c" "%HOST%\process_windows.c" "%HOST%\package.c" "%HOST%\digest.c" "%HOST%\supervisor.c" || goto fail
 if not exist ipcobj mkdir ipcobj || goto fail
 set "IPC=%ROOT%\internal\nativeipc"
-cl %FLAGS% /Foipcobj\ /c "%IPC%\api.c" "%IPC%\ipc.c" "%IPC%\pipes.c" "%IPC%\request.c" "%IPC%\service.c" "%IPC%\settings.c" "%IPC%\snapshot.c" "%IPC%\vocab*.c" || goto fail
+cl %FLAGS% /Foipcobj\ /c "%IPC%\api.c" "%IPC%\ipc.c" "%IPC%\pipes.c" "%IPC%\request.c" "%IPC%\service.c" "%IPC%\settings.c" "%IPC%\snapshot.c" "%IPC%\table.c" "%IPC%\vocab*.c" || goto fail
 lib /nologo /out:native.lib obj\*.obj ipcobj\*.obj || goto fail
 set "SERVER=%ROOT%\cmd\0c-server\native"
 set SERVERFLAGS=

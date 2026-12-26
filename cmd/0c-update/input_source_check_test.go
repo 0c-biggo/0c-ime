@@ -361,3 +361,17 @@ func TestReloadMenuOnlyWhenMethodsChange(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessStart(t *testing.T) {
+	const ps = "Sat Dec 26 14:41:13 2026 /System/Library/CoreServices/TextInputMenuAgent.app/Contents/MacOS/TextInputMenuAgent\n" +
+		"Sun Dec  6 01:02:03 2026     /usr/libexec/UserEventAgent\n"
+	if got := processStart(ps, "TextInputMenuAgent"); !got.Equal(time.Date(2026, 12, 26, 14, 41, 13, 0, time.UTC)) {
+		t.Error(got)
+	}
+	if got := processStart(ps, "UserEventAgent"); !got.Equal(time.Date(2026, 12, 6, 1, 2, 3, 0, time.UTC)) {
+		t.Error(got)
+	}
+	if got := processStart(ps, "TextInput"); !got.IsZero() {
+		t.Error("不同名稱的程式：", got)
+	}
+}

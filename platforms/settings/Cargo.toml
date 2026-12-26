@@ -23,6 +23,14 @@ tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = { version = "2", features = ["semver"] }
 serde_json = "1"
 
+# 匯入碼表時開系統的檔案對話框（#463）。不用 tauri-plugin-dialog：它另外帶檔案系統外掛，還要開放前端直接呼叫對話框。
+# Linux 直接用 Tauri 已經帶著的 gtk；rfd 在 Linux 會另開一條執行緒跟主視窗搶 GTK 的事件迴圈。
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = { version = "0.17", default-features = false }
+
 # 這個目錄是自己的 workspace：不併入 platforms/windows，免得 Tauri 的相依拖慢 DLL 的每次建置。
 [workspace]
 

@@ -3,7 +3,7 @@ import Carbon
 
 // 真機探針：在登入的桌面裡開兩個文字框，切換輸入模式，把按鍵事件交給系統的 NSTextInputContext（走 IMKit 到輸入法）。
 // 不需要輔助使用權限。要先裝好靈犀注音與靈犀字根的完整套件（候選順序照出貨字典），三種輸入法都加入。只在測試帳號執行。
-// 用法：desktop <報告.txt> [unavailable | 模式…]。給了模式（Bopomofo、Cangjie、Quick）就只各打一個字，移除其中一套後用。
+// 用法：desktop <報告.txt> [unavailable | 模式…]。給了模式（Bopomofo、Cangjie、Quick、Array、Dayi）就只各打一個字，移除其中一套後用。
 let codes: [String: (CGKeyCode, CGEventFlags)] = [
     "Space": (49, []), "Enter": (36, []), "Escape": (53, []), "Backspace": (51, []), "KP2": (84, .maskNumericPad),
     "a": (0, []), "d": (2, []), "f": (3, []), "h": (4, []), "i": (34, []), "j": (38, []), "p": (35, []), "q": (12, []),
@@ -103,9 +103,11 @@ if !options.isEmpty {
         switch name {
         case "Cangjie": box.press("h", "q", "i", "Space")
         case "Quick": box.press("d", "p", "Enter")
+        case "Array": box.press("a", "a", "Space")
+        case "Dayi": box.press("d", "j", "Space")
         default: box.press("j", "i", "3", "Enter")
         }
-        box.expect("\(name) 打得出字", name == "Quick" ? "想" : "我"); box.clear()
+        box.expect("\(name) 打得出字", ["Quick": "想", "Array": "二", "Dayi": "明"][name] ?? "我"); box.clear()
     }
     finish("全部通過")
 }

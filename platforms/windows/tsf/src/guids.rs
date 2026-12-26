@@ -10,11 +10,19 @@ pub const CLSID_TIP: GUID = GUID::from_u128(0x21d8866a_6beb_4ea0_a9cc_0e87bf3808
 /// 語言 profile：zh-TW 底下的「靈犀注音」。
 #[cfg(not(feature = "zigen"))]
 pub const GUID_PROFILE: GUID = GUID::from_u128(0xef62f743_9855_4c94_a658_1f0f98b7b840);
-/// 靈犀字根的「靈犀倉頡」與「靈犀速成」。發布後不能改。
+/// 靈犀字根的各種輸入法。發布後不能改。
 #[cfg(feature = "zigen")]
 pub const GUID_PROFILE_CANGJIE: GUID = GUID::from_u128(0x41e9d178_6c91_4544_be81_5aaf7329cd78);
 #[cfg(feature = "zigen")]
 pub const GUID_PROFILE_QUICK: GUID = GUID::from_u128(0x6cd813aa_2767_4b7b_9fa9_8aad75f7fffc);
+#[cfg(feature = "zigen")]
+pub const GUID_PROFILE_ARRAY: GUID = GUID::from_u128(0x38eaefb1_89f4_4c9b_b582_54fab2dfb306);
+#[cfg(feature = "zigen")]
+pub const GUID_PROFILE_DAYI: GUID = GUID::from_u128(0x2f728152_db2c_43c5_adbd_2f8d91637e9d);
+#[cfg(feature = "zigen")]
+pub const GUID_PROFILE_LINGMI: GUID = GUID::from_u128(0x82f80712_cbe4_4461_a8f2_4452ef32cf6d);
+#[cfg(feature = "zigen")]
+pub const GUID_PROFILE_TABLE: GUID = GUID::from_u128(0x345d4044_d810_46e4_9eb4_9c25d908cb8c);
 
 /// 兩套各自提供、但意思相同的識別碼：靈犀字根的換掉第一段。顯示屬性是宿主拿 GUID 回頭問 text service 的，
 /// 同一個 GUID 會問到另一套的 DLL。

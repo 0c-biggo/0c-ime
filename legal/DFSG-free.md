@@ -43,7 +43,8 @@
 | github.com/Microsoft/go-winio | v0.6.2 | MIT | golang-github-microsoft-go-winio |
 | github.com/godbus/dbus/v5 | v5.1.0 | BSD-2-Clause | golang-dbus |
 | github.com/clipperhouse/uax29/v2 | v2.7.0 | MIT（一個測試檔為 Apache-2.0） | golang-github-clipperhouse-uax29 |
-| golang.org/x/sys | v0.10.0 | BSD-3-Clause＋Go 專利授權 | golang-golang-x-sys |
+| golang.org/x/sys | v0.23.0 | BSD-3-Clause＋Go 專利授權 | golang-golang-x-sys |
+| golang.org/x/text | v0.21.0 | BSD-3-Clause＋Go 專利授權 | golang-golang-x-text |
 | github.com/sirupsen/logrus、golang.org/x/mod、golang.org/x/tools | — | MIT、BSD-3-Clause | 已收錄；只在模組圖中，不編進執行檔 |
 
 go-winio 只用於 Windows 的 named pipe，Linux 與 macOS 的執行檔不含。
@@ -103,7 +104,7 @@ go-winio 只用於 Windows 的 named pipe，Linux 與 macOS 的執行檔不含�
 
 ### 圖示與圖片
 
-`.github/assets/`、`internal/settingsapp/`、`platforms/settings/icons/`、`platforms/settings/ui/icon.png`、`platforms/linux-fcitx5/icons/`、`platforms/macos/Icon/` 的圖示與截圖為專案自有。SVG 只以名稱指定字型，沒有內嵌字型檔。依 [legal/README.md](README.md) 採 CC BY-SA 4.0，著作權屬 Funmula Co., Limited，條款全文在 [CC-BY-SA-4.0.txt](CC-BY-SA-4.0.txt)。原始檔都在 repo 內：App 圖示的設計原檔是 `.github/assets/logo.svg`（與官網 favicon 相同）；macOS 的 `0c.tiff`、`AppIcon.icns` 由 `platforms/macos/Icon/make_icon.swift`、`make_app_icon.swift` 繪製產生；設定程式與 `internal/settingsapp` 的 PNG、ICO 是同一設計的點陣輸出；fcitx5 狀態列圖示本身就是 SVG。
+`.github/assets/`、`internal/settingsapp/`、`platforms/settings/icons/`、`platforms/settings/ui/icon.png`、`platforms/linux-fcitx5/icons/`、`platforms/macos/Icon/`、`platforms/windows/icons/` 的圖示與截圖為專案自有。SVG 只以名稱指定字型，沒有內嵌字型檔。依 [legal/README.md](README.md) 採 CC BY-SA 4.0，著作權屬 Funmula Co., Limited，條款全文在 [CC-BY-SA-4.0.txt](CC-BY-SA-4.0.txt)。原始檔都在 repo 內：App 圖示的設計原檔是 `.github/assets/logo.svg`（與官網 favicon 相同）；macOS 的 `0c.tiff`、`AppIcon.icns` 由 `platforms/macos/Icon/make_icon.swift`、`make_app_icon.swift` 繪製產生；設定程式與 `internal/settingsapp` 的 PNG、ICO 是同一設計的點陣輸出；fcitx5 狀態列圖示本身就是 SVG，`platforms/windows/icons/` 由它產生。
 
 ## 送 Debian 前的其他事項
 

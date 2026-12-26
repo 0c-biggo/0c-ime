@@ -63,6 +63,21 @@ func platformAddInputMethod(kind string) (string, error) {
 	return "", errNoFramework
 }
 
+// platformRemoveInputMethod 只把這一種移出目前的清單，其他輸入法與順序不變。原本只有這一種時換成系統的鍵盤，不留空清單。
+func platformRemoveInputMethod(kind string) (string, error) {
+	switch inputFramework() {
+	case frontendIBus:
+		_, err := runIBusShell("remove-source", ibusEngines[kind])
+		return "", err
+	case "fcitx":
+		if !fcitxRunning() {
+			return "", removeProfileItem(fcitxIDs[kind])
+		}
+		return "", removeFcitxLive(fcitxIDs[kind])
+	}
+	return "", errNoFramework
+}
+
 func kindsIn(ids map[string]string, names []string) map[string]bool {
 	added := map[string]bool{}
 	for kind, id := range ids {
@@ -131,7 +146,7 @@ func addFcitxLive(id string) (note string, err error) {
 			note = noteReloginThenAdd
 			return nil
 		}
-		if err = controller(ctx, conn, "SetInputMethodGroupInfo", group, layout, append(items, groupItem{Name: id})).Err; err != nil {
+		if err = setGroup(ctx, conn, group, layout, append(items, groupItem{Name: id})); err != nil {
 			return err
 		}
 		if _, _, items, err = currentGroup(ctx, conn); err == nil && !slices.ContainsFunc(items, has) {
@@ -142,7 +157,55 @@ func addFcitxLive(id string) (note string, err error) {
 	return note, err
 }
 
-// currentShellLoaded：執行中的 Fcitx5 載入的是目前安裝的外殼。舊外殼沒有倉頡與速成，加了只會打出注音。
+// removeFcitxLive 把輸入法移出執行中 Fcitx5 目前的群組（Fcitx5 自己存回 profile）。
+func removeFcitxLive(id string) error {
+	return withFcitx(func(ctx context.Context, conn *dbus.Conn) error {
+		group, layout, items, err := currentGroup(ctx, conn)
+		if err != nil {
+			return err
+		}
+		is := func(item groupItem) bool { return item.Name == id }
+		if !slices.ContainsFunc(items, is) {
+			return nil
+		}
+		if items = slices.DeleteFunc(items, is); len(items) == 0 {
+			items = []groupItem{{Name: "keyboard-" + layout}}
+		}
+		if err = setGroup(ctx, conn, group, layout, items); err != nil {
+			return err
+		}
+		if _, _, items, err = currentGroup(ctx, conn); err == nil && slices.ContainsFunc(items, is) {
+			err = errors.New("輸入法還在清單裡")
+		}
+		return err
+	})
+}
+
+// setGroup 寫回執行中 Fcitx5 目前群組的清單，並保留預設輸入法（DefaultIM：按切換鍵時換到的那一種）。
+// SetInputMethodGroupInfo 一律把它重設成清單的第二項，只能再以 SetCurrentIM 設回；這會順便切過去，原本停在鍵盤時再切回來。
+// 原本的預設已經不在清單時，就留 Fcitx5 選的第二項。
+func setGroup(ctx context.Context, conn *dbus.Conn, group, layout string, items []groupItem) error {
+	const inactive = 1 // State：最近使用的輸入框停在清單的第一項（鍵盤）
+	var state int32
+	before := ""
+	if full := controller(ctx, conn, "FullInputMethodGroupInfo", group); full.Err == nil && len(full.Body) > 1 {
+		before, _ = full.Body[1].(string)
+	}
+	controller(ctx, conn, "State").Store(&state)
+	if err := controller(ctx, conn, "SetInputMethodGroupInfo", group, layout, items).Err; err != nil {
+		return err
+	}
+	if slices.IndexFunc(items, func(item groupItem) bool { return item.Name == before }) < 2 {
+		return nil
+	}
+	err := controller(ctx, conn, "SetCurrentIM", before).Err
+	if err == nil && state == inactive {
+		err = controller(ctx, conn, "Deactivate").Err
+	}
+	return err
+}
+
+// currentShellLoaded：執行中的 Fcitx5 載入的是目前安裝的外殼。舊外殼不認得新的輸入法，加了會打成別種。
 // 系統安裝的外殼位置由發行版決定，看載入的那一份有沒有被套件管理員換掉。
 func currentShellLoaded() bool {
 	if !packageManaged() {

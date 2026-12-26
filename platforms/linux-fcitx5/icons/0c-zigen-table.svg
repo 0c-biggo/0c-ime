@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>靈犀自訂碼表：中文</title>
+  <rect x=".25" y=".25" width="15.5" height="15.5" rx="2.75" stroke="#a08470" stroke-width=".5" fill="#8f3d22"/>
+  <g fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8.4 1.7L7.2 4.2 M3.5 4.5h9v9.5 M3.5 4.5v9.5 M3.5 7.5h9 M3.5 10.5h9 M3.5 13.5h9"/>
+  </g>
+</svg>

@@ -5,10 +5,10 @@ PRODUCT ?=
 ifeq ($(PRODUCT),zigen)
 ID := 0c-zigen
 AGENT := com.biggo.zigen.update
-ENTRY := 靈犀倉頡或靈犀速成
+ENTRY := 要用的輸入法（靈犀倉頡、靈犀速成等）
 BUILD := build/zigen
 RES := zigen
-ICONS := Icon/0c-cangjie.tiff Icon/0c-quick.tiff
+ICONS := Icon/0c-cangjie.tiff Icon/0c-quick.tiff Icon/0c-array.tiff Icon/0c-dayi.tiff Icon/0c-lingmi.tiff Icon/0c-table.tiff
 APP_ICON := Icon/AppIcon-zigen.icns
 else ifeq ($(PRODUCT),)
 ID := 0c
@@ -115,6 +115,10 @@ icon:
 	swift Icon/make_icon.swift 注 Icon/0c.tiff $(BUILD)/icon-preview.png
 	swift Icon/make_icon.swift 倉 Icon/0c-cangjie.tiff $(BUILD)/icon-cangjie-preview.png
 	swift Icon/make_icon.swift 速 Icon/0c-quick.tiff $(BUILD)/icon-quick-preview.png
+	swift Icon/make_icon.swift 列 Icon/0c-array.tiff $(BUILD)/icon-array-preview.png
+	swift Icon/make_icon.swift 易 Icon/0c-dayi.tiff $(BUILD)/icon-dayi-preview.png
+	swift Icon/make_icon.swift 米 Icon/0c-lingmi.tiff $(BUILD)/icon-lingmi-preview.png
+	swift Icon/make_icon.swift 自 Icon/0c-table.tiff $(BUILD)/icon-table-preview.png
 
 data-basic:
 	cd $(ROOT) && go run ./cmd/0c-compile -bigram '' -out build/macos-basic-data

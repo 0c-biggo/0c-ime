@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -96,6 +97,34 @@ func invokeReg(dll string, remove bool) error {
 
 // tipProfileKey 後面接語言 profile 的 GUID，是它在 HKLM 的機碼，由 DLL 註冊時寫入（register.rs 的 register_profiles）。
 const tipProfileKey = `SOFTWARE\Microsoft\CTF\TIP\` + product.WindowsCLSID + `\LanguageProfile\0x0000` + tipLanguage + `\`
+
+// passOffByDefault 以環境變數告訴 DLL 哪些語言 profile 要註冊成預設不啟用（register.rs）：原本沒有註冊的，或原本就不啟用的。
+// Win＋空白會列出預設啟用的 profile，不管使用者加入了沒有，所以新安裝時一種都不啟用，由使用者在設定程式加入。更新時照舊：
+// 0.9.8 的倉頡與速成是預設啟用，使用者可能沒按「加入」就在用，改掉會讓它們從清單消失。更新會先取消註冊舊版，所以在動到
+// 登錄之前看一次。靈犀注音安裝後會自己加入清單，不用設。
+var passOffByDefault = sync.OnceFunc(func() {
+	if !product.Zigen {
+		return
+	}
+	var off []string
+	for _, m := range product.InputMethods {
+		if !onByDefault(registry.LOCAL_MACHINE, tipProfileKey+m.TSF) {
+			off = append(off, m.TSF)
+		}
+	}
+	os.Setenv("ZC_TSF_OFF_BY_DEFAULT", strings.Join(off, ","))
+})
+
+// onByDefault 看語言 profile 註冊的「Enable」：沒有這個值就是啟用。讀不到時當成啟用，不改變使用者看得到的清單。
+func onByDefault(root registry.Key, path string) bool {
+	key, err := registry.OpenKey(root, path, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return !errors.Is(err, registry.ErrNotExist)
+	}
+	defer key.Close()
+	enable, _, err := key.GetIntegerValue("Enable")
+	return err != nil || enable != 0
+}
 
 // RegistrationIntact（update.RegistrationVerifier，#294）：註冊不變的更新以一般權限只換固定路徑的 DLL 之前，核對登錄裡
 // 確實是這份註冊：32 位元視圖指向固定路徑的 x86 DLL（這一版有的話；沒有就不該有），語言 profile 在。x64 視圖由
@@ -191,6 +220,7 @@ func grantAppContainer(file string, inherit bool) error {
 // 同樣處理。補不上只影響沙箱應用程式，一般應用程式照常可用，所以只提示、不讓安裝失敗。
 // 只對 x64 DLL 呼叫 DllRegisterServer：DLL 註冊時同時寫入 32 位元視圖（有 x86 那份才寫），profile 與類別兩個視圖共用。
 func (registrar) Register(dll string) error {
+	passOffByDefault()
 	files := []string{dll}
 	if _, err := os.Stat(update.WindowsDLL32Of(dll)); err == nil {
 		files = append(files, update.WindowsDLL32Of(dll))
@@ -207,6 +237,7 @@ func (registrar) Register(dll string) error {
 // 直接刪除 DLL 註冊時寫入的 COM 與 TSF 機碼（platforms/windows/tsf/src/register.rs），解除安裝才不會卡住（#82）。
 // 新版 DLL 取消註冊時兩個視圖都刪；32 位元視圖仍指向這一版的 x86 DLL（例如 x64 DLL 是不認得它的舊版）時這裡補刪。
 func (registrar) Unregister(dll string) error {
+	passOffByDefault()
 	if _, err := os.Stat(dll); os.IsNotExist(err) {
 		return removeRegistration()
 	}

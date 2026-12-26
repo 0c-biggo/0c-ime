@@ -1,4 +1,5 @@
 # 靈犀字根總覽的「倉頡與速成」（#433）的 UI 測試，由 zigen.sh 載入（共用 launch、check、new_home、tabs 等函式）。
+# 這裡是沒有 features.tables 的舊版 0c-update：只有兩列、只能加入。有碼表的六列在 tables.sh（#463）。
 # input-methods 由假的 0c-update（fake-update.py，FAKE_INPUT_METHODS）依契約回應；status、settings 照舊轉給真的 0c-update。
 # 「加入」是總覽最上面的兩個按鈕：側欄之後第一個是倉頡，再一個是速成。
 # 已加入就沒有按鈕，按到的會是後面的「查看」；由收到的指令確認沒有再加入。截圖 im-*.png。

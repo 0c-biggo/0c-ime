@@ -3,7 +3,8 @@ import Foundation
 // 靈犀字根的輸入來源（以 -D ZIGEN 建置）：讀真的 zigen/Info.plist，核對安裝時只登記、更新時照使用者的選擇，以及使用者自己加入一種。
 // 不登記也不查詢系統的輸入來源。用法：zigen-input-source-test <zigen/Info.plist>
 let info = NSDictionary(contentsOfFile: CommandLine.arguments[1]) as! [String: Any]
-let app = "com.biggo.inputmethod.zigen", cangjie = app + ".Cangjie", quick = app + ".Quick", zhuyin = "com.biggo.inputmethod.0c"
+let app = "com.biggo.inputmethod.zigen", cangjie = app + ".Cangjie", quick = app + ".Quick", array = app + ".Array", dayi = app + ".Dayi", lingmi = app + ".Lingmi", table = app + ".Table"
+let zhuyin = "com.biggo.inputmethod.0c"
 var passed = 0
 func expect(_ name: String, _ condition: Bool) {
     guard condition else { print("FAIL \(name)"); exit(1) }
@@ -16,7 +17,8 @@ func added(_ modes: String...) -> [[String: Any]] {
 }
 func plan(_ entries: [[String: Any]]?) -> InputSourcePlan { InputSourcePlan(bundle: app, info: info, entries: entries)! }
 
-expect("模式 ID 與種類互相對應", InputKind.offered.map(\.mode) == [cangjie, quick] && plan([]).modes == [cangjie, quick]
+expect("模式 ID 與種類互相對應", InputKind.offered.map(\.mode) == [cangjie, quick, array, dayi, lingmi, table]
+       && plan([]).modes == [cangjie, quick, array, dayi, lingmi, table]
        && InputKind.offered.allSatisfy { InputKind(mode: $0.mode) == $0 } && InputKind(mode: app) == .cangjie)
 let zhuyinEntries: [[String: Any]] = [["Bundle ID": zhuyin, "InputSourceKind": "Keyboard Input Method"],
                                       ["Bundle ID": zhuyin, "Input Mode": zhuyin + ".Bopomofo", "InputSourceKind": "Input Mode"]]
@@ -26,6 +28,16 @@ let onlyQuick = plan(added(quick)), both = plan(zhuyinEntries + added(quick, can
 expect("只留速成的人更新時確認速成，不要求加倉頡", !onlyQuick.awaitingChoice && onlyQuick.enabled == [app, quick]
        && !onlyQuick.modeFollowsParent && onlyQuick.listed(added(quick)) == [app: true, quick: true])
 expect("兩種都加入時確認倉頡，不停用速成", !both.awaitingChoice && both.enabled == [app, cangjie] && !both.stale(id: quick, bundle: app))
+let onlyLingmi = plan(added(lingmi))
+expect("只留靈米的人更新時確認靈米，不要求加其他的", !onlyLingmi.awaitingChoice && onlyLingmi.enabled == [app, lingmi])
+// 從 0.9.8 更新：只確認原本加入的，新增的幾種不啟用也不詢問。
+expect("更新時不加入新增的行列、大易", onlyQuick.enabled == [app, quick] && [onlyQuick, both].allSatisfy { plan in
+    ![array, dayi, lingmi, table].contains { plan.enabled.contains($0) } })
+expect("只留大易的人更新時確認大易", !plan(added(dayi)).awaitingChoice && plan(added(dayi)).enabled == [app, dayi])
+expect("更新時不停用、不改選任何一種", [cangjie, quick, array, dayi, lingmi, table].allSatisfy {
+    !both.stale(id: $0, bundle: app) && !both.shouldSelect(currentID: $0, currentBundle: app) })
+// 全部移除後系統的清單裡留著最後一種，沒有父項。
+expect("全部移除的人更新時不再詢問", plan([["Bundle ID": app, "Input Mode": quick, "InputSourceKind": "Input Mode"]]).awaitingChoice)
 expect("正在用速成時更新不改選倉頡", !both.shouldSelect(currentID: quick, currentBundle: app))
 expect("不處理、不停用、不改選靈犀注音", InputSourcePlan(bundle: zhuyin, info: info) == nil
        && InputSourcePlan(bundle: "org.zuin.inputmethod.Zuin", info: info) == nil
@@ -71,4 +83,34 @@ expect("清單只算自己的來源", InputMethodAddition.listed(bundle: app, pa
        && InputMethodAddition.listed(bundle: app, parent: app, entries: nil) == nil)
 expect("清單裡只剩模式、沒有父項：不算已加入", InputMethodAddition.listed(bundle: app, parent: app,
        entries: [["Bundle ID": app, "Input Mode": cangjie, "InputSourceKind": "Input Mode"]]) == [])
+
+// 移除一種（0c-zigen --remove-input-method）。系統照實測的樣子（macOS 27.2.1）：只剩一種時停用模式沒有作用，也不回報錯誤。
+func removal(_ mode: String, _ initial: Set<String>?, changeable: Bool = true, working: Bool = true, failing: Bool = false)
+    -> (outcome: InputMethodRemoval.Outcome, log: [String], ids: Set<String>?, elapsed: TimeInterval) {
+    var now: TimeInterval = 0, ids = initial, log: [String] = []
+    let outcome = InputMethodRemoval.run(
+        parent: app, modes: plan([]).modes, mode: mode, listed: initial, changeable: changeable,
+        leave: { log.append("leave") },
+        disable: { id in
+            log.append(id)
+            if working && (id == app || ids!.count > 2) { ids?.remove(id) }
+            return failing ? "無法停用" : nil
+        },
+        remains: { ids!.contains(app) && ids!.contains(mode) },
+        wait: { now += $0 }, clock: { now })
+    return (outcome, log, ids, now)
+}
+let refused = removal(quick, [app, cangjie, quick], changeable: false)
+expect("改不動系統的清單時不呼叫系統，請使用者自己移除", refused.outcome == .manual && refused.log.isEmpty)
+let one = removal(quick, [app, cangjie, quick])
+expect("移除一種：先換成別的來源再停用，其他的留著", one.outcome == .removed && one.log == ["leave", quick] && one.ids == [app, cangjie])
+let last = removal(lingmi, [app, lingmi])
+expect("移除最後一種：停用父項", last.outcome == .removed && last.log == ["leave", app])
+expect("這一版不認得的模式不算還有別的", removal(quick, [app, quick, app + ".Future"]).log == ["leave", app])
+expect("已經不在清單時什麼都不做", [[app, cangjie], []].allSatisfy {
+    removal(table, $0).outcome == .removed && removal(table, $0).log.isEmpty && removal(table, $0, changeable: false).outcome == .removed })
+let kept = removal(quick, [app, cangjie, quick], working: false)
+expect("系統回報成功但還在清單時不當成移除", kept.outcome == .manual && kept.elapsed <= InputMethodRemoval.window + InputMethodRemoval.poll)
+expect("讀不到清單或系統回報錯誤", removal(quick, nil).outcome == .unreadable && removal(quick, nil).log.isEmpty
+       && removal(quick, [app, quick], failing: true).outcome == .failed("無法停用"))
 print("\(passed) 項通過")

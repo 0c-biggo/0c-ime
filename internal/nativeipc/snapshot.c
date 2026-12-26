@@ -31,7 +31,9 @@ static bool candidates(doc *d, value *snap, const zc_snapshot *v) {
         if (!item || !yyjson_mut_obj_add_uint(d,item,"id",v->ids[i]) ||
             !yyjson_mut_obj_add_str(d,item,"text",v->items[i]) ||
             !optional(d,item,"label",v->labels[i]) || !optional(d,item,"note",v->notes[i]) ||
-            (v->keys[i] && !yyjson_mut_obj_add_strncpy(d,item,"key",&v->keys[i],1))) return false;
+            (v->keys[i] && !(v->keys[i]==1 ? yyjson_mut_obj_add_str(d,item,"key","") :
+                             v->keys[i]==' ' ? yyjson_mut_obj_add_str(d,item,"key","␣") :
+                             yyjson_mut_obj_add_strncpy(d,item,"key",&v->keys[i],1)))) return false;
     }
     return true;
 }
@@ -79,6 +81,7 @@ bool zc_ipc_snapshot(doc *d, value *reply, const zc_snapshot *v) {
         !yyjson_mut_obj_add_str(d,o,"mode",v->english ? "english" : "zhuyin") ||
         !optional(d,o,"commit",v->commit) || !optional(d,o,"suggestion",v->suggestion) ||
         !hint(d,o,"reading_hint",v->reading_hint) || !hint(d,o,"suggestion_edit",v->suggestion_edit) ||
+        (v->suggestion_right && !yyjson_mut_obj_add_str(d,o,"suggestion_key","Right")) ||
         (v->context_id && !yyjson_mut_obj_add_uint(d,o,"context_id",v->context_id))) return false;
     const struct { const char *name; bool enabled; } flags[]={
         {"english_autocomplete",v->english_autocomplete},{"english_pending",v->english_pending},

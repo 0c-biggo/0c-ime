@@ -88,8 +88,8 @@ func TestZigenMacInstallNote(t *testing.T) {
 		err   error
 		want  string
 	}{
-		{map[string]bool{"cangjie": false, "quick": false}, nil, "加入「靈犀倉頡」或「靈犀速成」。"},
-		{nil, errors.New("讀不到"), "加入「靈犀倉頡」或「靈犀速成」。"},
+		{map[string]bool{"cangjie": false, "quick": false}, nil, "加入要用的輸入法。"},
+		{nil, errors.New("讀不到"), "加入要用的輸入法。"},
 		{map[string]bool{"cangjie": false, "quick": true}, nil, "已加入的輸入方式：「靈犀速成」。"},
 		{map[string]bool{"cangjie": true, "quick": true}, nil, "已加入的輸入方式：「靈犀倉頡」、「靈犀速成」。"},
 	} {

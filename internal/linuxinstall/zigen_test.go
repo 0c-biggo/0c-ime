@@ -93,3 +93,58 @@ func TestZigenUnregisterKeepsSharedIBusEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// 從只有倉頡與速成的 0.9.8 更新：多登記兩種，但不改使用者的 Fcitx5 清單與 IBus 輸入來源；回復後拿掉登記檔。
+// 0.9.8 的套件與安裝紀錄沒有這些檔案，也要能核對與回復。
+func TestZigenUpdateFromTwoInputMethods(t *testing.T) {
+	f := newFixture(t)
+	homeDir = func() (string, error) { return f.home, nil }
+	for _, icon := range statusIcons {
+		f.put(icon.src, "<svg/>")
+	}
+	const profile = ".config/fcitx5/profile"
+	f.write(profile, "[Groups/0]\nName=Default\nDefaultIM=0c-quick\n\n[Groups/0/Items/0]\nName=0c-quick\n")
+	want := f.read(profile)
+	check := func(when string, installed bool) {
+		t.Helper()
+		if f.read(profile) != want {
+			t.Errorf("%s動到 Fcitx5 的清單：%q", when, f.read(profile))
+		}
+		for _, call := range f.calls {
+			if strings.Contains(call, "gsettings") {
+				t.Errorf("%s動到輸入來源：%s", when, call)
+			}
+		}
+		for _, p := range tableFiles {
+			if f.exists(p.dst) != installed {
+				t.Errorf("%s後 %s 存在 = %v", when, p.dst, !installed)
+			}
+		}
+	}
+	f.release.Version = "0.9.8"
+	f.rehash()
+	if _, err := Verify(f.bundle); err != nil {
+		t.Fatal("0.9.8 的套件：", err)
+	}
+	first := f.install()
+	check("安裝 0.9.8 ", false)
+
+	f.release.Version = "0.9.9"
+	f.put(tableFiles[0].src, "x")
+	f.rehash()
+	if _, err := Verify(f.bundle); err == nil {
+		t.Error("只有一部分檔案的套件應該不收")
+	}
+	for _, p := range tableFiles {
+		f.put(p.src, "new")
+	}
+	f.rehash()
+	if _, err := Verify(f.bundle); err != nil {
+		t.Fatal(err)
+	}
+	backup := f.install()
+	check("更新", true)
+	f.rollback(backup)
+	check("回復", false)
+	f.rollback(first) // 0.9.8 自己的安裝紀錄
+}

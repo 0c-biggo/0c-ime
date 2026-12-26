@@ -54,7 +54,8 @@ func Entries(words []lexicon.Entry, codes map[rune][]string) []lexicon.Entry {
 
 // Chars 產生倉頡的詞庫，只有單字。PRW 放相對字頻，引擎用它排候選和猜測。
 // 字頻是 words 裡所有含這個字的詞的機率總和，uni 是語言模型的詞機率。
-func Chars(words []lexicon.Entry, codes map[rune][]string, uni func(string) float64) []lexicon.Entry {
+// extra 是另外收的碼（倉頡五代）：同一個碼已有 codes 的字時，一律排在它們後面，原本的順序不變。
+func Chars(words []lexicon.Entry, codes, extra map[rune][]string, uni func(string) float64) []lexicon.Entry {
 	rare := map[string]bool{}
 	seen := map[string]bool{}
 	freq := map[rune]float64{}
@@ -75,15 +76,34 @@ func Chars(words []lexicon.Entry, codes map[rune][]string, uni func(string) floa
 			}
 		}
 	}
-	var out []lexicon.Entry
-	for r, list := range codes {
-		p := 1e-12 // 詞庫沒有的字排最後
-		if top > 0 {
-			p = max(p, freq[r]/top)
+	weight := func(r rune) float64 {
+		if top == 0 {
+			return 1e-12
 		}
+		return max(1e-12, freq[r]/top) // 詞庫沒有的字排最後
+	}
+	var out []lexicon.Entry
+	last := map[string]float64{} // 每個碼排在最後的字
+	add := func(r rune, code string, p float64) {
+		w := string(r)
+		out = append(out, lexicon.Entry{Surface: w, Reading: []zhuyin.Syllable{zhuyin.Syllable(code)}, PRW: p, Rare: rare[w]})
+	}
+	for r, list := range codes {
+		p := weight(r)
 		for _, c := range list {
-			w := string(r)
-			out = append(out, lexicon.Entry{Surface: w, Reading: []zhuyin.Syllable{zhuyin.Syllable(c)}, PRW: p, Rare: rare[w]})
+			add(r, c, p)
+			if q, ok := last[c]; !ok || p < q {
+				last[c] = p
+			}
+		}
+	}
+	for r, list := range extra {
+		for _, c := range list {
+			p := weight(r)
+			if q, ok := last[c]; ok {
+				p *= q / 2
+			}
+			add(r, c, p)
 		}
 	}
 	return out

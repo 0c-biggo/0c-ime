@@ -143,6 +143,62 @@ func TestNeuralHintShowsCloseSecondAndTabLocksIt(t *testing.T) {
 	}
 }
 
+// 模型換了字時，提示列回原句讓使用者選回去；原句落後太多才照舊列分數接近的次佳候選。
+func TestNeuralHintOffersOriginalWhenModelBarelyWins(t *testing.T) {
+	words := func() (*lexicon.Mem, *lm.Mem) {
+		lex, sys := lexicon.NewMem(), lm.NewMem()
+		for _, e := range []struct {
+			w, r string
+			p    float64
+		}{{"我", "ㄨㄛˇ", 1e-2}, {"議", "ㄧˋ", 1e-3}, {"憶", "ㄧˋ", 5e-4}, {"意", "ㄧˋ", 4e-4}} {
+			lex.Add(lexicon.Entry{Surface: e.w, Reading: zhuyin.ParseReading(e.r), PRW: 1})
+			sys.SetUni(e.w, e.p)
+		}
+		return lex, sys
+	}
+	for _, tc := range []struct {
+		name       string
+		gap        int
+		near, best float64
+		hint       string
+	}{
+		{"original within reach", 2, 6, 7, "我意 → 我議"},
+		{"original too far, close second", 2, 7, 9, "我意 → 我憶"},
+		{"original too far, nothing close", 2, 0, 20, ""},
+		{"hints off", 0, 6, 7, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := modelBox(t, words, 0, rankModel{HintGap: tc.gap, Bonus: map[string]float64{"憶": tc.near, "意": tc.best}})
+			s.reading("ㄨㄛˇ")
+			snap := s.reading("ㄧˋ")
+			if snap.Text() != "我意" || snap.Suggestion != tc.hint {
+				t.Fatalf("text %q hint %q, want 我意 and %q", snap.Text(), snap.Suggestion, tc.hint)
+			}
+			if tc.hint == "" {
+				return
+			}
+			want := snap.SuggestedText()
+			if after := s.key(proto.KeyTab); after.Text() != want || fzStyled(after, proto.StyleLocked) != want || after.Suggestion != "" {
+				t.Fatalf("after Tab %+v, want %q", after, want)
+			}
+			if got := s.key(proto.KeyEnter).Commit; got != want {
+				t.Fatalf("commit %q, want %q", got, want)
+			}
+			s.reading("ㄨㄛˇ")
+			if got := s.reading("ㄧˋ").Text(); got != want {
+				t.Fatalf("typed again %q, want %q", got, want)
+			}
+		})
+	}
+	// Enter 照常送出畫面上的字。
+	s := modelBox(t, words, 0, rankModel{HintGap: 2, Bonus: map[string]float64{"憶": 6, "意": 7}})
+	s.reading("ㄨㄛˇ")
+	s.reading("ㄧˋ")
+	if got := s.key(proto.KeyEnter).Commit; got != "我意" {
+		t.Fatalf("Enter sent %q", got)
+	}
+}
+
 func TestNeuralHintDisabledAtZeroGap(t *testing.T) {
 	s := modelBox(t, sessiontest.Basic, 0, rankModel{})
 	s.reading("ㄨㄛˇ")

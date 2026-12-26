@@ -34,9 +34,9 @@ func TestSimplifiedToggleSwitchesLive(t *testing.T) {
 	e, rec, sock := newTestEngine(t)
 	eng := toyEngine(t)
 	defer serveEngine(t, sock, eng, map[string]string{"output_simplified_live": "true"})()
-	old := simplifiedNoticeFor
-	simplifiedNoticeFor = 50 * time.Millisecond
-	defer func() { simplifiedNoticeFor = old }()
+	old := noticeFor
+	noticeFor = 50 * time.Millisecond
+	defer func() { noticeFor = old }()
 	svc := e.svc
 	// 0c-update 0.2.1 起回報這項設定：選單出現、沒打勾。
 	svc.update = parseStatus(`{"settings":{"output_simplified":false}}`)
@@ -122,9 +122,9 @@ func TestSimplifiedNoticeClearsWithCandidatePages(t *testing.T) {
 	eng := toyEngine(t)
 	eng.Pages = true
 	defer serveEngine(t, sock, eng, map[string]string{"output_simplified_live": "true"})()
-	old := simplifiedNoticeFor
-	simplifiedNoticeFor = 50 * time.Millisecond
-	defer func() { simplifiedNoticeFor = old }()
+	old := noticeFor
+	noticeFor = 50 * time.Millisecond
+	defer func() { noticeFor = old }()
 	svc := e.svc
 	svc.update = parseStatus(`{"settings":{"output_simplified":false}}`)
 	svc.mu.Lock()

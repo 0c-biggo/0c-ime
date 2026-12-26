@@ -13,6 +13,8 @@ typedef struct {
     bool shared_mode, start_english;
     // 開啟該種類的第一個輸入框時才呼叫，借用到 engine 釋放為止。沒有資料時回傳 NULL。
     const zc_lexicon *(*root_lexicon)(void *host, zc_input_kind kind);
+    // 使用者匯入的碼表，同上。失敗時每次開新的輸入框都再問一次，匯入之後不必重新啟動。
+    const zc_table *(*table)(void *host, zc_input_kind kind);
     void *host;
 } zc_engine_options;
 

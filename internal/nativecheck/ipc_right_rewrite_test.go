@@ -39,15 +39,15 @@ func TestRightArrowAcceptsHomophoneRewriteWhenEnabled(t *testing.T) {
 	}
 }
 
-// 次佳提示需沿用 Tab 的選字與鎖定，Tab 另作他用的輸入習慣維持原樣。
+// 次佳提示需沿用 Tab 的選字與鎖定。Tab 另作他用的輸入習慣只能用 → 接受，不看這個設定。
 func TestRightArrowAcceptsNeuralHintWhenEnabled(t *testing.T) {
 	for _, tc := range []struct {
 		style  string
 		flags  int
 		accept bool
 	}{
-		{"0c", 0, false}, {"0c", ipcRightRewrite, true},
-		{"chewing", ipcRightRewrite, false}, {"mcbopomofo", ipcRightRewrite, false},
+		{"0c", 0, false}, {"0c", ipcRightRewrite, true}, {"chewing", 0, true},
+		{"chewing", ipcRightRewrite, true}, {"mcbopomofo", 0, true}, {"mcbopomofo", ipcRightRewrite, true},
 	} {
 		p, ok := inputstyle.Get(tc.style)
 		if !ok {
@@ -56,8 +56,9 @@ func TestRightArrowAcceptsNeuralHintWhenEnabled(t *testing.T) {
 		s := styledModelBox(t, sessiontest.Basic, tc.flags, rankModel{HintGap: 100}, p)
 		s.reading("ㄨㄛˇ")
 		before := s.reading("ㄐㄧㄥˇ")
-		if before.SuggestionEdit == nil || before.SuggestedText() == before.Text() {
-			t.Fatalf("缺少次佳提示：%+v", before)
+		if before.SuggestionEdit == nil || before.SuggestedText() == before.Text() ||
+			(before.SuggestionKey == proto.KeyRight) != (tc.style != "0c") {
+			t.Fatalf("%+v 的次佳提示：%+v", tc, before)
 		}
 		want := before.Text()
 		if tc.accept {

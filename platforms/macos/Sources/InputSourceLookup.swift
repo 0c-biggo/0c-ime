@@ -140,7 +140,8 @@ struct InputSourcePlan: Equatable {
         parent = info["TISInputSourceID"] as? String ?? bundle
         let dict = info["ComponentInputModeDict"] as? [String: Any]
         modes = dict?["tsVisibleInputModeOrderedArrayKey"] as? [String] ?? []
-        let added = Set((entries ?? []).filter { $0["Bundle ID"] as? String == bundle }.compactMap { $0["Input Mode"] as? String })
+        // 父項不在清單裡時模式不算：全部移除後系統仍留著最後一種（InputMethodRemoval），更新時不能當成使用者還要。
+        let added = InputMethodAddition.listed(bundle: bundle, parent: parent, entries: entries) ?? []
         mode = modes.first(where: added.contains) ?? modes.first
         awaitingChoice = modes.count > 1 && !modes.contains(where: added.contains)
         let declared = (dict?["tsInputModeListKey"] as? [String: Any])?[mode ?? ""] as? [String: Any]
@@ -240,6 +241,7 @@ enum InputMethodAddition {
     // 「系統設定」開著時系統不問、也不回報錯誤，只把它叫到最前面，蓋住設定程式的說明（macOS 27.2.1），所以：
     // - settingsOpen（一開始就開著，使用者自己開的）時不送也不關，馬上請使用者關閉。
     // - 系統的詢問會打開它並留著，每按完一次「允許」就由 closeSettings 關掉；否則第一次加入只啟用了父項，接著加另一種也不會問。
+    // 使用者全部移除過的話，父項加回來時最後移除的那一種會跟著回來（見 InputMethodRemoval），這裡沒有辦法避免。
     static func run(parent: String, mode: String, settingsOpen: Bool, listed: () -> Set<String>?, request: (String) -> String?,
                     closeSettings: () -> Void, wait: (TimeInterval) -> Void, clock: () -> TimeInterval) -> Outcome {
         guard var ids = listed() else { return .unreadable }
@@ -255,5 +257,40 @@ enum InputMethodAddition {
             closeSettings()
         }
         return .added
+    }
+}
+
+// 使用者從設定程式或 0c-update input-methods 移除一種輸入法。macOS 27.2.1 實測：
+// - 系統的啟用清單只有「系統設定」與有「完整磁碟取用權限」的程式改得動（例如從 ssh 執行）。其他程式呼叫 TISDisableInputSource
+//   照樣回報成功，選單裡也不見了，清單卻沒有變。所以先看改不改得動（changeable），改不動就不呼叫，請使用者在系統設定按「−」。
+// - 改得動時，還有別的種類就停用模式；只剩一種時停用模式沒有作用，要停用父項。清單裡會留下那個模式的紀錄，但父項不在就不算加入，
+//   選單與系統設定都不列出；使用者在系統設定按「−」移除最後一種也是這樣。
+enum InputMethodRemoval {
+    static let window: TimeInterval = 5
+    static let poll: TimeInterval = 0.5
+
+    enum Outcome: Equatable {
+        case removed // 不在系統的啟用清單裡
+        case manual // 還在清單裡，要使用者自己移除
+        case unreadable // 讀不到系統的啟用清單
+        case failed(String)
+    }
+
+    // modes：這個 App 的所有模式。listed：清單裡屬於這個 App 的來源（InputMethodAddition.listed）。leave：正在用這一種時先換成
+    // 別的輸入來源。remains：停用後還在不在清單裡。
+    static func run(parent: String, modes: [String], mode: String, listed: Set<String>?, changeable: Bool, leave: () -> Void,
+                    disable: (String) -> String?, remains: () -> Bool, wait: (TimeInterval) -> Void, clock: () -> TimeInterval) -> Outcome {
+        guard let listed else { return .unreadable }
+        guard listed.contains(mode) else { return .removed }
+        guard changeable else { return .manual }
+        leave()
+        let last = !modes.contains { $0 != mode && listed.contains($0) }
+        if let error = disable(last ? parent : mode) { return .failed(error) }
+        let until = clock() + window
+        while remains() {
+            if clock() >= until { return .manual }
+            wait(poll)
+        }
+        return .removed
     }
 }

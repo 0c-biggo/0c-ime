@@ -10,6 +10,7 @@
 #include "codec.h"
 #include "data.h"
 #include "user_file.h"
+#include "table.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,8 @@
 
 typedef struct {
     zc_data *data;
+    const char *data_dir;
+    zc_table_file *table; // 行列、大易
     zc_personal *model;
     zc_custom *vocab;
     zc_session *session;
@@ -94,11 +97,14 @@ static bool input_options(console *c, field *obj, zc_options *out) {
     size_t i=0;
     while (i<sizeof(layouts)/sizeof(*layouts) && strcmp(keyboard,layouts[i])) ++i;
     if (i==sizeof(layouts)/sizeof(*layouts)) return false;
-    const char *kind=yyjson_get_str(yyjson_obj_get(obj,"Kind"));
-    bool cangjie=kind && !strcmp(kind,"cangjie");
-    if (kind && !cangjie && strcmp(kind,"quick")) return false;
+    static const struct { const char *name; zc_input_kind kind; } kinds[]={
+        {"cangjie",ZC_KIND_CANGJIE},{"quick",ZC_KIND_QUICK},{"array",ZC_KIND_ARRAY},{"dayi",ZC_KIND_DAYI}};
+    const char *name=yyjson_get_str(yyjson_obj_get(obj,"Kind"));
+    zc_input_kind kind=ZC_KIND_ZHUYIN;
+    for (size_t k=0; name && k<sizeof(kinds)/sizeof(*kinds); ++k) if (!strcmp(name,kinds[k].name)) kind=kinds[k].kind;
+    if (name && kind==ZC_KIND_ZHUYIN) return false;
     *out=(zc_options){
-        .kind=cangjie ? ZC_KIND_CANGJIE : kind ? ZC_KIND_QUICK : ZC_KIND_ZHUYIN,
+        .kind=kind,
         .layout=(zc_layout)i,
         .dictionary=zc_data_english(c->data),
         .document_weight=zc_data_document_weight(c->data),
@@ -138,9 +144,20 @@ static bool configure(console *c, field *obj, const char *path) {
     if (!input_options(c,obj,&options)) return false;
     if (options.kind!=ZC_KIND_ZHUYIN) {
         // 字根不讀寫個人資料。
-        const zc_lexicon *lex=path ? NULL : options.kind==ZC_KIND_QUICK ? zc_data_quick(c->data) : zc_data_cangjie(c->data);
+        const zc_lexicon *lex=NULL;
+        if (path) return false;
+        if (options.kind==ZC_KIND_QUICK) lex=zc_data_quick(c->data);
+        else if (options.kind==ZC_KIND_CANGJIE) lex=zc_data_cangjie(c->data);
+        else {
+            zc_table_free(c->table);
+            c->table=zc_table_builtin(c->data_dir,yyjson_get_str(yyjson_obj_get(obj,"Kind")));
+            if (!c->table) return false;
+            options.table=zc_table_get(c->table);
+            options.selection_keys=options.table->select;
+            lex=options.table->lex;
+        }
         zc_personal_free(c->model);
-        c->model=lex ? zc_personal_new(lex) : NULL;
+        c->model=lex ? zc_root_personal(lex) : NULL;
         if (!c->model) return false;
     }
     c->replay=enabled(obj,"Replay");
@@ -419,7 +436,7 @@ static bool exchange(console *c, const char *line, const char *path) {
 int zc_host_stdio(int argc, char **argv) {
     if (argc!=3 && argc!=4) return 2;
     const char *failed=NULL;
-    console c={.data=zc_data_open(argv[2],&failed)};
+    console c={.data=zc_data_open(argv[2],&failed),.data_dir=argv[2]};
     if (!c.data) {
         fprintf(stderr,"無法讀取資料包 %s\n",failed ? failed : argv[2]);
         return 1;
@@ -454,6 +471,7 @@ done:
     zc_personal_free(c.model);
     zc_custom_free(c.vocab);
     zc_recall_free(&c.recall);
+    zc_table_free(c.table);
     zc_data_close(c.data);
     return status;
 }

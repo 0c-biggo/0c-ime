@@ -38,6 +38,51 @@ func TestCommitShown(t *testing.T) {
 	}
 }
 
+// 使用者選回模型換掉的原句：送出那一句，當成手選學起來，下次直接出現。沒標明是使用者選的就只算一般送出。
+func TestCommitShownPicked(t *testing.T) {
+	for _, picked := range []bool{false, true} {
+		s := modelBox(t, sessiontest.Basic, 0, rankModel{Bonus: map[string]float64{"井": 8}})
+		again := func() proto.Snapshot { s.reading("ㄨㄛˇ"); return s.reading("ㄐㄧㄥˇ") }
+		if v := again(); v.Text() != "我井" {
+			t.Fatalf("fixture: the model should win, got %q", v.Text())
+		}
+		// 讀音對不上時不送出，也不鎖字。
+		if v := s.send(proto.Request{Type: proto.Commit, Word: "我想", On: picked}); v.Handled || v.Commit != "" || v.Text() != "我井" || fzStyled(v, proto.StyleLocked) != "" {
+			t.Fatalf("refused: %+v", v)
+		}
+		if v := s.send(proto.Request{Type: proto.Commit, Word: "我景", On: picked}); !v.Handled || v.Commit != "我景" || v.Text() != "" {
+			t.Fatalf("picked %v: %+v", picked, v)
+		}
+		if st := fzLearning(t, s); (len(st.Picked) != 0) != picked {
+			t.Fatalf("picked %v, learned as picks: %v", picked, st.Picked)
+		}
+		if v := again(); picked && v.Text() != "我景" {
+			t.Fatalf("typed again: %q", v.Text())
+		}
+	}
+}
+
+// 拼音不打聲調時，字母要到送出才收成音節：點畫面上的句子（或原句）也要送得出去。
+func TestCommitShownPinyin(t *testing.T) {
+	for _, picked := range []bool{false, true} {
+		s := openBox(t, sessiontest.Pinyin, ipcPinyinLayout|ipcToneOptional)
+		for range 2 {
+			s.typeKeys("nihaoshijie")
+			if v := s.send(proto.Request{Type: proto.Commit, Word: "你好世界", On: picked}); !v.Handled || v.Commit != "你好世界" || v.Text() != "" {
+				t.Fatalf("picked %v: %+v", picked, v)
+			}
+		}
+		s.typeKeys("nihao")
+		if v := s.send(proto.Request{Type: proto.Commit, Word: "世界", On: picked}); v.Handled || v.Commit != "" || v.Text() == "" {
+			t.Fatalf("refused, picked %v: %+v", picked, v)
+		}
+	}
+	s := openBox(t, sessiontest.Pinyin, ipcPinyinLayout|ipcToneOptional)
+	if v := s.send(proto.Request{Type: proto.Commit, Word: "你好"}); v.Handled || v.Commit != "" {
+		t.Fatalf("nothing typed: %+v", v)
+	}
+}
+
 // What cannot be sent as shown is not sent: the host commits as before.
 func TestCommitShownRefuses(t *testing.T) {
 	for name, c := range map[string]struct {

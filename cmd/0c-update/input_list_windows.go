@@ -28,7 +28,7 @@ var (
 // 安裝後（afterInstall）做；已安裝的使用者由背景更新換到新版時，執行安裝的是舊版的穩定更新器，它的 afterInstall 沒有這一步，
 // 所以新版的登入工作（`0c-update engine`）與候選窗程式的每日檢查（`schedule repair`）也各補一次。沒有安裝時不做。
 //
-// 靈犀字根不自動加：要倉頡、速成還是兩種都要，由使用者在設定程式選（各平台相同）。
+// 靈犀字根不自動加：要哪幾種由使用者在設定程式選（各平台相同）。
 func listInputMethod(base string) {
 	if product.Zigen {
 		return

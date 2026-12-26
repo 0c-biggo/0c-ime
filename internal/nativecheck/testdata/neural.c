@@ -105,9 +105,9 @@ static void decisions(void) {
     double scores[]={-4,-3,-1};
     bool veto[]={true,false,true};
     zc_decision d=zc_decide(rows,3,scores,2,2,veto);
-    assert(d.winner==0 && d.second==1 && d.gap==-2);
+    assert(d.winner==0 && d.second==1 && d.gap==-2 && d.gain==0);
     d=zc_decide(rows,3,scores,2,1,veto);
-    assert(d.winner==1 && d.second==0 && d.gap==2);
+    assert(d.winner==1 && d.second==0 && d.gap==2 && d.gain==2);
     scores[2]=NAN;
     d=zc_decide(rows,3,scores,2,1,NULL);
     assert(d.winner==0 && d.second==SIZE_MAX);

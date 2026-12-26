@@ -3,6 +3,7 @@
 package update
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,5 +87,25 @@ func TestMacZigenBundleNeedsItsData(t *testing.T) {
 	os.WriteFile(filepath.Join(bundle, "release.json"), []byte(strings.ReplaceAll(string(b), "zigen/quick.bin", "zigen/other.bin")), 0o600)
 	if _, err := Verify(bundle, "darwin", "arm64"); err == nil || !strings.Contains(err.Error(), "zigen/quick.bin") {
 		t.Fatalf("少了速成的詞庫仍通過：%v", err)
+	}
+	// 0.9.8 沒有行列、大易：更新後要回復得了。
+	bundle = macBundle(t, "0.9.8")
+	var r Release
+	b, _ = os.ReadFile(filepath.Join(bundle, "release.json"))
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"array.bin", "dayi.bin"} {
+		name = MacApp + "/Contents/Resources/data/zigen/" + name
+		if err := os.Remove(filepath.Join(bundle, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+		delete(r.Files, name)
+	}
+	if err := writeJSON(filepath.Join(bundle, "release.json"), r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(bundle, "darwin", "arm64"); err != nil {
+		t.Fatal("0.9.8 的套件：", err)
 	}
 }

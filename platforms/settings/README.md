@@ -4,14 +4,14 @@
 
 ## 兩套輸入法（#433）
 
-同一份原始碼建出「靈犀注音設定」（`0c-settings`）與「靈犀字根設定」（`0c-zigen-settings`，倉頡與速成，見 [docs/zigen-product.md](../../docs/zigen-product.md)）。建置腳本加 `--product zigen`，也就是 cargo feature `zigen`：
+同一份原始碼建出「靈犀注音設定」（`0c-settings`）與「靈犀字根設定」（`0c-zigen-settings`，倉頡、速成、行列、大易、靈米與自訂碼表，見 [docs/zigen-product.md](../../docs/zigen-product.md)）。建置腳本加 `--product zigen`，也就是 cargo feature `zigen`：
 
 | 哪裡 | 做什麼 |
 |---|---|
 | `src/product.rs` | 名稱、更新器與資料目錄；值與 `internal/product` 相同，`internal/settingsapp` 的測試核對 |
 | `tauri.zigen.conf.json` | 視窗程式的名稱、identifier 與圖示；`build.rs` 看到 feature 就疊在 `tauri.conf.json`（與 `tauri.linux.conf.json`）上面。單一實例的鎖與 WebView 資料目錄都由 identifier 決定，兩套不共用 |
 | `ui/product.js` | 畫面上的名稱、頁首說明、預覽字與命令列範例。產品來自契約的 `product`；第一格畫面用 Rust 放進頁面的 `window.ZC_PRODUCT` |
-| `features` | 頁面有沒有：靈犀字根沒有「輸入習慣」「我的詞彙」「模型」，總覽最上面多一段「倉頡與速成」 |
+| `features` | 頁面有沒有：靈犀字根沒有「輸入習慣」「我的詞彙」「模型」，總覽最上面多一段「輸入法」（加入、移除與匯入碼表） |
 | `icons/zigen/`、`ui/icon-zigen.png` | `scripts/make_zigen_icons.py` 由靈犀注音的圖示換底色產生（深赭紅 `#8f3d22`），畫面的主色也換成同一色（`ui/app.css`） |
 
 官網的設定說明與更新紀錄都是靈犀注音的，所以靈犀字根不顯示「說明」與「完整更新紀錄」連結（`product.js` 的 `guide`）。
@@ -24,9 +24,10 @@
 |---|---|
 | `src/updater.rs` | 找出並啟動 `0c-update`、逾時、解析 JSON、匯出摘要；附單元測試 |
 | `src/main.rs` | 指令白名單、視窗、單一實例 |
+| `src/tables.rs` | 匯入碼表（#463）：系統的檔案對話框、可以取消的匯入 |
 | `src/watch.rs` | 「我的詞彙」的即時同步：常駐 `0c-update vocab watch`、轉成 `vocab-changed` 事件、意外結束時重新連上 |
-| `ui/` | `index.html`、`app.css`、`app.js`；設定項目依契約動態產生。`input-controls.js` 與 `input-controls.css` 負責四個輸入設定頁的選項、滑桿和預覽。`vocab.js` 是「我的詞彙」頁，`models.js` 是「模型」頁，`personal-reset.js` 是「我的詞彙」頁「靈犀學到的」底下的「清除學習紀錄」，`product.js` 是兩套輸入法不同的文字（#433），`input-methods.js` 是靈犀字根總覽的「倉頡與速成」，`input-styles.js` 是「輸入習慣」頁，`update-mode.js` 是更新方式的顯示名稱、下拉選單的選項與說明（#244、#340），`update-notes.js` 是更新頁的「新版內容」（#410），`item-help.js` 是設定項目的選項提示與「說明」連結的判斷（#362），`search.js` 是設定搜尋的比對、分組與標示（#363；畫面與鍵盤操作在 `app.js`） |
-| `test/` | `smoke.sh`（容器 Xvfb 冒煙測試）、`vocab.sh`（我的詞彙）、`models.sh`（模型）、`styles.sh`（輸入習慣）、`scroll.sh`（背景更新保留捲動位置，#268）、`personal.sh`（清除學習紀錄，#301）、`update-mode.sh`（更新頁的更新方式下拉選單，#340）、`update-notes.sh`（更新頁的「新版內容」，#410）、`help.sh`（選項提示與「說明」連結，#362）、`search.sh`（設定搜尋，#363）、`zigen.sh`（靈犀字根，#433）、`input-methods.sh`（倉頡與速成，由 `zigen.sh` 載入）、`fake-update.py`（測試用的 0c-update 替身，只模擬 vocab、api、models 與 input-methods）、`*_test.js`（`node --test`，不碰畫面的判斷）、`scroll_position_test.py`、`item_help_page_test.py`、`search_page_test.py`、`update_notes_page_test.py`（Playwright 在 Chromium 與 WebKit 跑真的頁面，各缺一個就跳過） |
+| `ui/` | `index.html`、`app.css`、`app.js`；設定項目依契約動態產生。`input-controls.js` 與 `input-controls.css` 負責四個輸入設定頁的選項、滑桿和預覽。`vocab.js` 是「我的詞彙」頁，`models.js` 是「模型」頁，`personal-reset.js` 是「我的詞彙」頁「靈犀學到的」底下的「清除學習紀錄」，`product.js` 是兩套輸入法不同的文字（#433），`input-methods.js` 是靈犀字根總覽的「輸入法」與匯入碼表，`input-styles.js` 是「輸入習慣」頁，`update-mode.js` 是更新方式的顯示名稱、下拉選單的選項與說明（#244、#340），`update-notes.js` 是更新頁的「新版內容」（#410），`item-help.js` 是設定項目的選項提示與「說明」連結的判斷（#362），`search.js` 是設定搜尋的比對、分組與標示（#363；畫面與鍵盤操作在 `app.js`） |
+| `test/` | `smoke.sh`（容器 Xvfb 冒煙測試）、`vocab.sh`（我的詞彙）、`models.sh`（模型）、`styles.sh`（輸入習慣）、`scroll.sh`（背景更新保留捲動位置，#268）、`personal.sh`（清除學習紀錄，#301）、`update-mode.sh`（更新頁的更新方式下拉選單，#340）、`update-notes.sh`（更新頁的「新版內容」，#410）、`help.sh`（選項提示與「說明」連結，#362）、`search.sh`（設定搜尋，#363）、`zigen.sh`（靈犀字根，#433）、`input-methods.sh`（加入輸入法）與 `tables.sh`（移除與匯入碼表，#463，都由 `zigen.sh` 載入）、`fake-update.py`（測試用的 0c-update 替身，只模擬 vocab、api、models、input-methods 與 tables）、`*_test.js`（`node --test`，不碰畫面的判斷）、`scroll_position_test.py`、`item_help_page_test.py`、`search_page_test.py`、`update_notes_page_test.py`（Playwright 在 Chromium 與 WebKit 跑真的頁面，各缺一個就跳過） |
 | `build.rs`、`capabilities/main.json` | 只有 `build.rs` 列出的指令能被前端呼叫，capability 只授權這些指令與事件監聽 |
 | `tauri.linux.conf.json` | Linux 的 identifier 改為 `com.biggo.zc.settings`：外掛用它組 D-Bus 服務名，而服務名的每一段不能以數字開頭，`com.biggo.0c.settings` 會讓程式一啟動就 panic。macOS 與 Windows 維持 `com.biggo.0c.settings` |
 | `tauri.conf.json` | CSP：`default-src 'none'; script-src 'self'; style-src 'self'`；不載入任何遠端內容 |
@@ -128,17 +129,66 @@ UI 測試：`python3 scripts/test_settings_ui.py --settings <輸出>/0c-settings
 
 UI 測試：`python3 scripts/test_settings_ui.py --settings <輸出>/0c-settings --only personal`，用真的 `0c-update` 與 `0c-server`（`testdata/toy`），設定程式呼叫的 `0c-update` 外面包一層記錄參數：「選字」頁沒有這張卡；取消不動作；引擎沒在跑時刪掉 `user.json` 與 Linux／Windows 形式的備份、`vocab.json` 保留；引擎在跑時 `user.json` 立刻變成空白的個人資料、引擎不結束，之後 SIGTERM 結束也不寫回；清除後畫面重讀 `learned`，學到的詞與「不再學的詞（1）」入口消失（分頁標籤的下一個控制項就是「清除…」，再清一次不會按到任何一列）。`test/personal_reset_test.js` 驗證確認文案、結果提示，以及只有成功時才通知「靈犀學到的」重讀。
 
-## 倉頡與速成（#433）
+## 加入、移除輸入法與匯入碼表（#433、#463）
 
-只有靈犀字根。總覽最上面的一小段：靈犀倉頡、靈犀速成各一列，沒加入的有「加入」按鈕，已加入的顯示「已加入」，下面才是「狀態」。裝好之後第一件事就是加入其中一種，安裝完也直接打開這一頁。沒有移除、排序或別的設定，移除在系統自己的輸入法設定。
+只有靈犀字根。總覽最上面的「輸入法」一段：倉頡、速成、行列、大易、靈米、自訂碼表各一列，順序固定，名稱用短的（不加「靈犀」）；`0c-update` 沒有回報的種類不列。裝好之後第一件事就是加入其中一種，安裝完也直接打開這一頁。沒加入的有「加入」，已加入的旁邊有「移除」；加入後的提示寫怎麼切過去（Windows 的 Win＋空白、macOS 的 Control＋空白或選單列；Linux 的切換鍵依桌面與框架而不同，只寫從輸入法選單切換）。
 
-畫面與判斷在 `ui/input-methods.js`，Rust 的 `input_methods(add)` 只允許查詢與加入 `cangjie`、`quick`，對應 `0c-zigen-update input-methods [add <kind>]`（契約見 [JSON 契約](../../docs/settings-contract.md)的「input-methods」）：
+行列與大易的碼表隨資料包出貨，跟倉頡、速成一樣只有「加入」與「移除」。靈米（嘸蝦米碼表）與自訂碼表（任何 `.cin`）不附碼表，要先匯入：
 
-- `features.input_methods` 為真才呼叫。查不到清單時（例如系統沒有 Fcitx5 或 IBus）在這一段說明原因、不給按鈕，其他設定照常。搜尋「倉頡」「速成」找得到總覽。
-- 加入後一律重新查詢，以查到的為準。加入失敗在上方提示原因，按鈕留著可以再按；`note` 寫在那一列下面，之後查到已加入就收掉。
-- 開啟時、回到總覽、視窗重新取得焦點時重查，每 15 秒的背景更新不查。
+| 碼表 | 那一列 |
+|---|---|
+| 還沒有 | 「匯入碼表」；靈米找得到已安裝的行易版碼表（`installed.path`）時直接給「匯入」，旁邊是「其他方式」 |
+| 有（`ready`） | 檔名與字數、「更換碼表」、「加入」或「移除」 |
+| 壞了（`broken`） | 說明現在打不出字，只給「重新匯入」 |
+| 沒有，但在系統設定裡加入過 | 說明現在打不出字，「匯入碼表」與「移除」 |
 
-UI 測試：`test/input-methods.sh`，隨 `test_settings_ui.py --product zigen` 執行；`fake-update.py` 依契約模擬還沒加入、要按允許、加入失敗、查不到清單、系統套件安裝。判斷與重查的順序由 `test/input_methods_test.js` 驗證。
+匯入頁還是總覽的一部分（側欄停在總覽），三種方式：從已安裝的嘸蝦米匯入（`installed.supported` 為假時沒有這一列；只看這個欄位，不看平台）、選擇檔案、從網址下載。有碼表時上面多一張「目前的碼表」，可以刪除。匯入成功回到總覽；失敗留在這一頁，用 `0c-update` 回的 `message` 說明，原本的碼表還在就補一句「原本的碼表沒有變動」。
+
+畫面與判斷在 `ui/input-methods.js`，契約見 [JSON 契約](../../docs/settings-contract.md)的「input-methods」與 [docs/zigen-tables.md](../../docs/zigen-tables.md)：
+
+- `features.input_methods` 為真才有這一段；`features.tables` 為真才有行列、大易、靈米、自訂碼表與移除，不為真（0.9.8）時是「倉頡與速成」兩列、只能加入。查不到輸入法清單（例如系統沒有 Fcitx5 或 IBus）或碼表狀態時各自說明原因，另一邊照常。
+- 每個動作之後一律重新查詢，以查到的為準；取消或逾時的當下碼表已經換好，就當成匯入成功。`note` 寫在那一列下面，之後查到已加入就收掉。
+- 一次只做一件事，進行中的按鈕停用；做完焦點回到同一個位置（加入與移除共用一個焦點名稱），打開匯入頁時焦點在標題，匯入失敗回到剛才按的那一個。使用者已經換到別頁就不搶焦點，失敗改用上方的提示。
+- 開啟時、回到總覽、視窗重新取得焦點時重查，每 15 秒的背景更新不查。背景重畫保留網址、選取範圍與輸入法組字。
+- macOS 加入時系統會問，匯入後的自動加入也會，所以按之前就在匯入頁寫好要按「允許」。
+
+Tauri 指令：
+
+| 指令 | 參數 | 說明 |
+|---|---|---|
+| `input_methods` | `action`：不給是查詢、`add`、`remove`；`kind`：`cangjie`／`quick`／`array`／`dayi`／`lingmi`／`table` | 對應 `0c-zigen-update input-methods [add\|remove <kind>]` |
+| `tables_command` | `delete`：不給是查詢、`lingmi`／`table` | 對應 `tables`、`tables delete <kind>` |
+| `import_table` | `kind`；`source`：`file`（`value` 是 `.cin`，靈米也收 `.tab` 的絕對路徑）、`url`（`value` 是 `https://`）、`installed`（只有靈米） | 對應 `tables import <kind> --file\|--url\|--installed`；逾時 180 秒，下載 300 秒。同一時間只有一個 |
+| `cancel_import` | — | 結束正在匯入的子行程；關掉設定程式時也會 |
+| `pick_table_file` | `kind`（決定副檔名） | 系統的檔案對話框，回傳路徑；按取消是 `null` |
+
+檔案對話框要傳回路徑（碼表由 `0c-update` 讀），WebView 的 `<input type="file">` 只給內容，所以用系統的：Linux 直接用 Tauri 本來就帶著的 `gtk`，Windows 與 macOS 用 [rfd](https://github.com/PolyMeilex/rfd)（`src/tables.rs`）。不用 `tauri-plugin-dialog`：它另外帶進檔案系統外掛，還要開放前端直接呼叫；rfd 在 Linux 會另開執行緒跑 GTK 事件迴圈，和 Tauri 的互搶。
+
+UI 測試隨 `test_settings_ui.py --product zigen` 執行：`test/input-methods.sh` 是沒有 `features.tables` 的兩列（還沒加入、要按允許、加入失敗、查不到清單、系統套件安裝），`test/tables.sh` 是六列（加入與移除行列、大易，只認得四種的 `0c-update`，匯入找到的碼表、真的檔案對話框、取消下載後行程已結束、下載中關掉視窗、更換失敗、刪除、碼表壞了），都由 `fake-update.py` 依契約模擬。各種提示、焦點與重查的順序由 `test/input_methods_test.js` 驗證。
+
+### 設定項目對哪幾種輸入法有作用
+
+靈犀字根的「選字」頁分成「全部輸入法」「倉頡、速成」「只有速成」三組（`ui/product.js` 的 `candidateGroups`），「鍵盤與符號」頁最後多一組「大易」（`keyboardGroups`），其他頁裡有例外的項目在說明裡寫明（`internal/settings/zigen.go`）。速成打一整串再送出，其他五種（下面稱逐字送出的）一次送出一個字，沒有留著的組字，所以修改組字、依前文選字這類設定只對速成有作用。依據是引擎程式（`core/native`），多數另外用同一串按鍵比過兩個值的輸出；「依前文選字」只讀了程式：
+
+| 項目 | 倉頡、速成、靈米、自訂碼表 | 行列 | 大易 | 依據 |
+|---|---|---|---|---|
+| 中英切換鍵、單按 Shift 的時限、開始時的中英模式、切換視窗後的中英模式、切換中英時在游標旁提示、候選字大小、用快捷鍵切換簡體字 | 全部 | 有 | 有 | 外殼與中英模式的設定，不看是哪一種 |
+| 英文模式自動補字、Caps Lock 開著時直接打英文、Caps Lock 英文字母 | 全部 | 有 | 有 | `session.c` 的英文模式 |
+| 選字排列 | 全部 | 有 | 有 | `session.c` 的 `columns` |
+| 每頁候選數 | 全部；靈米與自訂碼表最多是選字鍵的個數（靈米十個） | 固定十個 | 固定十個 | `session.c` 的 `zc_session_new`：簡碼的格號與選字鍵固定，不跟著變 |
+| 打錯字根時提示 | 全部 | 有 | 有 | `zigen.c` 的 `quick_close`、`cangjie.c` 的 `refuse`；行列、大易按了沒有字的選字鍵也會提示 |
+| Emoji 選單、將 = 放在第一項 | 全部 | 有 | 沒有 | 大易的 `=` 是符號碼的第一鍵，`zc_cangjie_key` 先收走，不會開選單 |
+| Ctrl＋標點打全形、輸出簡體字 | 全部 | 有 | 有 | `session.c` 的 `ctrl_punct`、`output.c` |
+| 標點寬度 | 全部；碼表的字根鍵不受影響 | 有；`, . / ;` 是字根 | 有；`, . / ;` 是字根，「所有符號鍵打半形」時 `' [ ] - \` 打半形、`` ` `` 開符號選單，選地址的照打地址 | `input_style.c` 的 `zc_style_keys`、`cangjie.c` 的 `zc_direct_key` |
+| 標點操作 | 全部 | 有 | 只有「微軟參考」的 `" < > ?` | 小麥、新酷音只改 `\`，微軟的全形標點從 `` ` `` 開始，大易這兩個鍵直接送出標點或地址 |
+| 大易的 ' [ ] - \\ \` 鍵 | 沒有 | 沒有 | 有 | `cangjie.c` 的 `put_direct` |
+| Shift＋英文字母 | 全部 | 有 | 有 | 逐字送出的沒有組字可以留，「留在組字內」等於直接打大寫 |
+| Shift＋空白 | 全部；「開單字候選」只有速成 | 有；沒有「開單字候選」 | 同行列 | 逐字送出的沒有一段組字可以重選 |
+| 自動加空格 | 主要是速成 | 很少用到 | 很少用到 | `output.c` 的 `zc_space_commit` 只看同一次送出的字；逐字送出的只有打完碼直接接英文字母時才有兩種字 |
+| 候選窗的空白鍵 | 速成按 ↓ 的候選窗；全部的 Emoji 與符號選單 | Emoji 與符號選單 | 沒有 | 打碼時的空白由 `cangjie.c` 處理：送出、開始選字或翻頁。大易平常開不了那兩個選單 |
+| 候選方向鍵 | 速成選字；全部的英文補字選單 | 英文補字選單 | 英文補字選單 | 逐字送出的方向鍵在 `cangjie.c` 直接移動候選 |
+| 選字鍵 | 倉頡、速成 | 沒有 | 沒有 | `session.c` 的 `zc_session_new`：有碼表就用碼表的選字鍵 |
+| 依前文選字、空白鍵選字、修改字詞的位置、選字後游標移到下一個字、按 Esc 清除整段組字、組字時的 Tab、組字時的 ↑、候選窗的 Tab、候選窗的 Enter | 只有速成 | 沒有 | 沒有 | 只在有組字時用到；逐字送出的按鍵在 `zc_cangjie_key` 就處理完 |
 
 ## 建置
 
@@ -168,7 +218,7 @@ python scripts\build_settings_windows.py --version <版本> --test
 
 ## 安全界線
 
-- 前端只能呼叫 `build.rs` 列出的指令；Rust 端限制鍵值的字元（不接受以 `-` 開頭的值，免得被當成旗標），Go 端再驗證一次。
+- 前端只能呼叫 `build.rs` 列出的指令；Rust 端限制鍵值的字元（不接受以 `-` 開頭的值，免得被當成旗標），Go 端再驗證一次。碼表的路徑要是絕對路徑、網址要是 `https://`，都當成單一參數傳給 `0c-update`，不經 shell。
 - 視窗的 `on_navigation` 只允許自己的本機頁面；登入與付款以後一律開系統瀏覽器，不在這個 WebView 內進行。
 - 所有畫面文字以 `textContent` 組成，不使用 `innerHTML`；CSP 不允許 inline script 與 style。
 - 匯出的狀態摘要把家目錄換成 `~`，不含輸入內容、個人詞庫或使用者名稱。Windows 另含最近用過輸入法的程式檔名（不含路徑）與輸入法在各程式的判定（`shell.tsf_log`，#257）。
@@ -227,4 +277,4 @@ Windows 完整更新視窗驗收另有 `test/settings-update-test.ps1`：在沒�
 
 「選字」頁的「顯示中文補全提示」（`chinese-completion`，`settings.json` 的 `chinese_completion`）預設開啟。關閉後，共用引擎不再提供中文續字，Tab 和句尾的 → 也不會接受隱藏的補全。改字建議、方向鍵選字、英文補字和中英混打維持原設定。
 
-輸入設定的「→ 也接受改字建議」（`right-accepts-rewrite`，`settings.json` 的 `right_accepts_rewrite`）預設關閉，排在「顯示中文補全提示」之後。關閉時游標在組字最後按 → 只接受往後補的補全，會改已打文字的建議（同音替換預覽、次佳提示「在做 → 再做」、注音與混打英文的拼字修正）只有 Tab 能接受。開啟後這些建議也能用 → 接受，行為同 Tab；只接受按鍵前畫面上已經顯示的那個，游標不在最後時 → 照舊移游標。只在 Tab 用來補上提示字詞的輸入習慣生效（「組字時的 Tab」是輪換字詞或調整斷詞時不接受）。引擎讀設定，套用後生效。
+輸入設定的「→ 也接受改字建議」（`right-accepts-rewrite`，`settings.json` 的 `right_accepts_rewrite`）預設關閉，排在「顯示中文補全提示」之後。關閉時游標在組字最後按 → 只接受往後補的補全，會改已打文字的建議（同音替換預覽、次佳提示「在做 → 再做」、注音與混打英文的拼字修正）只有 Tab 能接受。開啟後這些建議也能用 → 接受，行為同 Tab；只接受按鍵前畫面上已經顯示的那個，游標不在最後時 → 照舊移游標。「組字時的 Tab」是輪換字詞或調整斷詞時，Tab 不接受提示，→ 一律接受畫面上的補全與改字建議，不看這個設定。用 → 移回句尾後，要先按過別的鍵，→ 才接受提示。引擎讀設定，套用後生效。
