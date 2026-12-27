@@ -11,7 +11,7 @@ from gi.repository import Gio, GLib
 from shift_release_probe import CAP_FORMATTED, CAP_PREEDIT, SHIFT_MASK, SHIFT_R, call, bus, pump, wait_for_fcitx
 
 CAP_PANEL = 1 << 39  # 候選由用戶端畫：Fcitx5 以 UpdateClientSideUI 送出面板內容
-KEYS = {'Space': 0x20, 'Enter': 0xff0d, 'Escape': 0xff1b, 'Backspace': 0xff08, 'Tab': 0xff09, 'Delete': 0xffff,
+KEYS = {'Space': 0x20, 'Enter': 0xff0d, 'Escape': 0xff1b, 'Backspace': 0xff08, 'Tab': 0xff09, 'BackTab': 0xfe20, 'Delete': 0xffff,
         'Left': 0xff51, 'Up': 0xff52, 'Right': 0xff53, 'Down': 0xff54, 'KP1': 0xffb1, 'KP2': 0xffb2, 'Shift_R': SHIFT_R}
 
 
@@ -62,7 +62,7 @@ class Box:
         for name in names:
             sym = KEYS.get(name) or ord(name)
             for release in (False, True):
-                state = SHIFT_MASK if release and name == 'Shift_R' else 0
+                state = SHIFT_MASK if release and name == 'Shift_R' or name == 'BackTab' else 0
                 handled = self.ic('ProcessKeyEvent', GLib.Variant('(uuubu)', (sym, 0, state, release, 0)), '(b)').unpack()[0]
                 if not release and not handled:
                     self.passed.append(name)
@@ -152,6 +152,11 @@ def dayi(b, step):
     b.press("'", '['); b.expect(step('大易沒有組字時單按打標點'), text='，。', candidates=[])
     b.press('=', ','); b.expect(step('大易符號'), preedit='=,', candidates=['，', '、'])
     b.press('Escape'); b.expect(step('大易 Esc 清掉'), candidates=[])
+    b.press('=', 'Tab'); b.expect(step('大易按 = 再按 Tab 開 Emoji 選單'), candidates=['=', '😀'])
+    b.press("'"); b.expect(step("Emoji 選單用 ' 選第二個"), text='😀', candidates=[])
+    b.press('=', 'Tab', 'Escape', 'Tab'); b.expect(step('Emoji 選單按 Esc 關掉，不留下 ='), passed=['Tab'], candidates=[])
+    b.press('=', 'BackTab'); b.expect(step('大易按 = 再按 Shift＋Tab 開符號選單'), candidates=['，', '、'])
+    b.press('Backspace', 'd', 'j', 'Space'); b.expect(step('符號選單按退格關掉，接著打字'), text='明', candidates=[])
 
 
 def switching(b, other, step, left='我'):

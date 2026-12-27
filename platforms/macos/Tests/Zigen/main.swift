@@ -8,7 +8,7 @@ let codes: [String: (UInt16, String)] = [
     "KP2": (84, "2"), "a": (0, "a"), "d": (2, "d"), "f": (3, "f"), "h": (4, "h"), "i": (34, "i"), "j": (38, "j"), "p": (35, "p"),
     "q": (12, "q"), "u": (32, "u"), "v": (9, "v"), "z": (6, "z"), "1": (18, "1"), "2": (19, "2"), "3": (20, "3"), "4": (21, "4"),
     "5": (23, "5"), "7": (26, "7"), ",": (43, ","), "0": (29, "0"), "t": (17, "t"), "w": (13, "w"), "'": (39, "'"), "[": (33, "["),
-    "=": (24, "="), "Down": (125, "\u{f701}"),
+    "=": (24, "="), "Down": (125, "\u{f701}"), "Tab": (48, "\t"), "BackTab": (48, "\u{19}"),
 ]
 
 final class Box {
@@ -16,7 +16,7 @@ final class Box {
     lazy var controller = LingxiInputController(client: client)
     var passed: [String] = []
 
-    init(_ mode: String) { focus(mode) }
+    init(_ mode: String? = nil) { if let mode { focus(mode) } }
 
     // 同 IMKit：先 activateServer，再以 setValue 通知模式。
     func focus(_ mode: String) {
@@ -31,7 +31,7 @@ final class Box {
         for name in names {
             if name == "Shift" { shift(); continue }
             let (code, text) = codes[name]!
-            let flags: NSEvent.ModifierFlags = name == "KP2" ? .numericPad : ["Left", "Down"].contains(name) ? [.numericPad, .function] : []
+            let flags: NSEvent.ModifierFlags = name == "KP2" ? .numericPad : name == "BackTab" ? .shift : ["Left", "Down"].contains(name) ? [.numericPad, .function] : []
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                          windowNumber: 0, context: nil, characters: text, charactersIgnoringModifiers: text,
                                          isARepeat: false, keyCode: code)!
@@ -77,6 +77,43 @@ func check(_ step: String, _ ok: Bool) {
     print("PASS \(step)")
 }
 func signal(_ index: Int) { FileManager.default.createFile(atPath: CommandLine.arguments[index], contents: nil) }
+
+// 輸入法程式重新啟動後系統不通知模式：選的是哪一種就打哪一種。要在這個行程第一次收到通知之前測。
+var selected: String?, queries = 0
+InputKind.selectedID = { queries += 1; return selected }
+func restart(_ source: String?) -> Box {
+    selected = source
+    let box = Box()
+    box.controller.activateServer(box.client)
+    return box
+}
+let app = "com.biggo.inputmethod.zigen"
+// 留在同一個輸入框時連 activateServer 都沒有，第一個按鍵直接進來（macOS 27.2.1 實測）。
+selected = app + ".Dayi"
+var r = Box()
+r.press("d", "j", "Space"); r.expect("重新啟動後直接打字仍是大易", text: "明", candidates: [])
+check("直接打字時也固定美式排列，只做一次", r.client.layouts == ["com.apple.keylayout.US"])
+selected = app + ".Array"
+r = Box()
+r.press("t", "Space"); r.expect("重新啟動後直接打字仍是行列", text: "的", candidates: [])
+r = restart(app + ".Dayi")
+r.press("d", "j", "Space"); r.expect("重新啟動後仍是大易", text: "明", candidates: [])
+r.controller.setValue(app, forTag: Int(kTextServiceInputModePropertyTag), client: r.client)
+r.press("d", "j", "Space"); r.expect("通知的不是模式時不改", text: "明", candidates: [])
+r.blur()
+r = restart(app + ".Array")
+r.press("t", "Space"); r.expect("重新啟動後仍是行列", text: "的", candidates: [])
+r.blur()
+r = restart("com.apple.keylayout.ABC")
+r.press("t", "Space"); r.expect("問到別的輸入法時不改", text: "的", candidates: [])
+r.use("Cangjie")
+r.press("h", "q", "i", "Space"); r.expect("系統通知後換成倉頡", text: "我", candidates: [])
+r.blur()
+let asked = queries
+r = restart(app + ".Dayi")
+r.press("h", "q", "i", "Space"); r.expect("通知過以後照通知，不再問", text: "我", candidates: [])
+check("通知過以後不再問系統", queries == asked)
+r.blur()
 
 var b = Box("Cangjie")
 b.press("h", "q", "i"); b.expect("打碼列出字與猜測", preedit: "竹手戈", candidates: ["我", "牛 猜測 竹手", "風 猜測 竹弓戈"])
@@ -139,6 +176,9 @@ b.press("'"); b.expect("大易用 ' 選第二個", text: "曰", candidates: [])
 b.press("4", "Space", "Space"); b.expect("大易數字是字根，空白選第一個", text: "四", candidates: [])
 b.press("'", "["); b.expect("大易沒有組字時單按打標點", text: "，。", candidates: [])
 b.press("=", ","); b.expect("大易符號", preedit: "=,", candidates: ["，", "、"])
+b.press("Escape", "=", "Tab"); check("大易按 = 再按 Tab 開 Emoji 選單", CandidatePanel.shown?.candidates?.items.prefix(2).map(\.text) == ["=", "😀"])
+b.press("'"); b.expect("Emoji 選單用 ' 選第二個", text: "😀", candidates: [])
+b.press("=", "BackTab"); check("大易按 = 再按 Shift＋Tab 開符號選單", CandidatePanel.shown?.candidates?.items.prefix(2).map(\.text) == ["，", "、"])
 b.press("Escape", "KP2", "Enter"); b.expect("大易沒有組字時交還按鍵", candidates: [], passed: ["KP2", "Enter"])
 for (mode, word) in [("Array", "列"), ("Dayi", "易")] {
     b.use(mode)

@@ -546,3 +546,55 @@ func TestWindowsPruneDeletesAfterReleasingLock(t *testing.T) {
 		t.Fatal("left the install lock")
 	}
 }
+
+// 解除安裝後 bin\ 只在收據仍停用時移除；安裝、回復在鎖內先啟用收據、之後才放穩定副本，不會刪到新的。
+func TestRemoveUninstalledBinOnlyWhileUninstalled(t *testing.T) {
+	base := t.TempDir()
+	bin := filepath.Join(base, "bin")
+	fill := func() {
+		t.Helper()
+		if err := os.MkdirAll(bin, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(bin, "0c-update.exe"), []byte("stable"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, retry, kept bool) {
+		t.Helper()
+		if got := RemoveUninstalledBin(base); got != retry {
+			t.Fatalf("%s: retry = %v", when, got)
+		}
+		if _, err := os.Stat(bin); (err == nil) != kept {
+			t.Fatalf("%s: bin kept = %v, want %v", when, err == nil, kept)
+		}
+		if _, err := os.Stat(filepath.Join(base, "update.lock")); err == nil && when != "locked" {
+			t.Fatalf("%s: left the install lock", when)
+		}
+	}
+	fill()
+	check("no receipt", false, true)
+	r := &fakeRegistrar{}
+	if _, _, err := InstallWindows(bundleFixture(t, "0.1.0-dev.1"), base, "amd64", r); err != nil {
+		t.Fatal(err)
+	}
+	check("installed", false, true)
+	if _, err := UninstallWindows(base, r); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(base, "update.lock")
+	if err := os.WriteFile(lock, []byte("4242\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("locked", true, true)
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	check("uninstalled", false, false)
+	check("nothing left", false, false)
+	fill()
+	if _, err := RollbackWindows(base, r, false); err != nil {
+		t.Fatal(err)
+	}
+	check("rolled back", false, true)
+}

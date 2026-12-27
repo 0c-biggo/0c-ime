@@ -81,6 +81,10 @@ try {
  if((Test-Path $arp) -or (Test-Path $reg)){throw 'uninstall left registration'}
  if(@(Get-ScheduledTask | Where-Object { $_.TaskName -eq $ownUpdateTask }).Count -ne 0){throw 'uninstall left the update task'}
  if(Test-Path 'Registry::HKEY_CURRENT_USER\Software\Classes\zc-update'){throw 'uninstall left the notification protocol'}
+ # bin 由背景行程在穩定副本結束後移除。
+ $deadline=(Get-Date).AddSeconds(30)
+ while((Test-Path "$base\bin") -and (Get-Date) -lt $deadline){Start-Sleep -Milliseconds 200}
+ if(Test-Path "$base\bin"){throw 'uninstall left the stable updater'}
  $report.uninstall=$true
  $report.passed=$true
 } catch {$report.error=$_.Exception.Message} finally {

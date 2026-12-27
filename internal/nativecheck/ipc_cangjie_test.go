@@ -19,8 +19,8 @@ import (
 
 // 「日曰」同碼。「好」vnd 打錯一碼可能是「她」vpd、「妤」vnn。ab 是「明」，也是「朋」bb 打錯一碼。
 var cangjieCodes = map[rune][]string{
-	'日': {"a"}, '曰': {"a"}, '明': {"ab"}, '朋': {"bb"}, '好': {"vnd"}, '她': {"vpd"}, '妤': {"vnn"}, '你': {"onf"},
-	'謝': {"yrhhi"}, '。': {"zxab"}, '齉': {"vnh"},
+	'日': {"a"}, '曰': {"a"}, '明': {"ab"}, '朋': {"bb"}, '好': {"vnd"}, '她': {"vpd"}, '妤': {"vnn"}, '你': {"onf"}, '他': {"opd"},
+	'謝': {"yrhhi"}, '。': {"zxab"}, '§': {"yrk"}, '〇': {"yrx"}, '齉': {"vnh"},
 }
 
 func cangjieLexicon(t *testing.T, probs map[string]float64) *lexicon.Compact {

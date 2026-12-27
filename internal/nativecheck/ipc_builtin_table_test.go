@@ -21,7 +21,12 @@ const ipcDayiAddress = 1 << 30
 // 行列、大易用出貨的碼表（data/zigen）。
 func builtinSession(t *testing.T, kind, preset string, flags int) *sessionBox {
 	t.Helper()
-	data := quickPack(t, quickWords())
+	return builtinWordsSession(t, kind, preset, flags, quickWords())
+}
+
+func builtinWordsSession(t *testing.T, kind, preset string, flags int, words map[string]float64) *sessionBox {
+	t.Helper()
+	data := quickPack(t, words)
 	read := func(name string) []byte {
 		b, err := os.ReadFile(filepath.Join("../../data/zigen", name))
 		if err != nil {
@@ -50,7 +55,8 @@ func builtinSession(t *testing.T, kind, preset string, flags int) *sessionBox {
 	if !ok {
 		t.Fatalf("沒有操作習慣 %s", preset)
 	}
-	e := connectEngine(t, startStyledIPC(t, data, flags, filepath.Join(t.TempDir(), "user.json"), p, styleBits(p.Behavior, flags)))
+	bits := styleBits(p.Behavior, flags) | flags&ipcDocumentContextOff
+	e := connectEngine(t, startStyledIPC(t, data, flags&^ipcDocumentContextOff, filepath.Join(t.TempDir(), "user.json"), p, bits))
 	return &sessionBox{engine: e, id: e.openKind(kind).Session}
 }
 
@@ -297,6 +303,135 @@ func TestDayiPunctuation(t *testing.T) {
 		s.typeKeys(",m")
 		s.wantCommit(" ", "，")
 	}
+}
+
+// = 後面的可見字元都有符號，空白選符號，所以 = 之後按 Tab 開 Emoji 選單、按 Shift＋Tab 開符號選單。
+func TestDayiPalettes(t *testing.T) {
+	const labels, symbols = "␣'[]-\\^&*(", "。，「」！、？『』（"
+	menu := func(s *sessionBox, kind string) []string {
+		t.Helper()
+		c := s.last.Candidates
+		if c == nil || c.Kind != kind || c.Highlight != 0 || s.last.Text() != "" || s.last.Commit != "" || !s.last.Handled {
+			t.Fatalf("應開 %q 選單：組字 %q、送出 %q、候選 %+v", kind, s.last.Text(), s.last.Commit, c)
+		}
+		got := ""
+		for _, it := range c.Items {
+			got += it.Key
+		}
+		if !strings.HasPrefix(labels, got) {
+			t.Fatalf("選字鍵標籤 %q", got)
+		}
+		return itemTexts(s.last)
+	}
+	idle := func(s *sessionBox, why string) {
+		t.Helper()
+		if s.last.Text() != "" || s.last.Commit != "" || s.last.Candidates != nil || s.composing() {
+			t.Fatalf("%s：組字 %q、送出 %q、候選 %+v", why, s.last.Text(), s.last.Commit, s.last.Candidates)
+		}
+		// 沒有留下半個碼，接著打的是新的字。
+		s.typeKeys("/ma")
+		s.wantCommit(" ", "眾")
+	}
+	// 只在 Tab 真的能開 Emoji 選單時提示。
+	title := func(s *sessionBox, want string) {
+		t.Helper()
+		if c := s.last.Candidates; c == nil || c.Title != want || c.Kind != "" {
+			t.Fatalf("組字 %q 的標題應為 %q：%+v", s.last.Text(), want, c)
+		}
+	}
+	for _, preset := range quickPresets {
+		hint := map[bool]string{true: "Tab → Emoji"}[preset == "0c"]
+		for _, before := range []string{"=", "= "} { // 按空白開始選符號之後也一樣
+			s := builtinSession(t, "dayi", preset, 0)
+			s.typeKeys(before)
+			title(s, hint)
+			s.press("Escape")
+			opens := []string{"Tab", "BackTab"}
+			if preset == "0c" {
+				s.typeKeys(before)
+				s.key("Tab")
+				if got := menu(s, "emoji"); got[0] != "=" || got[1] != "😀" {
+					t.Fatalf("Emoji 選單 %q", got)
+				}
+				s.key("Tab")
+				s.wantCommit("'", menu(s, "kaomoji")[1])
+				s.typeKeys(before)
+				s.press("Tab", "Tab", "BackTab")
+				menu(s, "emoji")
+				s.wantCommit(" ", "=")
+				s.typeKeys(before)
+				s.press("Tab", "Right")
+				s.wantCommit(proto.KeyEnter, "😀")
+				// 選單裡再按一次 = 打出等號。
+				s.typeKeys(before)
+				s.key("Tab")
+				s.wantCommit("=", "=")
+			} else { // 其他操作習慣預設關掉 Emoji 選單，Tab 照舊沒有動作
+				keys, highlight := "..........", -1
+				if before != "=" {
+					keys, highlight = labels, 0
+				}
+				s.typeKeys(before)
+				s.key("Tab")
+				s.wantMenu("=", symbols, keys, highlight)
+				s.press("Escape")
+				opens = opens[1:]
+			}
+			for _, open := range opens {
+				for _, k := range []string{"Escape", "Backspace"} {
+					s.typeKeys(before)
+					s.press(open, k)
+					idle(s, open+" 之後按 "+k)
+				}
+			}
+			s.typeKeys(before)
+			s.key("BackTab")
+			first := menu(s, "")[0]
+			s.key("Tab")
+			menu(s, "")
+			s.key("BackTab")
+			s.wantCommit(" ", first)
+			s.typeKeys("cc")
+			s.key(" ")
+			s.wantCommit("'", "麀")
+		}
+	}
+
+	// 符號都照舊，其他碼後面的 Tab 沒有動作。
+	s := builtinSession(t, "dayi", "0c", 0)
+	s.typeKeys("==")
+	s.wantMenu("==", "＝≠≒≡≈", "␣'[]-", 0)
+	title(s, "")
+	s.key("Tab")
+	s.wantMenu("==", "＝≠≒≡≈", "␣'[]-", 0)
+	s.press("Backspace")
+	title(s, "Tab → Emoji")
+	s.press("Escape")
+	for _, k := range []string{"Tab", "BackTab"} {
+		if snap := s.key(k); snap.Handled || snap.Candidates != nil {
+			t.Errorf("沒在打字時按 %s：%+v", k, snap)
+		}
+		s.typeKeys("c")
+		title(s, "")
+		before := itemTexts(s.last)
+		if snap := s.key(k); snap.Commit != "" || !slices.Equal(itemTexts(snap), before) {
+			t.Errorf("打到一半按 %s：%+v", k, snap)
+		}
+		s.press("Escape")
+	}
+
+	s = builtinSession(t, "dayi", "0c", ipcHideEquals)
+	s.typeKeys("=")
+	s.key("Tab")
+	if got := menu(s, "emoji"); got[0] != "😀" {
+		t.Errorf("= 不放第一項時 %q", got)
+	}
+	s.press("Escape")
+	// 密碼欄不開 Emoji 選單。
+	s.send(proto.Request{Type: proto.Key, Key: "=", Private: true})
+	s.send(proto.Request{Type: proto.Key, Key: "Tab", Private: true})
+	s.wantMenu("=", symbols, "..........", -1)
+	title(s, "")
 }
 
 // 選到一半離開輸入框、切英文，或外殼關掉候選窗，送的是畫面上反白的字。

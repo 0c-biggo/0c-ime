@@ -145,7 +145,7 @@ pub struct Session {
     toggled: bool, // 上一個操作是成功的切換；見 toggle()
     // 已確認前文：預設開啟，ZUIN_DOCUMENT_CONTEXT=0 時外殼完全不追蹤（使用者設定在引擎端）。
     context_enabled: bool,
-    pending_context: Option<(u64, String)>, // 最近一次提交的代號與文字，等待外殼確認游標仍緊接其後
+    pending_context: Option<(u64, String)>, // 最近一次提交的代號與文字，見 take_pending_context
     // 欄位標 IS_PRIVATE（無痕／私密視窗）：每個請求帶 private，引擎不學習；不提供前文給外殼讀取。
     private: bool,
     // 引擎是否認得 #123 的新鍵名（open 回覆 info 的 vocab_keys，0.2.0 起的引擎回報 true）。
@@ -428,7 +428,8 @@ impl Session {
         }
     }
 
-    /// 開始新組字前由外殼呼叫：回傳剛提交、等待確認的文字（每次提交只提供一次）。
+    /// 開始新組字前由外殼呼叫：回傳最近一次提交、要核對的文字。核對過的代號是 0，還要再核對：組字清掉之後，
+    /// 刪字和移動游標的鍵直接交給程式，引擎不知道那個字已經不在游標前面。
     pub fn take_pending_context(&mut self) -> Option<(u64, String)> {
         if self.private {
             self.pending_context = None;
@@ -436,14 +437,19 @@ impl Session {
         self.pending_context.take()
     }
 
-    /// 外殼核對游標前的文字後回報；相符才請引擎以該段提交作為下一段的前文。
-    pub fn confirm_context(&mut self, id: u64, confirmed: bool) {
-        if !confirmed || id == 0 || self.id == 0 || self.generation != self.client.generation() {
+    /// 外殼核對游標前的文字後回報；相符才請引擎以該段提交作為下一段的前文，之後變得不符就請它忘掉。
+    pub fn confirm_context(&mut self, id: u64, commit: String, confirmed: bool) {
+        if self.id == 0 || self.generation != self.client.generation() {
             return;
         }
-        let _ = self.client.call(
-            &json!({"op": "handle", "session": self.id, "req": {"type": "context", "on": true, "context_id": id}}),
-        );
+        if confirmed {
+            self.pending_context = Some((0, commit));
+        }
+        if confirmed == (id != 0) {
+            let _ = self.client.call(
+                &json!({"op": "handle", "session": self.id, "req": {"type": "context", "on": confirmed, "context_id": id}}),
+            );
+        }
     }
 
     pub fn english(&self) -> bool {
@@ -1359,7 +1365,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn commit_offers_document_context_once() {
+    fn commit_offers_document_context_until_it_no_longer_matches() {
         let Some(mut s) = session() else { return };
         for k in ["s", "u", "3", "c", "l", "3"] {
             s.key(k);
@@ -1369,10 +1375,19 @@ pub(crate) mod tests {
         let (id, text) = s.take_pending_context().expect("提交後應提供待確認前文");
         assert!(id != 0);
         assert_eq!(text, "你好");
-        assert!(s.take_pending_context().is_none(), "每次提交只提供一次");
-        s.confirm_context(id, true);
+        assert!(s.take_pending_context().is_none(), "拿走之後要核對過才會再提供");
+        s.confirm_context(id, text, true);
         let next = s.key("s");
         assert!(next.ok && next.handled, "確認前文後仍可繼續輸入");
+        // 組字清掉之後，下一段組字前要再核對；不符就不再提供。
+        assert!(!s.key("Backspace").composing());
+        let (id, text) = s.take_pending_context().expect("核對過的文字要再核對");
+        assert_eq!((id, text.as_str()), (0, "你好"));
+        s.confirm_context(id, text.clone(), true);
+        assert_eq!(s.take_pending_context(), Some((0, text.clone())));
+        s.confirm_context(id, text, false);
+        assert!(s.take_pending_context().is_none(), "字已經不在游標前面");
+        assert!(s.key("s").handled);
         s.reset();
         assert!(s.take_pending_context().is_none());
     }

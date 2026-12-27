@@ -139,8 +139,8 @@ int main(int argc, char **argv) {
     long cpus=sysconf(_SC_NPROCESSORS_ONLN);
     int status=2;
     if (zc_host_parse(&h,argc,argv,cpus>0 ? (unsigned)cpus : 1)) {
-#ifdef __linux__
-        // 明確指定個人檔、連線或模型時，不呼叫安裝在使用者目錄的更新器。
+#if defined(__linux__) && !defined(ZC_PRODUCT_ZIGEN)
+        // 明確指定個人檔、連線或模型時，不呼叫安裝在使用者目錄的更新器。靈犀字根沒有模型，更新器也沒有這個命令。
         if (home && h.user==user && h.socket==sock && !h.models.selection.path &&
             ((data && !strcmp(h.data,data)) || !strcmp(h.data,ZC_SYSTEM_DATADIR "/data")))
             h.remind_home=home;

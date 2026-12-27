@@ -19,8 +19,9 @@ const char *zc_root_preview(const zc_table *t, const char *keys, char out[ZC_ROO
     char *p=out;
     bool symbol=t && strchr(t->symbols,*keys); // 大易的 = 後面是符號鍵，不是字根
     for (size_t n=0; keys[n] && n<ZC_ROOT_KEYS; ++n) {
-        const char *name=!t ? roots+3*(keys[n]-'a') : symbol ? "" : t->names[keys[n]-'!'];
-        size_t bytes=t ? strlen(name) : 3;
+        bool letter=keys[n]>='a' && keys[n]<='z';
+        const char *name=!t ? letter ? roots+3*(keys[n]-'a') : "" : symbol ? "" : t->names[keys[n]-'!'];
+        size_t bytes=t || !letter ? strlen(name) : 3;
         if (bytes) memcpy(p,name,bytes);
         else p[bytes++]=(char)(keys[n]>='a' && keys[n]<='z' ? keys[n]-'a'+'A' : keys[n]);
         p+=bytes;

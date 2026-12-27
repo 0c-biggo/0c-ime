@@ -899,7 +899,7 @@ static void rank_run(zc_session *s, size_t a, size_t b, bool multi, size_t from,
         }
     }
     zc_rerank(&s->ranking,s->opt.rerank,s->d,multi ? s->rows+a : NULL,
-              s->input+a,b-a,&mask,from ? "" : s->confirmed.neural,
+              s->input+a,b-a,&mask,from ? "" : s->confirmed.text,
               s->path+from,s->count-from,a,b==s->n,path);
 }
 
@@ -1327,6 +1327,7 @@ static bool palette(const zc_session *s) {
 static bool menu_title(zc_session *s, zc_snapshot *out) {
     if (palette(s)) return zc_palette_title(s,out);
     if (s->menu_kind==ENGLISH_MENU) out->title="按 Tab 補全或修正拼字 · Esc 關閉";
+    else out->title=zc_root_title(s);
     if (!word_menu(s)) return true;
     const char prefix[]="修改「";
     const char *suffix="」 · Tab 切換詞長";
@@ -3673,6 +3674,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         zc_root_result r=zc_root_key(s,&k,out);
         if (r==ZC_ROOT_NEXT) {
             if (!commit(s,false)) return false;
+            zc_join_document(s);
             r=zc_root_key(s,&k,out);
         }
         if (r==ZC_ROOT_MENU) return menu_key(s,k);
@@ -4519,6 +4521,12 @@ bool zc_handle(zc_session *s, zc_request r, zc_snapshot *out) {
     // 倉頡與匯入的碼表一次送一個字，標點也直接送出。只有還沒打完的碼、等著符號鍵的 `、開著的選單和英文單字會留著。
     if (zc_by_char(s->opt.kind) && !s->py_n && !s->symbol_prefix && !s->options && composing(s) &&
         (!s->english || !*s->latin) && !commit(s,false)) return false;
+    if (!composing(s)) zc_leave_document(s);
+    if (*s->root_recalled.text) {
+        bool ok=!s->commit || zc_root_recall(s,out);
+        *s->root_recalled.text=0;
+        if (!ok) return false;
+    }
     if (s->palette_commit) {
         if (!refresh(s) || !render(s,&(zc_snapshot){0})) return false;
         if (!zc_output(s,false,NULL)) return false;

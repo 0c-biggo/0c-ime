@@ -7,6 +7,7 @@ mod menu;
 use zuin_ui::{candidate, retire};
 
 use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use std::ffi::c_void;
@@ -37,14 +38,21 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows_core::PCWSTR;
 use zuin_win_common::{legacy_ui_pipe, pipe_sddl, product, ui_pipe, UiMessage, MAX_FRAME};
 
+/// 呈現一則訊息：wparam 是連線的編號，lparam 是 UiMessage。
 const WM_ZUIN_PRESENT: u32 = WM_APP + 1;
+/// 連線斷了，wparam 是它的編號（WM_APP + 2 是 candidate 的 WM_ZUIN_REFLOW）。
+const WM_ZUIN_GONE: u32 = WM_APP + 3;
 /// 延後結束的計時器（candidate 的提示計時器是 0x0c01）。
 const RETIRE_TIMER: usize = 0x0c02;
 
 thread_local! {
     /// 最後一則呈現訊息的時間（視窗執行緒）。
     static LAST_PRESENT: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// 畫面上的候選窗是哪個連線、哪個宿主要的（視窗執行緒）。
+    static SHOWN: Cell<Option<(usize, u32)>> = const { Cell::new(None) };
 }
+
+static NEXT_CONNECTION: AtomicUsize = AtomicUsize::new(1);
 
 /// 結束要求（WM_CLOSE，升級交接見 zuin_ui::retire）：閒下來就關視窗結束，否則稍後再看。
 unsafe fn retire(hwnd: HWND) {
@@ -154,6 +162,7 @@ fn read_exact(h: HANDLE, buf: &mut [u8]) -> bool {
 }
 
 fn serve(h: HANDLE, hwnd: HWND) {
+    let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
     loop {
         let mut hdr = [0u8; 4];
         if !read_exact(h, &mut hdr) {
@@ -173,7 +182,7 @@ fn serve(h: HANDLE, hwnd: HWND) {
                 if PostMessageW(
                     Some(hwnd),
                     WM_ZUIN_PRESENT,
-                    WPARAM(0),
+                    WPARAM(connection),
                     LPARAM(boxed as isize),
                 )
                 .is_err()
@@ -184,6 +193,7 @@ fn serve(h: HANDLE, hwnd: HWND) {
         }
     }
     unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_ZUIN_GONE, WPARAM(connection), LPARAM(0));
         let _ = DisconnectNamedPipe(h);
         let _ = CloseHandle(h);
     }
@@ -195,7 +205,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_ZUIN_PRESENT => {
             let m = Box::from_raw(lparam.0 as *mut UiMessage);
             LAST_PRESENT.with(|t| t.set(Some(Instant::now())));
+            if m.show {
+                SHOWN.set(Some((wparam.0, m.owner)));
+            }
             candidate::present(hwnd, *m);
+            LRESULT(0)
+        }
+        // 程式在選字途中被強制結束或當掉，沒有機會叫我們收起候選窗。
+        WM_ZUIN_GONE => {
+            if let Some((_, owner)) = SHOWN.get().filter(|(connection, _)| *connection == wparam.0) {
+                SHOWN.set(None);
+                candidate::present(hwnd, UiMessage { owner, ..Default::default() });
+            }
             LRESULT(0)
         }
         WM_CLOSE => {

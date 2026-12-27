@@ -36,9 +36,9 @@
     // 「選字」頁依適用的輸入法分組（#463；對照表與依據見 README）：速成以外的都一次送出一個字，沒有留在組字區、
     // 可以回頭修改的字，跟修改字詞有關的只有速成用得到。
     candidateGroups: [
-      { title: '全部輸入法', keys: ['candidate-layout', 'candidate-size', 'style-page-size', 'zhuyin-error-hint', 'style-candidate-space', 'style-candidate-navigation'] },
+      { title: '全部輸入法', keys: ['candidate-layout', 'candidate-size', 'style-page-size', 'zhuyin-error-hint', 'document-context', 'style-candidate-space', 'style-candidate-navigation'] },
       { title: '倉頡、速成', keys: ['selection-keys'] },
-      { title: '只有速成', keys: ['document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'esc-clear', 'style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-enter'] },
+      { title: '只有速成', keys: ['space-selects', 'candidate-cursor', 'advance-after-select', 'esc-clear', 'style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-enter'] },
     ],
     keyboardGroups: [{ title: '大易', keys: ['dayi-keys'] }], // 「鍵盤與符號」頁多出來的
     features: { vocab: false, models: false, profiles: false, input_methods: true },

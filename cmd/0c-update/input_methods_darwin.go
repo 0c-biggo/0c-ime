@@ -96,6 +96,23 @@ var (
 // reloadInputMenu 測試替換用：不重啟這台機器的輸入法選單。
 var reloadInputMenu = restartTextInputMenuAgent
 
+// macRemoved：收據記著 App 已經解除安裝。安裝、回復會改寫收據，要在那之前查。
+func macRemoved() bool {
+	r, err := readMacReceiptFile(receiptPath())
+	return err == nil && r != nil && !r.Active
+}
+
+// showRestoredMethods 在解除安裝後又裝回來時重新載入輸入法選單。選單在解除安裝時重讀過一次，這時已加入的輸入法再裝回來，
+// 系統不通知它：設定程式顯示已加入，選單裡卻沒有，要登出再登入才出現（macOS 27.2.1）。
+func showRestoredMethods(removed bool) {
+	if !removed {
+		return
+	}
+	if err := reloadInputMenu(); err != nil {
+		fmt.Println("選單列沒有" + product.Methods + "的話，登出再登入就會出現。")
+	}
+}
+
 // addMethodNote：out 是 App 的輸出。
 func addMethodNote(out []byte) (string, error) {
 	var r struct {

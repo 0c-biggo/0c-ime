@@ -308,7 +308,7 @@ int run_driver(int argc, char **argv) {
         if (!scorer.vocab || !scorer.trace) abort();
         rank.model.vocab=scorer.vocab;
         opts.document_context_off=style&(1<<22);
-    }
+    } else if (style&(1<<22)) opts.document_context_off=true;
     const char *error=NULL;
     zc_service *service=zc_service_open((zc_service_config){
         .data_dir=argv[1],.user_file=argv[5],.serving=serving,.wait_ms=20,

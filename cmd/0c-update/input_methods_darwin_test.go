@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/update"
 )
 
@@ -68,6 +69,102 @@ func TestPlatformAddInputMethod(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(calls); string(b) != "cangjie\n" {
 		t.Fatalf("送出的要求：%q", b)
+	}
+}
+
+// 解除安裝時選單重讀過清單，裝回來要再讀一次；第一次安裝與一般更新不重啟。
+func TestMenuReloadsAfterReinstall(t *testing.T) {
+	fakeInputMethodApp(t, listScript)
+	reloads := 0
+	reloadInputMenu = func() error { reloads++; return nil }
+	for _, c := range []struct {
+		name, receipt string
+		want          int
+	}{
+		{"第一次安裝", "", 0},
+		{"更新", `{"active":true}`, 0},
+		{"看不懂的收據", `{`, 0},
+		{"解除安裝後重裝", `{"active":false}`, 1},
+	} {
+		os.Remove(receiptPath())
+		if c.receipt != "" {
+			if err := os.MkdirAll(filepath.Dir(receiptPath()), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(receiptPath(), []byte(c.receipt), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reloads = 0
+		if showRestoredMethods(macRemoved()); reloads != c.want {
+			t.Errorf("%s：重啟選單 %d 次，應為 %d", c.name, reloads, c.want)
+		}
+	}
+}
+
+// 解除安裝後以 rollback 裝回來：沒有目前的 App 移入備份，用放回來的那一份啟用；排程、穩定副本照完整安裝補回，選單重讀一次。
+func TestRollbackAfterUninstall(t *testing.T) {
+	if product.Zigen {
+		t.Skip("測試用的套件只有靈犀注音的")
+	}
+	t.Setenv("HOME", t.TempDir())
+	calls := filepath.Join(t.TempDir(), "calls")
+	var register []string
+	reloads, installs, updater := 0, 0, ""
+	saved := []any{reloadInputMenu, directAfterInstall, runLSRegister, bundleUpdater}
+	t.Cleanup(func() {
+		reloadInputMenu, directAfterInstall = saved[0].(func() error), saved[1].(func())
+		runLSRegister, bundleUpdater = saved[2].(func(...string) bool), saved[3].(string)
+	})
+	reloadInputMenu = func() error { reloads++; return nil }
+	directAfterInstall = func() { installs++; updater = bundleUpdater }
+	runLSRegister = func(args ...string) bool { register = append(register, args[len(args)-1]); return true }
+
+	for _, version := range []string{"0.9.8", "0.9.9"} {
+		bundle := macLauncherBundle(t, version)
+		tool := filepath.Join(update.MacApp, "Contents/MacOS/0c")
+		if err := os.WriteFile(filepath.Join(bundle, tool), []byte("#!/bin/sh\necho \"$@\" >> '"+calls+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(bundle, tool), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var release update.Release
+		b, _ := os.ReadFile(filepath.Join(bundle, "release.json"))
+		if err := json.Unmarshal(b, &release); err != nil {
+			t.Fatal(err)
+		}
+		release.Files[tool], _ = update.Hash(filepath.Join(bundle, tool))
+		b, _ = json.Marshal(release)
+		if err := os.WriteFile(filepath.Join(bundle, "release.json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := update.InstallMac(bundle, "arm64", paths()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	activate := "--activate-input-source " + installedApp()
+	if err := rollback("", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(calls); !strings.Contains(string(b), activate) || reloads != 0 || installs != 0 {
+		t.Fatalf("一般的回復：呼叫 %q，重載選單 %d 次，重建排程 %d 次", b, reloads, installs)
+	}
+	os.Remove(calls)
+	if _, err := update.UninstallMac(paths()); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollback("", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(calls); !strings.Contains(string(b), activate) {
+		t.Errorf("沒有啟用放回來的 App：%q", b)
+	}
+	if want := filepath.Join(installedApp(), "Contents/MacOS/0c-update"); reloads != 1 || installs != 1 || updater != want {
+		t.Errorf("重載選單 %d 次，重建排程 %d 次，更新器 %q", reloads, installs, updater)
+	}
+	if !slices.Contains(register, installedApp()) {
+		t.Errorf("沒有登記放回來的 App：%q", register)
 	}
 }
 
@@ -176,6 +273,66 @@ func TestInputSourceCaches(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// 更新時清掉還沒有這套輸入法的那幾份（#422）：在安裝或更新前開過的沙箱程式查不到新的輸入法，系統的切換提示框會讓它閃退。
+func TestUpdateDropsStaleInputSourceCaches(t *testing.T) {
+	cache := t.TempDir()
+	saved := userCacheDir
+	userCacheDir = func() string { return cache }
+	t.Cleanup(func() { userCacheDir = saved })
+	var all []string
+	for _, m := range product.InputMethods {
+		all = append(all, m.MacMode())
+	}
+	files := []string{"com.apple.IntlDataCache.le", "com.apple.IntlDataCache.le.kbdx"}
+	lists := map[string]string{
+		"com.microsoft.Word":  "\x00com.apple.keylayout.ABC\x00",                                            // 安裝前產生
+		"com.apple.Notes":     "\x00" + product.MacBundle + "\x00" + strings.Join(all[1:], "\x00") + "\x00", // 少一種
+		"com.apple.TextEdit":  "\x00" + strings.Join(all, "\x00") + "\x00",
+		"com.apple.NoMethods": "",
+	}
+	write := func() {
+		for app, list := range lists {
+			if err := os.MkdirAll(filepath.Join(cache, app), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range append(files, "com.apple.other") {
+				if err := os.WriteFile(filepath.Join(cache, app, name), []byte(list), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for _, c := range []struct {
+		step  string
+		first bool
+		kept  []string
+	}{
+		{"更新", false, []string{"com.apple.TextEdit"}},
+		{"第一次安裝", true, nil},
+	} {
+		write()
+		renewInputSourceCaches(c.first)
+		for app := range lists {
+			for _, name := range files {
+				_, err := os.Stat(filepath.Join(cache, app, name))
+				if kept := slices.Contains(c.kept, app); (err == nil) != kept {
+					t.Errorf("%s後 %s/%s：留著 %v，應該是 %v", c.step, app, name, err == nil, kept)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(cache, app, "com.apple.other")); err != nil {
+				t.Errorf("%s後刪了別的檔案：%v", c.step, err)
+			}
+		}
+	}
+	userCacheDir = func() string { return "" } // 查不到目錄時不動目前資料夾裡的東西
+	write()
+	t.Chdir(cache)
+	renewInputSourceCaches(false)
+	if _, err := os.Stat("com.microsoft.Word/com.apple.IntlDataCache.le.kbdx"); err != nil {
+		t.Error(err)
 	}
 }
 

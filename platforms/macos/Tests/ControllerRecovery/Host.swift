@@ -94,7 +94,9 @@ final class TextClient: IMKTextInput {
     var markedLength: Int { marked.utf16.count }
     var insertedLength: Int { inserted.reduce(0) { $0 + $1.utf16.count } }
     func bundleIdentifier() -> String! { "test.controller" }
-    func overrideKeyboard(withKeyboardNamed: String!) {}
+    /// 外殼要求固定的鍵盤排列。
+    var layouts: [String] = []
+    func overrideKeyboard(withKeyboardNamed: String!) { layouts.append(withKeyboardNamed) }
     func insertText(_ text: Any!, replacementRange: NSRange) {
         inserted.append((text as? String) ?? (text as? NSAttributedString)?.string ?? "")
         marked = ""

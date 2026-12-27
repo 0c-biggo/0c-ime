@@ -357,3 +357,23 @@ func PruneWindows(base string) error {
 	}
 	return err
 }
+
+// RemoveUninstalledBin 在收據停用時（解除安裝之後）移除 bin\。解除安裝多半由其中的穩定副本執行，執行中的程式刪不掉自己，
+// 要由它結束之後的背景行程來做。在安裝鎖內確認收據仍停用才刪：安裝、回復在鎖內先啟用收據，之後才放穩定副本，不會刪到新的。
+// 回傳要不要再試：安裝鎖被占用，或還有程式從裡面執行。
+func RemoveUninstalledBin(base string) (retry bool) {
+	bin := filepath.Join(base, "bin")
+	uninstalled := func() bool {
+		r, err := readReceipt(filepath.Join(base, "install-receipt.json"))
+		return err == nil && !r.Active
+	}
+	if _, err := os.Lstat(bin); os.IsNotExist(err) || !uninstalled() {
+		return false
+	}
+	unlock, err := lockInstall(base)
+	if err != nil {
+		return true
+	}
+	defer unlock()
+	return uninstalled() && os.RemoveAll(bin) != nil
+}

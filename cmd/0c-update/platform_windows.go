@@ -461,6 +461,7 @@ func rollback(_ string, restoreUser bool) error {
 			return fmt.Errorf("還原個人詞庫前請完成組字並結束引擎（或登出再以系統管理員執行），否則引擎結束時會寫回舊內容：%s", strings.Join(running, "、"))
 		}
 	}
+	uninstalled := noActiveInstall()
 	left, err := update.RollbackWindows(basePath(), registrar{}, restoreUser)
 	if err != nil {
 		return err
@@ -483,19 +484,38 @@ func rollback(_ string, restoreUser bool) error {
 		fmt.Println("已回復上一版註冊，不必登出：之後開啟的應用程式使用回復的版本，已經開著的要重新開啟才會換。" + note)
 	}
 	reportLeftovers(left)
+	if uninstalled {
+		return restoreUninstalled()
+	}
 	return nil
+}
+
+// restoreUninstalled：解除安裝移除了穩定副本、排程與登入啟動，從那裡回復時照完整安裝補回來（schedule repair 看 bin\ 還在不在，
+// 不會自己補）。使用者先前關掉的自動更新照舊關著。
+func restoreUninstalled() error {
+	s, err := autoupdate.Load(basePath())
+	afterInstall()
+	if err != nil || !s.ScheduleRemoved {
+		return nil
+	}
+	if err := removeSchedule(); err != nil {
+		return err
+	}
+	return setScheduleRemoved(basePath(), true)
 }
 func uninstall() error {
 	if err := preflight(); err != nil {
 		return err
 	}
+	updater := keptUpdater(basePath())
 	reg := &delistingRegistrar{Registrar: registrar{}, list: windowsTips{}}
 	changed, err := update.UninstallWindows(basePath(), reg)
 	if err != nil {
 		return err
 	}
 	left := reg.finish(basePath())
-	pruneFrom = pruneExecutable() // #179：回復用的那一份之外，更早的在背景清
+	self, _ := os.Executable()
+	pruneFrom = uninstallPruneExecutableFor(self, basePath(), updater) // #179：回復用的那一份之外，更早的在背景清；連同 bin\
 	// 收據已停用：移走 AI 工具用的 0c-mcp。AI 工具正在執行它時刪不掉，改名讓原路徑空出來（之後 bin 整個移除）。
 	refreshStableMCP(basePath())
 	stopUI(uiWaitInstall)

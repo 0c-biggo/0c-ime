@@ -274,7 +274,7 @@ pub fn menu_items(s: &UpdateStatus) -> Vec<MenuItem> {
         },
         (String::new(), false, true, vec![]),
     ]);
-    if !ZIGEN { // 靈犀字根沒有模型；依前文選字只有速成用得到，放在設定程式
+    if !ZIGEN { // 靈犀字根沒有模型；依前文選字放在設定程式
         v.extend([
             (format!("神經選字：{}", model_label(&s.selection_state, &s.runtime, "統計引擎")), s.selection == "neural", false,
              args(&["set", "selection", if s.selection == "neural" { "statistical" } else { "neural" }, "-apply"])),

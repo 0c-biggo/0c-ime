@@ -32,4 +32,9 @@ typedef void (*zc_successor)(void *host, const char *word, size_t bytes, double 
 void zc_lm_successors(const zc_lm *lm, uint32_t left, zc_successor visit, void *host);
 bool zc_lm_has_left(const zc_lm *lm, uint32_t left);
 
+// 估計 left 之後接每個 text 的機率，填進 weight，只能互相比較。left 是同一句前面的文字，空的代表句首，只看最後八個字。
+// text 可以是一個詞的開頭，不必是完整的詞。items 要依 text 的位元組順序排好，不重複。
+typedef struct { const char *text; size_t bytes; double weight; } zc_lm_next;
+void zc_lm_weigh(const zc_lm *lm, const char *left, size_t bytes, zc_lm_next *items, size_t count);
+
 #endif

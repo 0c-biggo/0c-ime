@@ -64,7 +64,7 @@ enum { FACES, KAOMOJI, FIRST_SYMBOL };
 enum { ZC_PREDICTIONS=8, ZC_CONTEXT_WORD=8 };
 typedef struct {
     char word[4*ZC_CONTEXT_WORD+1];
-    char neural[4*ZC_SEQ_CONTEXT+1];
+    char text[4*ZC_SEQ_CONTEXT+1]; // 神經選字與字根猜字看的前文，可含標點
 } zc_document;
 
 enum { ZC_TAIL_BYTES=48, ZC_TAIL_HISTORY=16 };
@@ -81,6 +81,7 @@ struct zc_session {
     zc_tail *tails[ZC_TAIL_HISTORY];
     size_t tail_count;
     bool document_enabled, digit_left;
+    bool document_joined; // confirmed 是這段組字緊接著的字，外殼還沒核對（zc_join_document）
     zc_document confirmed, pending;
     uint64_t request_id, pending_id;
     char *predictions[ZC_PREDICTIONS];
@@ -164,6 +165,7 @@ struct zc_session {
     bool root_failed; // 碼表沒有這個碼，而且已經按過空白
     bool root_choosing; // 按過空白，正在同碼的字裡選
     bool root_quick; // 列出的是行列的簡碼
+    zc_syllable root_recalled; // 用 * 查到的字的碼，字送出後提示
     bool passive_menu; // 收字後自動列出的候選，只接數字與翻頁鍵，其他鍵照常打字
     size_t split; // 多字詞後接單字清單的起點
     bool before;
@@ -217,6 +219,8 @@ void zc_clear_document(zc_session *s);
 void zc_confirm_document(zc_session *s, zc_request r, bool composing);
 void zc_document_tail(zc_session *s, zc_document *out);
 void zc_offer_document(zc_session *s, zc_document next);
+void zc_join_document(zc_session *s);
+void zc_leave_document(zc_session *s);
 bool zc_output(zc_session *s, bool punctuate, zc_document *next);
 bool zc_space_commit(zc_session *s);
 bool zc_resolve_segment(zc_session *s, segment g, bool for_output, zc_syllable *out);

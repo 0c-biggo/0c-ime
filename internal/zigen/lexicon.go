@@ -55,6 +55,7 @@ func Entries(words []lexicon.Entry, codes map[rune][]string) []lexicon.Entry {
 // Chars 產生倉頡的詞庫，只有單字。PRW 放相對字頻，引擎用它排候選和猜測。
 // 字頻是 words 裡所有含這個字的詞的機率總和，uni 是語言模型的詞機率。
 // extra 是另外收的碼（倉頡五代）：同一個碼已有 codes 的字時，一律排在它們後面，原本的順序不變。
+// 字頻都略低一點，引擎要在一個字的幾個碼裡選一個來提示時，選到 codes 的。
 func Chars(words []lexicon.Entry, codes, extra map[rune][]string, uni func(string) float64) []lexicon.Entry {
 	rare := map[string]bool{}
 	seen := map[string]bool{}
@@ -99,7 +100,7 @@ func Chars(words []lexicon.Entry, codes, extra map[rune][]string, uni func(strin
 	}
 	for r, list := range extra {
 		for _, c := range list {
-			p := weight(r)
+			p := weight(r) * (1 - 1e-6) // PRW 存成 float32
 			if q, ok := last[c]; ok {
 				p *= q / 2
 			}

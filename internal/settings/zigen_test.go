@@ -61,6 +61,7 @@ func TestZigenTextsMatchTheEngine(t *testing.T) {
 	for text, want := range map[string]string{
 		items["style-tab"].ValueLabels["0c"]:            "不使用",
 		items["style-tab"].ValueHints["0c"]:             "組字時按 Tab 沒有動作。",
+		items["document-context"].Description:           "速成選字、其他輸入法猜打錯的字時，參考你剛送出的文字。",
 		items["selection-keys"].Description:             "行列、大易、靈米和自訂碼表用自己的選字鍵，不受影響。",
 		items["style-page-size"].Description:            "每頁顯示幾個字詞；行列、大易固定十個，自訂碼表不超過選字鍵數。",
 		items["style-shift-space"].ValueHints["single"]: "開候選窗，只列單一個字；只有速成有作用。",
@@ -89,7 +90,10 @@ func TestZigenSymbolTextsNameTheExceptions(t *testing.T) {
 	}
 	items, all := read("on"), read("all")
 	for text, want := range map[string]string{
-		items["emoji-shortcut"].Description:                "大易的 = 用來打符號",
+		items["emoji-shortcut"].Description:                "大易按 = 再按 Tab",
+		items["emoji-equals-first"].Description:            "選單開著時再按 =",
+		items["style-candidate-space"].Description:         "大易一律選字",
+		items["dayi-keys"].Description:                     "符號選單按 = 再按 Shift＋Tab",
 		items["style-punctuation"].ValueHints["microsoft"]: "大易除外",
 		items["shift-symbol-halfwidth"].ValueHints["all"]:  "字根以外的符號鍵",
 		items["dayi-keys"].ValueHints["punctuation"]:       "打逗號",
