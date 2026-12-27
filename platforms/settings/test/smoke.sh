@@ -857,10 +857,12 @@ rm "$(base_of checking)/update/coordinator.lock"
 # ---- 場景 G：0c-update open-settings（完整安裝的副本、核心版本目錄、被竄改）----
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 # 用行程名稱精確比對（-f 會比對到執行檢查的 bash 自己的命令列）
-app_exe() { readlink "/proc/$(pgrep -n -x 0c-settings)/exe" 2>/dev/null; }
+# 有些容器的 PID 1 不回收孤兒行程，已經退出的設定程式仍會出現在 pgrep 裡。
+app_pid() { pgrep -r R,S,D,T,t,I -n -x 0c-settings; }
+app_exe() { readlink "/proc/$(app_pid)/exe" 2>/dev/null; }
 kill_apps() { # 結束所有設定程式，等行程與視窗都消失
   pkill -x 0c-settings 2>/dev/null
-  for _ in $(seq 50); do pgrep -x 0c-settings >/dev/null || [ -n "$(app_windows)" ] || break; sleep 0.1; done
+  for _ in $(seq 50); do app_pid >/dev/null || [ -n "$(app_windows)" ] || break; sleep 0.1; done
 }
 
 new_home entry
@@ -909,7 +911,8 @@ echo "tampered" >> "$eh/.local/bin/0c-settings"
 HOME=$eh "$eh/.local/bin/0c-update" open-settings >/tmp/open4.log 2>&1; code=$?
 check "兩份都核對不過時失敗" test "$code" -ne 0
 check "訊息說明核對失敗並指出退路" bash -c "grep -q '無法通過核對' /tmp/open4.log && grep -q '0c-update settings' /tmp/open4.log"
-check "沒有啟動任何設定程式" bash -c "! pgrep -x 0c-settings >/dev/null"
+no_app() { ! app_pid >/dev/null; }
+check "沒有啟動任何設定程式" no_app
 sed -i 's/^/ /' /tmp/open4.log; cat /tmp/open4.log
 
 fi # SMOKE_ONLY
