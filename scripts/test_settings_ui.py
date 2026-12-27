@@ -59,7 +59,13 @@ def main():
     lock = lock_out(out)  # noqa: F841 —— 持有到行程結束
     bin_dir = out / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run([args.go, "build", "-trimpath", "-tags", ",".join(product.tags), "-o", bin_dir / "0c-update", "./cmd/0c-update"],
+    # 冒煙測試會刻意停掉引擎，或放入損壞的安裝副本。避免更新器退回容器裡的系統安裝，
+    # 讓正式引擎占用下一個案例的 socket、把測試詞彙寫進前一個案例。
+    module = subprocess.check_output([args.go, "list", "-m"], cwd=ROOT, text=True).strip()
+    ldflags = " ".join(f"-X {module}/internal/installs.{key}=/nonexistent/0c-smoke"
+                       for key in ("LibexecDir", "DataDir", "BinDir"))
+    subprocess.run([args.go, "build", "-trimpath", "-tags", ",".join(product.tags), "-ldflags", ldflags,
+                    "-o", bin_dir / "0c-update", "./cmd/0c-update"],
                    cwd=ROOT, check=True, env=dict(os.environ, CGO_ENABLED="0", GOOS="linux"))
     # 總覽會比對引擎、收據與核心指標。固定 C 服務的版本，並將測試用 TSV 編成它能讀的資料包。
     subprocess.run(["make", "native-server", f"PRODUCT={product.key}", f"NATIVE_OUT={bin_dir}", f"NATIVE_VERSION={ENGINE_VERSION}"],
