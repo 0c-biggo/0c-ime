@@ -274,7 +274,7 @@ func (s *service) createEngine(name string) (dbus.ObjectPath, error) {
 	s.nextID++
 	path := dbus.ObjectPath(enginePrefix + strconv.Itoa(s.nextID))
 	e := &engine{svc: s, path: path, session: newSession(s.client, s.documentContext, kind), title: method.Short}
-	if method.Table {
+	if method.Table || kind == "dayi" {
 		e.noTable = method.NoTable()
 	}
 	s.engines[path] = e

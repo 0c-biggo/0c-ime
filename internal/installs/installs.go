@@ -28,9 +28,9 @@ import (
 // 系統安裝的目錄，建置時以 -ldflags "-X <module>/internal/installs.LibexecDir=…" 改寫（make install 依 PREFIX 設定）。
 // 預設值是 PREFIX=/usr 的位置，直接 go build 的系統套件也找得到。
 var (
-	LibexecDir = "/usr/libexec/0c" // 0c-server、0c-update、0c-ibus
-	DataDir    = "/usr/share/0c"   // data/、neural/、distribution.json
-	BinDir     = "/usr/bin"        // 0c-settings、0c-mcp
+	LibexecDir = "/usr/libexec/" + product.ID // 0c-server、0c-update、0c-ibus
+	DataDir    = "/usr/share/" + product.ID   // data/、neural/、distribution.json
+	BinDir     = "/usr/bin"                   // 0c-settings、0c-mcp
 )
 
 const (

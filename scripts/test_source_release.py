@@ -328,6 +328,21 @@ class SourceReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "offline cache miss"):
             self.build()
 
+    def test_dayi_tables_excluded_from_source(self):
+        from check_public_tree import ROOT
+        (self.repo / release.RULES).write_bytes((ROOT / release.RULES).read_bytes())
+        folder = self.repo / "data/zigen"
+        folder.mkdir(parents=True)
+        names = ["dayi4.tsv", "dayi-symbols.tsv", "dayi.bin", "LICENSE-dayi.txt"]
+        for name in names:
+            (folder / name).write_bytes(b"fixture")
+        self.commit_tag("v0.2.1")
+        with self.assertRaises(ValueError) as caught:
+            self.build(tag="v0.2.1")
+        for name in names:
+            self.assertIn("data/zigen/" + name, str(caught.exception))
+        self.assertFalse((self.work / "output").exists())
+
     def test_private_tracked_files_rejected_even_if_export_ignored(self):
         folder = self.repo / "docs/acceptance"
         folder.mkdir(parents=True)

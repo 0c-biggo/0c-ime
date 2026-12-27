@@ -92,7 +92,7 @@ func TestWindowsKindsMatchGo(t *testing.T) {
 		if !arm(`"` + m.Symbol + `"`) {
 			t.Errorf("kind.rs 的 %s 不是「%s」", m.Kind, m.Symbol)
 		}
-		if m.Table != strings.Contains(kinds, `"`+m.NoTable()+`"`) { // kind.rs 自己的測試寫著全文
+		if (m.Table || m.Kind == "dayi") != strings.Contains(kinds, `"`+m.NoTable()+`"`) { // kind.rs 自己的測試寫著全文
 			t.Errorf("kind.rs 要不要有「%s」：%v", m.NoTable(), m.Table)
 		}
 		icon := 0

@@ -13,6 +13,7 @@
 #define ZC_PRODUCT_LINUX_STATE "0c-zigen"
 #define ZC_PRODUCT_ENGLISH_ICON "0c-zigen-english"
 #define ZC_PRODUCT_TABLE_KINDS " lingmi table "
+#define ZC_PRODUCT_NO_DAYI "沒有可用的碼表，請到「靈犀字根設定」下載"
 #define ZC_PRODUCT_NO_TABLE "沒有可用的碼表，請到「靈犀字根設定」匯入"
 #define ZC_PRODUCT_WINDOWS_DATA "0c-Zigen"
 #define ZC_PRODUCT_WINDOWS_PIPE "\\\\.\\pipe\\0c-zigen"

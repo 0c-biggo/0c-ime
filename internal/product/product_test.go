@@ -27,6 +27,9 @@ func TestHeaderMatchesGo(t *testing.T) {
 		"WINDOWS_DATA": WindowsData, "WINDOWS_PIPE": WindowsPipe,
 	}
 	for _, m := range InputMethods {
+		if m.Kind == "dayi" {
+			want["NO_DAYI"] = strings.TrimPrefix(m.NoTable(), m.Name)
+		}
 		if m.Table {
 			want["TABLE_KINDS"] += " " + m.Kind
 			want["NO_TABLE"] = strings.TrimPrefix(m.NoTable(), m.Name)

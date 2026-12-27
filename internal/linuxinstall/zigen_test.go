@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
+	"github.com/0c-biggo/0c-ime/internal/zigentest"
 )
 
 // 靈犀注音（含 0.1.0-dev.15 以前的檔名）裝在同一個帳號時，靈犀字根的安裝、回復與移除都不碰它的檔案。
@@ -147,4 +150,36 @@ func TestZigenUpdateFromTwoInputMethods(t *testing.T) {
 	f.rollback(backup)
 	check("回復", false)
 	f.rollback(first) // 0.9.8 自己的安裝紀錄
+}
+
+func TestZigenDayiUpgrade(t *testing.T) {
+	f := newFixture(t)
+	homeDir = func() (string, error) { return f.home, nil }
+	for _, p := range tableFiles {
+		f.put(p.src, "old")
+	}
+	old := string(zigentest.OldDayi(t))
+	const data = "data/zigen/dayi.bin"
+	const installed = product.LinuxData + "/" + data
+	const cache = product.LinuxData + "/tables/dayi.bin"
+	f.release.Version = "0.9.12"
+	f.put(data, old)
+	f.install()
+	f.release.Version = "0.9.13"
+	f.drop(data)
+	if _, err := Verify(f.bundle); err == nil {
+		t.Fatal("漏掉大易且未標示可下載")
+	}
+	f.put("data/zigen/manifest.json", zigentest.DownloadManifest)
+	if _, err := Verify(f.bundle); err != nil {
+		t.Fatal(err)
+	}
+	backup := f.install()
+	if f.exists(installed) || f.read(cache) != old {
+		t.Fatal("更新後應只剩個人碼表")
+	}
+	f.rollback(backup)
+	if f.read(installed) != old || f.read(cache) != old {
+		t.Fatal("回復後應保留兩份碼表")
+	}
 }

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=靈犀字根設定
+Comment=設定靈犀字根輸入法
+Exec=@BINDIR@/0c-zigen-settings
+Icon=0c-zigen-settings
+Terminal=false
+Categories=Settings;
+StartupNotify=false
+StartupWMClass=0c-zigen-settings

@@ -18,6 +18,7 @@ import (
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/internal/installs"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/godbus/dbus/v5"
 )
 
@@ -1121,12 +1122,14 @@ func TestStyleOnlyChangeRedraws(t *testing.T) {
 
 // 系統安裝的元件檔由 make install 從範本產生（#181），內容要跟 0c-ibus 自己產生的一致。
 func TestSystemComponentTemplateMatches(t *testing.T) {
-	b, err := os.ReadFile("../../platforms/linux-ibus/0c.xml.in")
+	id := product.ID
+	libexec := "/usr/libexec/" + id
+	b, err := os.ReadFile("../../platforms/linux-ibus/" + id + ".xml.in")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := strings.NewReplacer("@LIBEXECDIR@", "/usr/libexec/0c", "@DATAROOTDIR@", "/usr/share").Replace(string(b))
-	want := componentXML("/usr/libexec/0c/0c-ibus", "/usr/share/icons/hicolor/scalable/status", "/usr/libexec/0c/0c-update")
+	got := strings.NewReplacer("@LIBEXECDIR@", libexec, "@DATAROOTDIR@", "/usr/share").Replace(string(b))
+	want := componentXML(libexec+"/"+id+"-ibus", "/usr/share/icons/hicolor/scalable/status", libexec+"/"+id+"-update")
 	if got != want {
 		t.Fatalf("範本與 componentXML 不同：\n%s\n---\n%s", got, want)
 	}

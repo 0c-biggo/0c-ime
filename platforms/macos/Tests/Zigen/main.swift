@@ -200,7 +200,7 @@ second.blur()
 b.focus("Cangjie"); b.press("a"); b.expect("回到第一個輸入框", preedit: "日")
 b.press("Escape"); b.blur(); b.expect("回到第一個輸入框 Esc", candidates: [])
 
-let unavailable = ["Cangjie": "靈犀倉頡無法使用", "Quick": "靈犀速成無法使用", "Array": "靈犀行列無法使用", "Dayi": "靈犀大易無法使用",
+let unavailable = ["Cangjie": "靈犀倉頡無法使用", "Quick": "靈犀速成無法使用", "Array": "靈犀行列無法使用", "Dayi": "靈犀大易沒有可用的碼表，請到「靈犀字根設定」下載",
                    "Lingmi": "靈米沒有可用的碼表，請到「靈犀字根設定」匯入", "Table": "靈犀自訂碼表沒有可用的碼表，請到「靈犀字根設定」匯入"]
 func refuses(_ name: String, _ mode: String) {
     CandidatePanel.hints = []

@@ -25,3 +25,9 @@ scripts/install_renew_timer.sh
 scripts/policy_gate.py
 
 data/lm/bigram/
+
+# Dayi tables are downloaded on demand.
+**/dayi4.tsv
+**/dayi-symbols.tsv
+**/dayi.bin
+data/zigen/LICENSE-dayi.txt
