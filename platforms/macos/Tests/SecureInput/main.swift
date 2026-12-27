@@ -18,6 +18,10 @@ func on(holder: Int32?, front: Int32?, holderBundle: String? = nil, frontBundle:
 }
 let off = SecureInputWatch.Observation(secure: false)
 
+// 只有終端機記得「安全鍵盤輸入」的開關；其他 App 一律當成沒開。
+check(SecureInputPolicy.terminals == ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty"], "terminals")
+check(!SecureInputPolicy.entryEnabled("com.apple.TextEdit"), "ordinary apps have no secure keyboard entry option")
+
 // 前景 App 自己的密碼欄：記錄的 PID 就是前景 App，一直不提醒。
 do {
     var watch = SecureInputWatch()

@@ -9,7 +9,8 @@ import (
 
 // macOS 輸入法外殼的診斷計數（#266）：外殼寫在個人資料目錄的 input-method-stats.json（platforms/macos/Sources/ShellStats.swift），
 // 匯出狀態時附在 shell.input_method_stats。只有次數、時間與浮動組字（#84）用在哪些 App 的 bundle ID，沒有按鍵或文字內容。
-// secure_input 是安全輸入被背景程式卡住的次數、提醒過幾次與最近的時間（#349），不記是哪個程式；舊外殼沒有這一項。
+// secure_input 是安全輸入被背景程式卡住的次數、提醒過幾次與最近的時間（#349），以及終端機裡提示過幾次安全輸入開啟中
+// （notices，不是按鍵數），不記是哪個程式；舊外殼沒有這一項。
 // main_thread_stalls 是主執行緒上一段工作做了 0.3 秒以上的次數、最長幾毫秒、各來源（key、menu 等固定名稱）的次數與最近一次（#391）；
 // 舊外殼沒有這一項。
 // 只照抄認得的欄位，檔案太大、壞掉或不存在時不附。
@@ -54,6 +55,8 @@ func inputMethodStats(base string) map[string]any {
 			Warnings       int    `json:"warnings"`
 			LastStuckAt    string `json:"last_stuck_at"`
 			LastReleasedAt string `json:"last_released_at"`
+			Notices        int    `json:"notices"`
+			LastNoticeAt   string `json:"last_notice_at"`
 		} `json:"secure_input"`
 		MainThreadStalls *struct {
 			Count      int            `json:"count"`
@@ -89,7 +92,11 @@ func inputMethodStats(base string) map[string]any {
 	out["floating"] = map[string]any{"rescues": raw.Floating.Rescues, "fields": raw.Floating.Fields, "apps": apps}
 	if s := raw.SecureInput; s != nil {
 		secure := map[string]any{"stuck": s.Stuck, "warnings": s.Warnings}
-		for key, value := range map[string]string{"last_stuck_at": s.LastStuckAt, "last_released_at": s.LastReleasedAt} {
+		if s.Notices > 0 {
+			secure["notices"] = s.Notices
+		}
+		for key, value := range map[string]string{"last_stuck_at": s.LastStuckAt, "last_released_at": s.LastReleasedAt,
+			"last_notice_at": s.LastNoticeAt} {
 			if value != "" {
 				secure[key] = value
 			}

@@ -214,13 +214,16 @@ do {
     check(floating["rescues"] as? Int == ShellStats.maxApps + 6 && floating["fields"] as? Int == 1, "floating counts")
     check(apps.count == ShellStats.maxApps && apps["app.0"] == 2 && apps["unknown"] == nil, "at most \(ShellStats.maxApps) apps are kept")
     let quiet = object["secure_input"] as! [String: Any]
-    check(quiet["stuck"] as? Int == 0 && quiet["warnings"] as? Int == 0 && quiet["last_stuck_at"] == nil, "no secure input incidents yet")
+    check(quiet["stuck"] as? Int == 0 && quiet["warnings"] as? Int == 0 && quiet["last_stuck_at"] == nil &&
+          quiet["notices"] as? Int == 0 && quiet["last_notice_at"] == nil, "no secure input incidents yet")
     // 安全輸入卡住（#349）：立即寫入，只有次數與時間。
     clock.addTimeInterval(60)
     stats.noteSecureInputStuck(warned: true)
     clock.addTimeInterval(120)
     stats.noteSecureInputReleased()
     clock.addTimeInterval(60)
+    stats.noteSecureInputNotice()
+    stats.noteSecureInputNotice()
     stats.noteSecureInputStuck(warned: false)
     stats.writer.sync {}
     let after = try JSONSerialization.jsonObject(with: Data(contentsOf: path)) as! [String: Any]
@@ -228,6 +231,8 @@ do {
     check(secure["stuck"] as? Int == 2 && secure["warnings"] as? Int == 1, "secure input counts \(secure)")
     check(secure["last_stuck_at"] as? String == "2027-01-15T09:04:30Z" && secure["last_released_at"] as? String == "2027-01-15T09:03:30Z",
           "secure input times \(secure)")
+    check(secure["notices"] as? Int == 2 && secure["last_notice_at"] as? String == "2027-01-15T09:04:30Z",
+          "secure input notices \(secure)")
 }
 
 // 主執行緒停頓（#391）：0.3 秒以上才記，次數、最長、各來源與最近一次；合併寫入。
