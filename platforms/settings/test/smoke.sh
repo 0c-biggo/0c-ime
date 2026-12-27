@@ -3,6 +3,7 @@
 # 逐頁截圖，並用鍵盤實際切換一個開關，核對「畫面 → Rust → 0c-update → settings.json → 引擎交接」整條路徑。
 # 由 scripts/test_settings_ui.py 在建置容器內執行；需要 SETTINGS_BIN、UPDATE_BIN、SERVER_BIN、DATA、OUT。
 # PRODUCT=zigen 是靈犀字根的 0c-zigen-settings（#433）：共用這裡的函式，只跑 zigen.sh。
+# PRODUCT=shared 是兩套共用的執行檔（cargo feature shared）：只跑 shared.sh，需要的變數寫在那裡。
 set -u
 if [ "${PRODUCT:-zhuyin}" = zigen ]; then
   TITLE=靈犀字根設定 DATA_DIR=.local/share/0c-zigen SETTINGS_DIR=.local/share/0c-zigen ENGINE_SOCKET=0c-zigen/0c-zigen.sock
@@ -147,6 +148,7 @@ finish() {
   exit $fail
 }
 if [ "${PRODUCT:-zhuyin}" = zigen ]; then . "$(dirname "$0")/zigen.sh"; finish; fi
+if [ "${PRODUCT:-zhuyin}" = shared ]; then . "$(dirname "$0")/shared.sh"; finish; fi
 
 # SMOKE_ONLY=main／vocab／models／styles／scroll／personal／update／help／search：只跑「我的詞彙」（vocab.sh）、「模型」（models.sh）等其中一部分，開發時省時間。
 if [ "${SMOKE_ONLY:-main}" = main ]; then

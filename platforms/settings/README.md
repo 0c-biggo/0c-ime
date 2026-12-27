@@ -14,6 +14,15 @@
 | `features` | 頁面有沒有：靈犀字根的「我的詞彙」可管理補全詞和清除學習紀錄，沒有「輸入習慣」「模型」，總覽最上面多一段「輸入法」（加入、移除與匯入碼表） |
 | `icons/zigen/`、`ui/icon-zigen.png` | `scripts/make_zigen_icons.py` 由靈犀注音的圖示換底色產生（深赭紅 `#8f3d22`），畫面的主色也換成同一色（`ui/app.css`） |
 
+### 兩套共用一個設定程式
+
+系統套件可以改用 cargo feature `shared`（Linux）：一個執行檔、一個視窗。兩套要一起建置、版本相同；官網的兩套各自更新，仍然分開建。
+
+- 一開始顯示哪一套看啟動時的檔名：`0c-zigen-settings` 是靈犀字根，`0c-settings` 是靈犀注音；那一套沒裝就顯示另一套。已經開著時以另一個檔名啟動，會在原來的視窗切過去。
+- 第二個檔名用硬連結，`0c-update open-settings` 不啟動符號連結。`ZC_SYSTEM_LIBEXECDIR` 給靈犀注音的位置，靈犀字根用旁邊的 `0c-zigen`。
+- 兩套的 `0c-update` 都找得到時，左上角的品牌換成「注音｜字根」；只裝一套時畫面跟分開建的一樣。切換留在同一頁，另一套沒有那一頁就開總覽。Rust 的 `select_product` 換好之後重新載入視窗（網址的 `product` 與 `switch=1`）。
+- 匯入碼表時不能切換，會顯示原因。每個指令帶上畫面的 `product`，切換當下舊畫面送來的指令不執行，不會改到另一套的設定。
+
 官網的設定說明與更新紀錄都是靈犀注音的，所以靈犀字根不顯示「說明」與「完整更新紀錄」連結（`product.js` 的 `guide`）。
 
 不同產品的畫面由 `test/product_page_test.py` 驗證（Chromium 與 WebKit，資料來自兩套真的更新器）；真的 WebView 用 `python3 scripts/test_settings_ui.py --product zigen --settings <輸出>/0c-zigen-settings --out <目錄>`，跑 `test/zigen.sh`。

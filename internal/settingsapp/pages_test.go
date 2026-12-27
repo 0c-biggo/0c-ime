@@ -66,10 +66,11 @@ func TestPageNamesMatchTheSettingsApp(t *testing.T) {
 // product.rs 的兩份名稱要和 internal/product 相同；這裡核對這次建置的那一份（靈犀字根由 zigen_test.go 呼叫）。
 func checkRustProduct(t *testing.T, half string) {
 	t.Helper()
-	want := map[string]string{"ID": product.ID, "NAME": product.Name, "SETTINGS": product.Settings, "SETTINGS_ID": product.SettingsID,
-		"LINUX_DATA": product.LinuxData, "MAC_APP": product.MacApp, "WINDOWS_DATA": product.WindowsData}
+	want := map[string]string{"id": product.ID, "name": product.Name, "settings": product.Settings, "settings_id": product.SettingsID,
+		"linux_data": product.LinuxData, "mac_app": product.MacApp, "windows_data": product.WindowsData}
 	got := map[string]string{}
-	for _, m := range regexp.MustCompile(`pub const (\w+): &str = "(.*)";`).FindAllStringSubmatch(half, -1) {
+	fields, _, _ := strings.Cut(half, "\n};")
+	for _, m := range regexp.MustCompile(`(?m)^    (\w+): "(.*)",$`).FindAllStringSubmatch(fields, -1) {
 		got[m[1]] = m[2]
 	}
 	if !maps.Equal(got, want) {
@@ -83,9 +84,10 @@ func rustProducts(t *testing.T) (zhuyin, zigen string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	zhuyin, zigen, ok := strings.Cut(string(b), `#[cfg(feature = "zigen")]`)
-	if !ok {
-		t.Fatal("product.rs 沒有靈犀字根的名稱")
+	_, zhuyin, ok := strings.Cut(string(b), "static ZHUYIN: Product = Product {")
+	_, zigen, ok2 := strings.Cut(string(b), "static ZIGEN: Product = Product {")
+	if !ok || !ok2 {
+		t.Fatal("product.rs 沒有兩套的名稱")
 	}
 	return zhuyin, zigen
 }

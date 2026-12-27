@@ -11,10 +11,12 @@ mod tables;
 mod updater;
 mod watch;
 
+use product::Product;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::ipc::InvokeBody;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// 建置腳本放進來的完整版本；直接 cargo 建的是 Cargo.toml 的版本。
@@ -28,8 +30,8 @@ static WINDOWS: AtomicU32 = AtomicU32::new(0);
 /// 開一個設定視窗，開在指定的頁面（網址參數 ?page=，已過白名單）。標籤 main-N 符合 capability 的 `main-*`。
 fn open_window(app: &AppHandle, page: &'static str) -> tauri::Result<()> {
     let label = format!("main-{}", WINDOWS.fetch_add(1, Ordering::Relaxed));
-    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html?page={page}").into()))
-        .title(product::SETTINGS)
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html?{}", product::query(page, both_installed())).into()))
+        .title(product::get().settings)
         .initialization_script(product::script())
         .inner_size(960.0, 680.0)
         .min_inner_size(640.0, 480.0)
@@ -38,10 +40,41 @@ fn open_window(app: &AppHandle, page: &'static str) -> tauri::Result<()> {
     // WebView2 的使用者資料夾放在個人資料目錄內，不另外在 LOCALAPPDATA 留一個以 identifier 命名的目錄。
     #[cfg(windows)]
     let builder = match std::env::var_os("LOCALAPPDATA") {
-        Some(base) => builder.data_directory(PathBuf::from(base).join(product::WINDOWS_DATA).join("settings-webview")),
+        Some(base) => builder.data_directory(PathBuf::from(base).join(product::get().windows_data).join("settings-webview")),
         None => builder,
     };
-    builder.build().map(|_| ())
+    let window = builder.build()?;
+    dress(&window);
+    Ok(())
+}
+
+/// 視窗的名稱與圖示照現在這一套。
+fn dress(window: &WebviewWindow) {
+    let _ = window.set_title(product::get().settings);
+    #[cfg(feature = "shared")]
+    let _ = window.set_icon(product::icon());
+}
+
+/// 換成另一套（只有 feature `shared`）。匯入碼表時不換：換了就看不到它的進度與結果。
+fn select_other(app: &AppHandle, target: &'static Product) -> Result<(), String> {
+    if app.state::<tables::Import>().running() {
+        return Err(format!("碼表還在匯入，完成後才能切換到{}。", target.name));
+    }
+    updater_of(target)?;
+    app.state::<watch::Watcher>().stop();
+    product::select(target);
+    Ok(())
+}
+
+/// 在既有的視窗重新載入頁面，換成現在這一套。
+fn reload(app: &AppHandle, page: &str, focus: bool) -> Result<(), String> {
+    for window in app.webview_windows().into_values() {
+        dress(&window);
+        let mut url = window.url().map_err(|e| e.to_string())?;
+        url.set_query(Some(&(product::query(page, both_installed()) + if focus { "&focus=1" } else { "" })));
+        window.navigate(url).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// Wayland 的合成器不准程式自己把視窗拉到最前面（沒有 xdg-activation token），所以第二次啟動時
@@ -50,14 +83,41 @@ fn wayland_session() -> bool {
     std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland") || std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
-/// 把既有視窗帶到前面並切到要求的頁面（前端的 `navigate` 事件）。
-fn focus_and_navigate(app: &AppHandle, page: &'static str) {
+fn raise(app: &AppHandle) {
     for window in app.webview_windows().into_values() {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+/// 把既有視窗帶到前面並切到要求的頁面（前端的 `navigate` 事件）。
+fn focus_and_navigate(app: &AppHandle, page: &'static str) {
+    raise(app);
     let _ = app.emit("navigate", page);
+}
+
+/// 已經開著時又啟動了一次：聚焦既有視窗並切到要求的頁面，不開第二個。以另一套的名字啟動時也換成那一套。
+fn opened_again(app: &AppHandle, target: &'static Product, page: &'static str) {
+    let other = target.id != product::get().id;
+    if other {
+        if let Err(message) = select_other(app, target) {
+            raise(app);
+            let _ = app.emit("notice", message);
+            return;
+        }
+    }
+    let existing: Vec<_> = app.webview_windows().into_values().collect();
+    if wayland_session() && open_window(app, page).is_ok() {
+        for window in existing {
+            let _ = window.destroy(); // 新視窗已經開好，這時關掉舊的不會讓程式結束
+        }
+    } else if other {
+        let _ = reload(app, page, false);
+        raise(app);
+    } else {
+        focus_and_navigate(app, page);
+    }
 }
 
 /// macOS 加入輸入法時系統會跳出詢問，關掉後焦點有時回到別的程式，設定程式被蓋住而看不到結果。
@@ -79,33 +139,46 @@ fn system_dir(dir: &'static str) -> Option<&'static Path> {
     cfg!(target_os = "linux").then(|| Path::new(dir))
 }
 
-fn system_libexec() -> Option<&'static Path> {
-    system_dir(option_env!("ZC_SYSTEM_LIBEXECDIR").unwrap_or(if cfg!(feature = "zigen") { "/usr/libexec/0c-zigen" } else { "/usr/libexec/0c" }))
+fn system_libexec(product: &Product) -> Option<PathBuf> {
+    let dir = system_dir(option_env!("ZC_SYSTEM_LIBEXECDIR").unwrap_or(if cfg!(feature = "zigen") { "/usr/libexec/0c-zigen" } else { "/usr/libexec/0c" }))?;
+    // 兩套共用時建置只給一個位置，另一套在它旁邊。
+    Some(if cfg!(feature = "shared") { dir.with_file_name(product.id) } else { dir.to_path_buf() })
 }
 
 fn system_bin() -> Option<&'static Path> {
     system_dir(option_env!("ZC_SYSTEM_BINDIR").unwrap_or("/usr/bin"))
 }
 
-fn updater_path() -> Result<PathBuf, String> {
+fn updater_of(product: &Product) -> Result<PathBuf, String> {
     let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    // ZC_UPDATER 是啟動這個程式的那一個 0c-update，只屬於啟動時的那一套。
+    let started = product::by_program(std::env::args().next().as_ref());
     updater::find_updater(
-        std::env::var("ZC_UPDATER").ok().as_deref(),
+        product,
+        std::env::var("ZC_UPDATER").ok().filter(|_| product.id == started.id).as_deref(),
         std::env::current_exe().ok().as_deref(),
         home().as_deref(),
         local_app_data.as_deref(),
-        system_libexec(),
+        system_libexec(product).as_deref(),
     )
 }
 
-/// 在背景執行緒呼叫 0c-update，避免卡住視窗。
+fn updater_path() -> Result<PathBuf, String> {
+    updater_of(product::get())
+}
+
+/// 這個執行檔的兩套都裝了，可以在視窗裡切換。
+fn both_installed() -> bool {
+    let products = product::all();
+    products.len() > 1 && products.into_iter().all(|p| updater_of(p).is_ok())
+}
+
+/// 在背景執行緒呼叫 0c-update，避免卡住視窗。用哪一套的 0c-update 在收到指令時就決定，之後切換不影響它。
 async fn call(args: Vec<String>, timeout_secs: u64) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let path = updater_path()?;
-        updater::run_blocking(&path, &args, Duration::from_secs(timeout_secs))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    let path = updater_path()?;
+    tauri::async_runtime::spawn_blocking(move || updater::run_blocking(&path, &args, Duration::from_secs(timeout_secs)))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn args(items: &[&str]) -> Vec<String> {
@@ -180,8 +253,8 @@ async fn profile_command(action: String, id: String, name: Option<String>) -> Re
 #[tauri::command]
 async fn vocab_request(request: Value) -> Result<Value, String> {
     let body = updater::vocab_request_body(&request)?;
+    let path = updater_path()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let path = updater_path()?;
         updater::run_with_input(&path, &args(&["vocab", "request"]), Some(body), Duration::from_secs(45))
     })
     .await
@@ -265,7 +338,8 @@ async fn tables_command(delete: Option<String>) -> Result<Value, String> {
 async fn import_table(app: AppHandle, kind: String, source: String, value: Option<String>) -> Result<Value, String> {
     let (command, timeout) = updater::table_import_args(&kind, &source, value.as_deref())?;
     let worker = app.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || worker.state::<tables::Import>().run(&updater_path()?, &command, Duration::from_secs(timeout)))
+    let path = updater_path()?;
+    let result = tauri::async_runtime::spawn_blocking(move || worker.state::<tables::Import>().run(&path, &command, Duration::from_secs(timeout)))
         .await
         .map_err(|e| e.to_string())?;
     // 有 input_methods 代表這次也加入了輸入法、系統問過；只換碼表時不搶焦點，下載期間使用者可能在別處打字。
@@ -284,6 +358,24 @@ fn cancel_import(import: State<'_, tables::Import>) {
 #[tauri::command]
 async fn pick_table_file(window: WebviewWindow, kind: String) -> Result<Option<String>, String> {
     tables::pick_file(window, &kind).await
+}
+
+/// 切換成另一套輸入法的設定（feature `shared`，兩套都裝了才有）。page 是現在的頁面，那一套沒有的話畫面開總覽；
+/// focus：用鍵盤按的，重新載入後焦點留在切換上。
+#[tauri::command]
+fn select_product(app: AppHandle, id: String, page: String, focus: bool) -> Result<(), String> {
+    let target = product::all().into_iter().find(|p| p.id == id).ok_or("沒有這一套輸入法")?;
+    let page = updater::page_from_args(&["--page".to_string(), page]);
+    select_other(&app, target)?;
+    reload(&app, page, focus)
+}
+
+/// 切換後、頁面還沒重新載入之前，舊的畫面送來的指令不能套用到另一套的設定上：前端在每個指令帶上 product，不同就不執行。
+fn from_other_product(body: &InvokeBody) -> bool {
+    match body {
+        InvokeBody::Json(value) => value.get("product").and_then(Value::as_str).is_some_and(|id| id != product::get().id),
+        InvokeBody::Raw(_) => false,
+    }
 }
 
 /// 用系統瀏覽器開外部網址：「模型」頁的 Hugging Face 連結、設定項目的「說明」連結（官網的設定說明頁，#362）、
@@ -397,30 +489,32 @@ fn main() {
     linux_graphics_workaround();
     let argv: Vec<String> = std::env::args().collect();
     let page = updater::page_from_args(&argv);
+    // 照啟動時的檔名；那一套沒裝就看另一套。都沒裝時維持原樣，畫面會說找不到更新器。
+    let started = product::by_program(argv.first());
+    let installed = |p: &&'static Product| updater_of(p).is_ok();
+    product::select(std::iter::once(started).chain(product::all()).find(installed).unwrap_or(started));
+    let handler: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
+        app_info, get_status, get_settings, set_settings, check_update, download_update, install_update, export_summary,
+        profile_command, vocab_request, export_vocab, api_command, vocab_watch, vocab_unwatch, models_command, open_url,
+        personal_command, set_update_mode, update_notes, input_methods,
+        tables_command, import_table, cancel_import, pick_table_file, select_product
+    ];
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu_mac::menu);
     builder
-        // 已經開著就聚焦既有視窗並切到要求的頁面，不開第二個。
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let page = updater::page_from_args(&args);
-            let existing: Vec<_> = app.webview_windows().into_values().collect();
-            if wayland_session() && open_window(app, page).is_ok() {
-                for window in existing {
-                    let _ = window.destroy(); // 新視窗已經開好，這時關掉舊的不會讓程式結束
-                }
-                return;
-            }
-            focus_and_navigate(app, page);
+            opened_again(app, product::by_program(args.first()), updater::page_from_args(&args));
         }))
         .manage(watch::Watcher::default())
         .manage(tables::Import::default())
-        .invoke_handler(tauri::generate_handler![
-            app_info, get_status, get_settings, set_settings, check_update, download_update, install_update, export_summary,
-            profile_command, vocab_request, export_vocab, api_command, vocab_watch, vocab_unwatch, models_command, open_url,
-            personal_command, set_update_mode, update_notes, input_methods,
-            tables_command, import_table, cancel_import, pick_table_file
-        ])
+        .invoke_handler(move |invoke| {
+            if from_other_product(invoke.message.payload()) {
+                invoke.resolver.reject(format!("已經切換到{}。", product::get().name));
+                return true;
+            }
+            handler(invoke)
+        })
         .setup(move |app| {
             open_window(app.handle(), page)?;
             // macOS：已開著時 0c-update 以 Darwin 通知要求切頁（open 的參數到不了既有的行程）。
@@ -432,7 +526,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .unwrap_or_else(|error| panic!("{}無法啟動: {error:?}", product::SETTINGS))
+        .unwrap_or_else(|error| panic!("{}無法啟動: {error:?}", product::get().settings))
         .run(|app, event| {
             // 程式結束時一併結束 watch 與還沒完成的匯入，不留下執行中的 0c-update。
             if let RunEvent::Exit = event {

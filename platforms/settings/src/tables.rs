@@ -35,6 +35,10 @@ impl Import {
         result
     }
 
+    pub fn running(&self) -> bool {
+        self.slot().is_some()
+    }
+
     pub fn cancel(&self) {
         if let Some(cancel) = self.slot().as_ref() {
             cancel.store(true, Ordering::SeqCst);

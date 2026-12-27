@@ -41,8 +41,9 @@ class ProductTests:
         cls.docs = {product: documents(product) for product in ("zhuyin", "zigen")}
         super().setUpClass()
 
-    def open_product(self, product, page="overview", missing=False, tables=False, kinds=None):
-        """tables: an updater with features.tables (#463); without it only 倉頡 and 速成 are listed. kinds: what it reports."""
+    def open_product(self, product, page="overview", missing=False, tables=False, kinds=None, switch=False):
+        """tables: an updater with features.tables (#463); without it only 倉頡 and 速成 are listed. kinds: what it reports.
+        switch: both products are installed and share this program."""
         settings, status = json.loads(json.dumps(self.docs[product]))
         for doc in (settings, status):
             doc["features"].pop("tables", None)
@@ -69,6 +70,8 @@ class ProductTests:
           const docs = %s;
           window.__TAURI__ = {core: {invoke: async (command, args) => {
             window.testCommands.push(command);
+            (window.testArgs ||= []).push([command, args]);
+            if (command === 'select_product') { if (window.testBlocked) throw window.testBlocked; return null; }
             if (command === 'app_info') return {platform: 'linux/x86_64', version: '0.1.0'};
             if (command in docs) return structuredClone(docs[command]);
             if (command === 'vocab_request') {
@@ -84,7 +87,7 @@ class ProductTests:
           }}, event: {listen: async () => () => {}}};
         """ % (json.dumps(settings["product"], ensure_ascii=False), json.dumps({} if missing else {
             "get_settings": settings, "get_status": status, "input_methods": methods, "tables_command": imported, "update_notes": {"schema": 1, "ok": True, "notes": None}}, ensure_ascii=False)))
-        self.page.goto(f"http://127.0.0.1:{self.server.server_port}/index.html?page={page}")
+        self.page.goto(f"http://127.0.0.1:{self.server.server_port}/index.html?page={page}" + (f"&product={settings['product']['id']}&switch=1" if switch else ""))
         self.page.locator("main > .page:not([hidden]) :is(.card, .notice)").first.wait_for(state="attached")
         self.page.wait_for_function("window.testCommands.includes('app_info')")
         self.page.wait_for_timeout(100)
@@ -280,6 +283,54 @@ class ProductTests:
         self.page.locator(".nav[data-page=overview]").click()
         self.assertNotIn("input_methods", self.js("window.testCommands"))
         self.assertEqual(self.js("document.title"), "靈犀注音設定")
+
+    def test_switch_is_there_only_when_both_are_installed(self):
+        for product, name in (("zhuyin", "靈犀注音"), ("zigen", "靈犀字根")):
+            self.open_product(product)
+            self.assertEqual(self.js("['.brand', '.products'].map((s) => document.querySelector(s).offsetHeight > 0)"), [True, False], product)
+            self.assertEqual(self.page.locator(".brand").inner_text().strip(), name)
+            self.assertNotIn("product", [key for _, args in self.js("window.testArgs") for key in (args or {})])
+            self.open_product(product, switch=True)
+            self.assertEqual(self.js("['.brand', '.products'].map((s) => document.querySelector(s).offsetHeight > 0)"), [False, True], product)
+            self.assertEqual(self.js("Array.from(document.querySelectorAll('.product')).map((b) => [b.textContent, b.getAttribute('aria-pressed')])"),
+                             [["注音", str(product == "zhuyin").lower()], ["字根", str(product == "zigen").lower()]])
+            self.assertEqual(self.errors, [])
+
+    def test_switch_keeps_the_page_and_names_the_product_of_every_command(self):
+        self.open_product("zhuyin", "keyboard", switch=True)
+        self.page.get_by_role("button", name="注音", exact=True).click()  # the current one: nothing to do
+        self.page.get_by_role("button", name="字根", exact=True).click()
+        self.page.wait_for_timeout(50)
+        self.page.get_by_role("button", name="字根", exact=True).click()  # already switching
+        calls = self.js("window.testArgs")
+        self.assertEqual([args for command, args in calls if command == "select_product"], [{"id": "0c-zigen", "page": "keyboard", "focus": False, "product": "0c"}])
+        self.assertEqual({(args or {}).get("product") for _, args in calls}, {"0c"})
+        self.assertEqual(self.errors, [])
+
+    def test_switch_says_why_it_cannot(self):
+        self.open_product("zigen", switch=True)
+        self.js("window.testBlocked = '碼表還在匯入，完成後才能切換到靈犀注音。'")
+        for _ in range(2):  # and can be tried again
+            self.page.get_by_role("button", name="注音", exact=True).click()
+            self.page.get_by_text("碼表還在匯入，完成後才能切換到靈犀注音。").wait_for()
+        self.assertEqual(self.js("window.testCommands.filter((c) => c === 'select_product').length"), 2)
+        self.assertEqual(self.errors, [])
+
+    def test_switch_by_keyboard_keeps_the_focus(self):
+        self.open_product("zhuyin", switch=True)
+        self.page.keyboard.press("Tab")
+        self.page.keyboard.press("Tab")
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_timeout(50)
+        self.assertEqual([args["focus"] for command, args in self.js("window.testArgs") if command == "select_product"], [True])
+        self.page.goto(self.page.url + "&focus=1")  # the program loads the page again
+        self.page.wait_for_function("document.activeElement.getAttribute('aria-pressed') === 'true'")
+
+    def test_switch_fits_the_smallest_window(self):
+        self.open_product("zigen", switch=True)
+        self.page.set_viewport_size({"width": 640, "height": 480})
+        self.assertEqual(self.js("document.documentElement.scrollWidth <= innerWidth"), True)
+        self.assertEqual(self.js("Array.from(document.querySelectorAll('.product')).every((b) => b.scrollWidth <= b.clientWidth)"), True)
 
 
 class ChromiumProductTest(ProductTests, base.PageTests, unittest.TestCase):
