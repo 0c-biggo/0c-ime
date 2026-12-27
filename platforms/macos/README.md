@@ -79,7 +79,7 @@ tar -xzf 0c-<版本>-macos-arm64-preview.tar.gz && cd 0c-<版本>-macos-arm64-pr
 
 ```sh
 ./0c-update rollback     # 換回上一個 App（含原型）；目前的 App 移入備份，可再次 rollback 撤回
-./0c-update uninstall    # App 移入備份；個人詞庫、設定與備份保留
+./0c-update uninstall    # App 移入備份；個人詞庫、設定與備份保留。固定路徑的 0c-update 一併移除，要用安裝包或備份裡的那一支 rollback
 ./0c-update settings     # 神經選字、補標點、前文設定；set 切換
 ```
 

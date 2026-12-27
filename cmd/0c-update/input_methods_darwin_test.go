@@ -102,6 +102,72 @@ func TestMenuReloadsAfterReinstall(t *testing.T) {
 	}
 }
 
+// 解除安裝後以 rollback 裝回來：沒有目前的 App 移入備份，用放回來的那一份啟用；排程、穩定副本照完整安裝補回，選單重讀一次。
+func TestRollbackAfterUninstall(t *testing.T) {
+	if product.Zigen {
+		t.Skip("測試用的套件只有靈犀注音的")
+	}
+	t.Setenv("HOME", t.TempDir())
+	calls := filepath.Join(t.TempDir(), "calls")
+	var register []string
+	reloads, installs, updater := 0, 0, ""
+	saved := []any{reloadInputMenu, directAfterInstall, runLSRegister, bundleUpdater}
+	t.Cleanup(func() {
+		reloadInputMenu, directAfterInstall = saved[0].(func() error), saved[1].(func())
+		runLSRegister, bundleUpdater = saved[2].(func(...string) bool), saved[3].(string)
+	})
+	reloadInputMenu = func() error { reloads++; return nil }
+	directAfterInstall = func() { installs++; updater = bundleUpdater }
+	runLSRegister = func(args ...string) bool { register = append(register, args[len(args)-1]); return true }
+
+	for _, version := range []string{"0.9.8", "0.9.9"} {
+		bundle := macLauncherBundle(t, version)
+		tool := filepath.Join(update.MacApp, "Contents/MacOS/0c")
+		if err := os.WriteFile(filepath.Join(bundle, tool), []byte("#!/bin/sh\necho \"$@\" >> '"+calls+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(bundle, tool), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var release update.Release
+		b, _ := os.ReadFile(filepath.Join(bundle, "release.json"))
+		if err := json.Unmarshal(b, &release); err != nil {
+			t.Fatal(err)
+		}
+		release.Files[tool], _ = update.Hash(filepath.Join(bundle, tool))
+		b, _ = json.Marshal(release)
+		if err := os.WriteFile(filepath.Join(bundle, "release.json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := update.InstallMac(bundle, "arm64", paths()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	activate := "--activate-input-source " + installedApp()
+	if err := rollback("", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(calls); !strings.Contains(string(b), activate) || reloads != 0 || installs != 0 {
+		t.Fatalf("一般的回復：呼叫 %q，重載選單 %d 次，重建排程 %d 次", b, reloads, installs)
+	}
+	os.Remove(calls)
+	if _, err := update.UninstallMac(paths()); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollback("", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(calls); !strings.Contains(string(b), activate) {
+		t.Errorf("沒有啟用放回來的 App：%q", b)
+	}
+	if want := filepath.Join(installedApp(), "Contents/MacOS/0c-update"); reloads != 1 || installs != 1 || updater != want {
+		t.Errorf("重載選單 %d 次，重建排程 %d 次，更新器 %q", reloads, installs, updater)
+	}
+	if !slices.Contains(register, installedApp()) {
+		t.Errorf("沒有登記放回來的 App：%q", register)
+	}
+}
+
 // 更新前就在執行的輸入法程式不認得 0.9.8 沒有的種類：加入前先換成新版，正選著靈犀字根也換；有組字時不換，請使用者重新登入。
 func TestAddReplacesOldShell(t *testing.T) {
 	fakeInputMethodApp(t, listScript+`[ "$1" = --add-input-method ] && echo '{"added":true,"settings_open":false}'`)

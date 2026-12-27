@@ -312,12 +312,16 @@ func rollback(_ string, restoreUser bool) error {
 		}
 	}
 	// 回復後的 App 可能是舊名稱 Zuin.app（不同的輸入來源）：用剛移入備份的新版工具切換。
+	// 解除安裝之後沒有目前的 App 移入備份，用放回來的那一份。
 	relogin := false
 	if r.App != "" {
-		if tool := update.MacShell(filepath.Join(r.Backup, update.MacApp)); fileExists(tool) {
+		from := filepath.Join(r.Backup, update.MacApp)
+		if removed {
+			from = r.App
+		}
+		if tool := update.MacShell(from); fileExists(tool) {
 			if err = activateInputSource(tool, r.App); err == nil {
 				clearInputSource(basePath())
-				showRestoredMethods(removed)
 			} else {
 				relogin = true
 				markRelogin(basePath())
@@ -330,6 +334,14 @@ func rollback(_ string, restoreUser bool) error {
 	forgetBackupApps()
 	registerInstalledApp(r.App)
 	ensureSettingsEntry()
+	if removed && r.App != "" {
+		// 解除安裝移除了穩定副本與自動更新排程，照完整安裝補回來。執行中的更新器可能就在剛搬走的備份裡，改用放回來的 App 內附的。
+		if u := filepath.Join(r.App, "Contents/MacOS", product.ID+"-update"); fileExists(u) {
+			bundleUpdater = u
+		}
+		directAfterInstall()
+		showRestoredMethods(removed)
+	}
 	if r.Changed != nil {
 		fmt.Printf("回復前的 App 有檔案被改動或缺少（%v），已照常移入備份。\n", r.Changed)
 	}
@@ -381,7 +393,7 @@ func uninstall() error {
 	// 移入備份的 App 仍在執行：停手後結束，不留在背景跑到登出（#170）。
 	stopUI(uiWaitInstall)
 	os.Remove(reloginMarker(basePath()))
-	fmt.Println("已移除" + product.Name + " App（移入備份，可用 rollback 恢復）；請在選單列的輸入方式改用其他輸入法。" + macKeptRemoved + "保留。")
+	fmt.Println("已移除" + product.Name + " App；請在選單列的輸入方式改用其他輸入法。" + macKeptRemoved + "保留，重新安裝就能接著使用。")
 	// 選單列一直顯示它啟動時讀到的清單，移除的輸入法還在上面但點了沒反應，登出才消失。
 	if err := reloadInputMenu(); err != nil {
 		fmt.Println("選單列若還列著" + product.Name + "的輸入法，登出再登入就會消失。")

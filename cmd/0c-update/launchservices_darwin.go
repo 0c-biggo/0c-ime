@@ -39,7 +39,8 @@ func backupBundles(dir string) []string {
 // runLSRegister 的最後一個參數是 App 路徑。backups 是符號連結時（例如移到外接磁碟），LaunchServices
 // 可能記著解析後的路徑，也可能記著搬移前的連結路徑；兩個都送，連結路徑掃不到時的錯誤（-10814）忽略。
 // 任一路徑成功即回傳 true；沒有 lsregister 或全部失敗時回傳 false，呼叫端下次再試。
-func runLSRegister(args ...string) bool {
+// 測試替換掉，不登記這台機器的 App。
+var runLSRegister = func(args ...string) bool {
 	if _, err := os.Stat(lsregister); err != nil || len(args) == 0 {
 		return false
 	}
