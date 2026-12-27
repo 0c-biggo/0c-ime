@@ -1140,8 +1140,14 @@ window.ZcVocab = function (ctx) {
     reload();
   }
 
+  // 畫面重畫前可能連按兩次刪除。同一筆只送一次，失敗後仍可重試。
+  const removingPhrases = new Set();
   async function removePhrase(p) {
-    const r = await req({ op: 'phrase-remove', ids: [p.id] });
+    if (removingPhrases.has(p.id)) return;
+    removingPhrases.add(p.id);
+    let r;
+    try { r = await req({ op: 'phrase-remove', ids: [p.id] }); }
+    finally { removingPhrases.delete(p.id); }
     if (!r.ok) { toast(errText(r), 'error'); return; }
     v.version = r.version;
     v.phrases = r.phrases || [];
@@ -1285,8 +1291,11 @@ window.ZcVocab = function (ctx) {
     if (!el.undo) return;
     const had = el.undo.contains(document.activeElement);
     el.undo.hidden = true;
-    if (had && v.tab === 'words') el.add.focus();
-    else if (had && el.tabs[v.tab]) el.tabs[v.tab].focus();
+    if (!had) return;
+    // 字根只有自訂詞，沒有分類分頁。復原或提示到期時回到新增欄位。
+    if (ctx.rootWords) el.phraseInput.focus();
+    else if (v.tab === 'words') el.add.focus();
+    else if (el.tabs[v.tab]) el.tabs[v.tab].focus();
   }
 
   // ---- 讓 AI 幫你加詞 ----

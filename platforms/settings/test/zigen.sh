@@ -34,6 +34,26 @@ for page in overview mode candidates keyboard output vocab update troubleshoot a
   stop_app
 done
 
+# 字根的「我的詞彙」沒有分類分頁。刪除唯一的詞時，焦點交給「復原」，按下後必須真的把詞加回來。
+launch zigen vocab
+if window_up; then
+  ready
+  tabs $((NAV + 3)) # 新增欄位、加入、刪除（唯一一筆的上下移按鈕停用）
+  xdotool key Return
+  zigen_words_contain() { run_update zigen vocab list -json | grep -q "$1"; }
+  check "刪除自訂詞" wait_for 4 zigen_words_contain '"count":0'
+  # 引擎已刪除、watch 已通知時，焦點仍可能停在「刪除」。等視窗下方中央出現深色的復原提示再按 Enter。
+  undo_window=$(app_window)
+  undo_visible() {
+    [ -n "$undo_window" ] && [ "$(import -window "$undo_window" -gravity South -crop 160x30+0+35 +repage -colorspace Gray -format '%[fx:mean<0.6]' info:)" = 1 ]
+  }
+  check "畫面出現復原提示" wait_for 4 undo_visible
+  window_shot zigen-vocab-undo
+  xdotool key Return
+  check "復原刪除的自訂詞" wait_for 10 zigen_words_contain 靈犀科技
+else bad "vocab 視窗沒有出現"; cat /tmp/app-zigen.log; fi
+stop_app
+
 # ---- 總覽第二顆「加入」：真的更新器把速成寫進 Fcitx5 的輸入法清單 ----
 launch zigen overview
 if window_up; then

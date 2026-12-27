@@ -70,6 +70,20 @@ func aloneIn(root registry.Key, path string, profiles map[string]bool) (bool, er
 // keyboardName 是語言子機碼裡代表鍵盤的值名稱：「0404:{CLSID}{profile}」或「0409:00000409」。其他的值是語言自己的設定。
 var keyboardName = regexp.MustCompile(`^[0-9A-F]{4}:`)
 
+// Languages 有時只寫 zh-TW，但 InstallLayoutOrTip 和 Get-WinUserLanguageList 都用 zh-Hant-TW
+// 的子機碼。即使有同名的 zh-TW 子機碼，裡面的舊鍵盤也不算。香港、澳門亦同。
+func keyboardLanguageKey(tag string) string {
+	switch strings.ToUpper(tag) {
+	case "ZH-TW":
+		return "zh-Hant-TW"
+	case "ZH-HK":
+		return "zh-Hant-HK"
+	case "ZH-MO":
+		return "zh-Hant-MO"
+	}
+	return tag
+}
+
 // keyboardsIn 是清單裡各語言的鍵盤，名稱一律轉成大寫。
 func keyboardsIn(root registry.Key, path string) (map[string][]string, error) {
 	fail := func(err error) (map[string][]string, error) {
@@ -86,7 +100,7 @@ func keyboardsIn(root registry.Key, path string) (map[string][]string, error) {
 	}
 	out := map[string][]string{}
 	for _, language := range languages {
-		key, err := registry.OpenKey(root, path+`\`+language, registry.QUERY_VALUE)
+		key, err := registry.OpenKey(root, path+`\`+keyboardLanguageKey(language), registry.QUERY_VALUE)
 		if errors.Is(err, registry.ErrNotExist) { // 沒有自己的輸入法設定的語言
 			continue
 		}
