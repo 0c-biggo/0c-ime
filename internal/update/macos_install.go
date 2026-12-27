@@ -444,9 +444,7 @@ func InstallMac(bundle, arch string, p MacPaths) (app string, changed error, err
 	}
 	if product.Zigen && current != nil && current.Active {
 		old := filepath.Join(p.appNamed(current.appName()), "Contents", "Resources", "data")
-		if err := zigen.PreserveDayi(p.Support, old, filepath.Join(staged, "Contents", "Resources", "data")); err != nil {
-			return "", nil, err
-		}
+		zigen.PreserveDayi(p.Support, old, filepath.Join(staged, "Contents", "Resources", "data"))
 	}
 	dir, previous, err := newMacBackup(p, current)
 	if err != nil {

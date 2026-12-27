@@ -281,6 +281,8 @@ GOBUILDFLAGS ?= -trimpath
 VERSION      ?= $(shell git describe --tags --match 'v[0-9]*' 2>/dev/null | sed 's/^v//')
 # 字典：0c-ime 原始碼 tarball 的 assets/data（make assets）；也可指向套件或 0c-compile 的輸出。
 DATA         ?= assets/data
+# 發行版把字典獨立打包時使用 INSTALL_DATA=0。
+INSTALL_DATA ?= 1
 FCITX5       ?= 1
 IBUS         ?= 1
 SETTINGS     ?= 1
@@ -380,7 +382,16 @@ install-dayi-download:
 	$(call install_template,platforms/linux-system/0c-zigen-dayi.desktop.in,$(DATAROOTDIR)/applications/0c-zigen-dayi.desktop,'s|@LIBEXECDIR@|$(ZC_LIBEXEC)|g')
 
 install: check-version
+ifneq ($(INSTALL_DATA),0)
 	@test -f '$(DATA)/manifest.json' || { echo '找不到字典 $(DATA)/manifest.json；以 DATA=<字典目錄> 指定（0c-ime 原始碼 tarball 在 assets/data）' >&2; exit 1; }
+ifeq ($(PRODUCT),zigen)
+	@for file in manifest.json quick.bin cangjie.bin array.bin; do \
+		test ! -L "$(DATA)/zigen" && test -f "$(DATA)/zigen/$$file" && \
+		test -s "$(DATA)/zigen/$$file" && test ! -L "$(DATA)/zigen/$$file" || { \
+			echo "缺少字根資料 $(DATA)/zigen/$$file，請先執行 go run ./cmd/0c-zigen -data '$(DATA)'" >&2; exit 1; }; \
+	done
+endif
+endif
 	@test -x $(SYSBUILD)/0c-server $(if $(filter 1,$(NEURAL)),-a -x $(SYSBUILD)/qsel/0c-neural) || { echo '請先執行 make build（以同樣的 PREFIX 與 VERSION）' >&2; exit 1; }
 	install -Dm755 $(SYSBUILD)/0c-server $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-server
 	install -Dm755 $(SYSBUILD)/0c-update $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-update
@@ -393,6 +404,9 @@ endif
 		echo '$(ZC_UPDATE_LINK) 已是別的 0c-update（例如官網安裝），不覆蓋；系統安裝的在 $(ZC_LIBEXEC)/$(SYS_ID)-update' >&2; \
 	else install -d $(DESTDIR)$(BINDIR) && ln -sfr $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-update $(ZC_UPDATE_LINK); fi
 	$(foreach m,$(SYS_MAN),$(call install_template,platforms/linux-system/man/$(m).1.in,$(MANDIR)/man1/$(m).1,-e 's|@VERSION@|$(VERSION)|g' -e 's|@DATE@|$(MAN_DATE)|g') &&) true
+ifeq ($(INSTALL_DATA),0)
+	install -d $(DESTDIR)$(ZC_SHARE)
+else
 	@# 完整列出字典才開始逐檔原子替換，避免管線吞掉 find 的錯誤。全部成功才換 manifest.json。
 	@set -e; src='$(DATA)'; dst='$(DESTDIR)$(ZC_SHARE)/data'; \
 	list=$$(mktemp); trap 'rm -f "$$list"' EXIT; \
@@ -403,10 +417,13 @@ endif
 	done' sh "$$src" "$$dst" < "$$list"; \
 	$(call atomic_install,"$$src/manifest.json","$$dst/manifest.json",644)
 	find $(DESTDIR)$(ZC_SHARE)/data -type d -exec chmod 755 {} +
+endif
 ifeq ($(PRODUCT),)
 ifneq ($(wildcard $(PAIRING_LOCK)),)
 	install -Dm644 '$(PAIRING_LOCK)' $(DESTDIR)$(ZC_SHARE)/neural/pairing.lock.json
+ifneq ($(INSTALL_DATA),0)
 	@grep -q "$$(sha256sum '$(DATA)/manifest.json' | cut -d' ' -f1)" '$(PAIRING_LOCK)' || echo '注意：$(PAIRING_LOCK) 不是 $(DATA) 的配對清單，下載的模型不會啟用' >&2
+endif
 else
 	@echo '沒有 $(PAIRING_LOCK)，不提供下載模型（以 PAIRING_LOCK= 指定配對清單，見 scripts/pairing_lock.py）' >&2
 endif
@@ -439,6 +456,11 @@ uninstall:
 	      $(foreach m,$(SYS_METHODS),$(DESTDIR)$(DATAROOTDIR)/fcitx5/inputmethod/$(m).conf) $(DESTDIR)$(IBUS_COMPONENTDIR)/$(SYS_ID).xml \
 	      $(DESTDIR)$(DATAROOTDIR)/applications/$(SYS_ID)-settings.desktop $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/128x128/apps/$(SYS_ID)-settings.png \
 	      $(foreach i,$(SYS_ICONS),$(DESTDIR)$(DATAROOTDIR)/icons/hicolor/scalable/status/$(i).svg)
+ifeq ($(PRODUCT),zigen)
+	rm -f $(DESTDIR)$(ZC_LIBEXEC)/0c-zigen-dayi $(DESTDIR)$(DATAROOTDIR)/applications/0c-zigen-dayi.desktop
+endif
+ifneq ($(INSTALL_DATA),0)
 	rm -rf $(DESTDIR)$(ZC_SHARE)/data
+endif
 	-rmdir $(DESTDIR)$(ZC_SHARE)/neural $(DESTDIR)$(ZC_SHARE) $(DESTDIR)$(ZC_LIBEXEC) 2>/dev/null
 	-rmdir $(DESTDIR)$(DATAROOTDIR)/fcitx5/inputmethod $(DESTDIR)$(DATAROOTDIR)/fcitx5/addon 2>/dev/null # 只刪空的：install 時建了，別的套件的檔案還在就留著

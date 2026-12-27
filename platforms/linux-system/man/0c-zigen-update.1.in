@@ -31,6 +31,9 @@ Show the available input tables.
 .B tables download dayi
 Download and verify the Dayi table.
 .TP
+.B tables delete dayi
+Disable Dayi and delete its downloaded table. Bundled tables cannot be deleted.
+.TP
 .BI "tables import table \-\-file " file
 Import a custom CIN file.
 Use lingmi instead of table to import a Lingmi table.

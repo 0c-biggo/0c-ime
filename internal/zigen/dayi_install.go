@@ -27,7 +27,14 @@ func DownloadsDayi(data string) bool {
 
 // PreserveDayi 在換掉舊安裝或切換引擎之前執行。只沿用與下載版完全相同的碼表，
 // 不移動原檔（舊版回復仍要用），也不把個人目錄中的檔案列為安裝器管理的檔案。
-func PreserveDayi(base, previousData, newData string) error {
+// 無法保留時仍可在設定重新下載，不阻擋整個輸入法更新。
+func PreserveDayi(base, previousData, newData string) {
+	if err := preserveDayi(base, previousData, newData); err != nil {
+		fmt.Fprintf(os.Stderr, "%v。若使用大易，請在靈犀字根設定重新下載碼表。\n", err)
+	}
+}
+
+func preserveDayi(base, previousData, newData string) error {
 	if !DownloadsDayi(newData) {
 		return nil
 	}

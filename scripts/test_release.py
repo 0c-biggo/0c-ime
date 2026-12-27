@@ -1612,18 +1612,40 @@ Successfully verified: 0c-update.exe
         for name in ("0c-ibus", "0c-settings", "fcitx5/lib0c-zigen.so"):
             shutil.copy(build / "0c-server", build / name)
 
-        def run(target, product):
-            result = subprocess.run(["make", "-s", "-C", str(root), target, "PREFIX=/usr", "VERSION=9.8.7",
+        def run(target, product, *args, ok=True):
+            result = subprocess.run(["make", "-s", "-C", str(root), target, *args, "PREFIX=/usr", "VERSION=9.8.7",
                                      f"PRODUCT={product}", f"DESTDIR={stage}", f"SYSBUILD={build}", f"DATA={data}",
                                      "PAIRING_LOCK=/nonexistent", "FCITX5=1", "FCITX5_ADDONDIR=/usr/lib/fcitx5",
                                      "IBUS=1", "IBUS_COMPONENTDIR=/usr/share/ibus/component", "SETTINGS=1",
                                      f"SETTINGS_BIN={build}/0c-settings"], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            if ok:
+                self.assertEqual(result.returncode, 0, result.stderr)
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("go run ./cmd/0c-zigen", result.stderr)
+
+        run("install", "zigen", ok=False)
+        self.assertFalse((stage / "usr").exists())
+        shared = stage / "usr/share/0c-zigen/data/manifest.json"
+        shared.parent.mkdir(parents=True)
+        shared.write_text("data package")
+        run("install", "zigen", "INSTALL_DATA=0")
+        run("uninstall", "zigen", "INSTALL_DATA=0")
+        self.assertEqual(shared.read_text(), "data package")
+        shared.unlink()
+        (data / "zigen").mkdir()
+        for name in ("manifest.json", "quick.bin", "cangjie.bin", "array.bin"):
+            run("install", "zigen", ok=False)
+            (data / "zigen" / name).write_text(name)
 
         for first, second in (("", "zigen"), ("zigen", "")):
             run("install", first)
+            if first == "zigen":
+                run("install-dayi-download", first)
             before = self.data_snapshot(stage)
             run("install", second)
+            if second == "zigen":
+                run("install-dayi-download", second)
             usr = stage / "usr"
             for name in ("0c", "0c-zigen"):
                 self.assertTrue((usr / f"bin/{name}-update").samefile(usr / f"libexec/{name}/{name}-update"))
@@ -1633,6 +1655,9 @@ Successfully verified: 0c-update.exe
                               (usr / f"share/ibus/component/{name}.xml").read_text())
             self.assertEqual({p.stem for p in (usr / "share/fcitx5/inputmethod").glob("*.conf")},
                              {"zuin", "0c-cangjie", "0c-quick", "0c-array", "0c-dayi", "0c-lingmi", "0c-table"})
+            helper = usr / "libexec/0c-zigen/0c-zigen-dayi"
+            desktop = usr / "share/applications/0c-zigen-dayi.desktop"
+            self.assertTrue(helper.is_file() and desktop.is_file())
             run("uninstall", second)
             self.assertEqual(self.data_snapshot(stage), before)
             run("uninstall", first)

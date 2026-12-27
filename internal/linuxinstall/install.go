@@ -229,9 +229,7 @@ func Install(bundle, home string, r *Release) (string, error) {
 
 	if product.Zigen {
 		base := filepath.Join(home, managedDir)
-		if err := zigen.PreserveDayi(base, filepath.Join(base, "data"), filepath.Join(bundle, "data")); err != nil {
-			return "", err
-		}
+		zigen.PreserveDayi(base, filepath.Join(base, "data"), filepath.Join(bundle, "data"))
 	}
 	backups := filepath.Join(home, backupsDir)
 	if _, err = destination(home, backupsDir+"/placeholder"); err != nil {

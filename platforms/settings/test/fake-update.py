@@ -671,7 +671,10 @@ def tables(args):
     if args[:1] == ['delete']:
         if state.get('delete') == 'fail':
             return contract_error('刪不掉碼表檔，請稍後再試。')
-        state['tables'].pop(args[1], None)
+        if args[1] == 'dayi':
+            state['tables']['dayi'] = {'state': 'none'}
+        else:
+            state['tables'].pop(args[1], None)
         state['added'] = [kind for kind in state['added'] if kind != args[1]]
         save_methods(state)
     found = [dict({'kind': kind, 'state': 'none'}, **state['tables'].get(kind, {})) for kind in TABLE_METHOD_NAMES]

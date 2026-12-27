@@ -63,7 +63,7 @@ func tablesUsage() error {
 	kinds := strings.Join(tableKinds(), "|")
 	msg := "用法：" + product.ID + "-update tables [import " + kinds + " --file <路徑>|--url <https 網址>|--installed（只有 " + tables.KindLingmi + "）]、tables delete " + kinds
 	if dayiDownloadEnabled() {
-		msg += "、tables download dayi"
+		msg += "|dayi、tables download dayi"
 	}
 	return usageError(msg)
 }
@@ -78,7 +78,8 @@ func tablesCommand(args []string, w io.Writer) error {
 			return failJSON(w, err)
 		}
 	} else if len(args) > 0 {
-		if len(args) < 2 || !slices.Contains(tableKinds(), args[1]) {
+		deleteDayi := optionalDayi && len(args) == 2 && args[0] == "delete" && args[1] == "dayi"
+		if len(args) < 2 || (!deleteDayi && !slices.Contains(tableKinds(), args[1])) {
 			return failJSON(w, tablesUsage())
 		}
 		var err error
@@ -181,11 +182,11 @@ func deleteTable(doc *tablesDoc, base, kind string) error {
 	if note != "" {
 		doc.Note = &note
 	}
-	had := tables.Read(base, kind).State != tables.StateNone
+	_, statErr := os.Lstat(tables.Path(base, kind))
 	if err := tables.Delete(base, kind); err != nil {
 		return err
 	}
-	if had { // 引擎記憶體裡還有一份
+	if !os.IsNotExist(statErr) { // 引擎記憶體裡還有一份
 		apply := applyTablesFn(base)
 		doc.Apply = &apply
 	}
