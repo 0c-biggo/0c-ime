@@ -115,6 +115,7 @@ func install(bundle string, release *update.Release) error {
 	// Headless manual installs remain supported, but an unknown boundary
 	// cannot later be reported as verified automatic shell activation.
 	destination.SessionASID, _ = macAquaSession(ctx)
+	removed := macRemoved()
 	installed, changed, err := update.InstallMac(bundle, runtime.GOARCH, destination)
 	if err != nil {
 		return err
@@ -160,6 +161,7 @@ func install(bundle string, release *update.Release) error {
 		fmt.Println("沒有出現詢問的話，請登出再登入；登入後會自動啟用" + product.Methods + "輸入方式（系統詢問時請允許）。")
 		return nil
 	}
+	showRestoredMethods(removed)
 	if signatureChanged {
 		// 舊程式的核准還在、照常能打字；結束它之後新版要等「允許」才能用，所以留到重新登入。
 		markRelogin(basePath())
@@ -280,6 +282,7 @@ func rollback(_ string, restoreUser bool) error {
 			_, _ = agentState(app, "unregister")
 		}
 	}
+	removed := macRemoved()
 	r, err := update.RollbackMac(paths())
 	if err != nil {
 		if state == "enabled" {
@@ -314,6 +317,7 @@ func rollback(_ string, restoreUser bool) error {
 		if tool := update.MacShell(filepath.Join(r.Backup, update.MacApp)); fileExists(tool) {
 			if err = activateInputSource(tool, r.App); err == nil {
 				clearInputSource(basePath())
+				showRestoredMethods(removed)
 			} else {
 				relogin = true
 				markRelogin(basePath())

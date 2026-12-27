@@ -72,6 +72,36 @@ func TestPlatformAddInputMethod(t *testing.T) {
 	}
 }
 
+// 解除安裝時選單重讀過清單，裝回來要再讀一次；第一次安裝與一般更新不重啟。
+func TestMenuReloadsAfterReinstall(t *testing.T) {
+	fakeInputMethodApp(t, listScript)
+	reloads := 0
+	reloadInputMenu = func() error { reloads++; return nil }
+	for _, c := range []struct {
+		name, receipt string
+		want          int
+	}{
+		{"第一次安裝", "", 0},
+		{"更新", `{"active":true}`, 0},
+		{"看不懂的收據", `{`, 0},
+		{"解除安裝後重裝", `{"active":false}`, 1},
+	} {
+		os.Remove(receiptPath())
+		if c.receipt != "" {
+			if err := os.MkdirAll(filepath.Dir(receiptPath()), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(receiptPath(), []byte(c.receipt), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reloads = 0
+		if showRestoredMethods(macRemoved()); reloads != c.want {
+			t.Errorf("%s：重啟選單 %d 次，應為 %d", c.name, reloads, c.want)
+		}
+	}
+}
+
 // 更新前就在執行的輸入法程式不認得 0.9.8 沒有的種類：加入前先換成新版，正選著靈犀字根也換；有組字時不換，請使用者重新登入。
 func TestAddReplacesOldShell(t *testing.T) {
 	fakeInputMethodApp(t, listScript+`[ "$1" = --add-input-method ] && echo '{"added":true,"settings_open":false}'`)
