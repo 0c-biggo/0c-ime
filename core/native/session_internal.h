@@ -162,6 +162,7 @@ struct zc_session {
         int kind;
         bool before;
     } cycle;
+    bool root_changed, root_hint, root_hint_stale;
     bool root_failed; // 碼表沒有這個碼，而且已經按過空白
     bool root_choosing; // 按過空白，正在同碼的字裡選
     bool root_quick; // 列出的是行列的簡碼

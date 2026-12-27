@@ -2,6 +2,7 @@
 #include "lm_prob.h"
 #include "binfmt.h"
 #include "custom.h"
+#include "scalar.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -211,6 +212,25 @@ static bool begins(const zc_lm *l, size_t i, const char *head, size_t bytes) {
     return u32(l->off.data+4*(i+1))-off>=bytes && !memcmp(l->words.data+off,head,bytes);
 }
 
+static bool completion_word(const char *word, size_t len, size_t size, size_t chars) {
+    if (size<=len || size>4*NEXT_WORD) return false;
+    const char *q=word+len;
+    while (q<word+size) {
+        uint32_t c;
+        if (!zc_next_scalar(&q,word+size,&c) || !zc_is_han(c) || ++chars>NEXT_WORD) return false;
+    }
+    return true;
+}
+
+void zc_lm_completions(const zc_lm *l, const char *head, size_t len, size_t chars, zc_successor visit, void *host) {
+    if (!len || chars>=NEXT_WORD) return;
+    for (size_t i=from(l,0,head,len); i<l->uni.count && begins(l,i,head,len); ++i) {
+        size_t off=u32(l->off.data+4*i), size=u32(l->off.data+4*(i+1))-off;
+        const char *word=(const char *)l->words.data+off;
+        if (completion_word(word,len,size,chars)) visit(host,word,size,zc_lm_uni(l,(uint32_t)i));
+    }
+}
+
 typedef struct {
     zc_lm_next *items;
     size_t count, longest;
@@ -238,8 +258,16 @@ static void next_word(void *host, const char *word, size_t bytes, double p) {
     }
 }
 
-void zc_lm_weigh(const zc_lm *l, const char *left, size_t bytes, zc_lm_next *items, size_t count) {
-    size_t at[NEXT_LEFT+1], n=0;
+static double extend(const zc_lm *l, const double *p, const uint32_t *id, uint32_t w) {
+    double mass=0;
+    for (size_t j=0; j<=NEXT_WORD; ++j) if (p[j]>0)
+        mass+=p[j]*(next_bigram*zc_lm_bi(l,id[j],w)+(1-next_bigram)*zc_lm_uni(l,w));
+    return mass;
+}
+
+static size_t left_paths(const zc_lm *l, const char *left, size_t bytes, size_t *at,
+                         double p[][NEXT_WORD+1], uint32_t id[][NEXT_WORD+1]) {
+    size_t n=0;
     at[NEXT_LEFT]=bytes;
     for (size_t i=bytes; i && n<NEXT_LEFT; ) {
         do --i; while (i && ((unsigned char)left[i]&0xc0)==0x80);
@@ -247,17 +275,49 @@ void zc_lm_weigh(const zc_lm *l, const char *left, size_t bytes, zc_lm_next *ite
     }
     memmove(at,at+NEXT_LEFT-n,(n+1)*sizeof(*at));
     // 前 end 個字斷完詞、最後一個詞有 k 個字的機率。
-    double p[NEXT_LEFT+1][NEXT_WORD+1]={{0}};
-    uint32_t id[NEXT_LEFT+1][NEXT_WORD+1];
     p[0][0]=1;
     id[0][0]=zc_lm_find(l,"<s>",3);
     for (size_t end=1; end<=n; ++end) for (size_t k=1; k<=NEXT_WORD && k<=end; ++k) {
         size_t start=end-k;
         uint32_t w=id[end][k]=zc_lm_find(l,left+at[start],at[end]-at[start]);
         if (w==ZC_UNSEEN_ID && k>1) continue; // 沒有的單字也算一個詞，前文才不會斷在這裡
-        for (size_t j=0; j<=NEXT_WORD; ++j) if (p[start][j]>0)
-            p[end][k]+=p[start][j]*(next_bigram*zc_lm_bi(l,id[start][j],w)+(1-next_bigram)*zc_lm_uni(l,w));
+        p[end][k]=extend(l,p[start],id[start],w);
     }
+    return n;
+}
+
+// 逐字送出的字根沒有多字詞的讀音索引。用猜字的斷詞機率，從詞面索引找出能接完最後一個詞的建議。
+// 與「到這裡就打完了」一起比較，避免每個字都跳提示。current 是還在候選窗的字，不能截掉它的開頭。
+zc_lm_next zc_lm_complete(const zc_lm *l, const char *left, size_t bytes, size_t current) {
+    size_t at[NEXT_LEFT+1];
+    double p[NEXT_LEFT+1][NEXT_WORD+1]={{0}};
+    uint32_t id[NEXT_LEFT+1][NEXT_WORD+1];
+    size_t n=left_paths(l,left,bytes,at,p,id);
+    zc_lm_next best={0};
+    double total=0;
+    for (size_t k=1; k<=NEXT_WORD; ++k) total+=p[n][k];
+    for (size_t start=n>=NEXT_WORD ? n-NEXT_WORD+1 : 0; start<n; ++start) {
+        size_t len=bytes-at[start];
+        if (len<current) break;
+        const char *head=left+at[start];
+        for (size_t i=from(l,0,head,len); i<l->uni.count && begins(l,i,head,len); ++i) {
+            size_t off=u32(l->off.data+4*i), size=u32(l->off.data+4*(i+1))-off;
+            const char *word=(const char *)l->words.data+off;
+            if (!completion_word(word,len,size,n-start)) continue;
+            double mass=extend(l,p[start],id[start],(uint32_t)i);
+            total+=mass;
+            if (mass>best.weight) best=(zc_lm_next){word+len-current,size-len+current,mass};
+        }
+    }
+    if (total>0) best.weight/=total;
+    return best;
+}
+
+void zc_lm_weigh(const zc_lm *l, const char *left, size_t bytes, zc_lm_next *items, size_t count) {
+    size_t at[NEXT_LEFT+1];
+    double p[NEXT_LEFT+1][NEXT_WORD+1]={{0}};
+    uint32_t id[NEXT_LEFT+1][NEXT_WORD+1];
+    size_t n=left_paths(l,left,bytes,at,p,id);
     next_words x={.items=items,.count=count};
     for (size_t i=0; i<count; ++i) {
         items[i].weight=0;

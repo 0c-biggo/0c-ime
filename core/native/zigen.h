@@ -23,6 +23,10 @@ bool zc_root_candidates(zc_session *s, size_t at, size_t len);
 
 zc_root_result zc_cangjie_key(zc_session *s, const char **key, zc_snapshot *out);
 bool zc_cangjie_close(zc_session *s);
+bool zc_cangjie_suggest(zc_session *s);
+bool zc_root_suggest(zc_session *s, const char *candidate);
+bool zc_root_learn(zc_session *s);
+bool zc_cangjie_accept(zc_session *s);
 bool zc_cangjie_pick(zc_session *s, size_t id);
 const char *zc_root_title(const zc_session *s); // 候選窗的標題，沒有時是 NULL
 bool zc_root_recall(zc_session *s, zc_snapshot *out); // 用 * 查到的字送出後，提示它的字根與按鍵

@@ -160,6 +160,9 @@ static void warning(const char *message) {
 zc_service *zc_host_open(host *h, uint64_t pid, uint64_t (*now)(void *), bool (*serving)(void *), const char **error) {
     executable_digest(h);
     zc_service *s=zc_service_open((zc_service_config){
+#ifdef ZC_PRODUCT_ZIGEN
+        .root_words=true,
+#endif
         .data_dir=h->data,.user_file=h->user,.read_settings=true,.warning=warning,.models=models,.wait_ms=h->wait_ms,.serving=serving,
 #ifdef _WIN32
         .migrate_settings=zc_adopt_both_shift,

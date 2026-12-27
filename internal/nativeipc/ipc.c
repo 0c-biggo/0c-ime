@@ -194,7 +194,7 @@ static bool dispatch(zc_ipc_client *c, doc *d, value *reply, const char *op, uin
             bool removed=r->action==ZC_FORGET || (r->action==ZC_UNLEARN && *r->key && !strchr(r->key,'\t'));
             bool restored=r->action==ZC_UNDO_LEARN && v.handled;
             bool learns=zc_engine_kind(s->engine,id)==ZC_KIND_ZHUYIN;
-            if (learns && (*v.commit || v.personal_changed || removed || restored) && o->on_commit) o->on_commit(o->host);
+            if ((v.personal_changed || (learns && (*v.commit || removed || restored))) && o->on_commit) o->on_commit(o->host);
             if (learns && (v.forgot || removed) && o->on_forget) o->on_forget(o->host);
             if (v.vocab_changed && o->on_vocab) o->on_vocab(o->host);
         }

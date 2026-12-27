@@ -1,9 +1,9 @@
 # 靈犀字根的設定程式（#433）的冒煙測試，由 smoke.sh 載入（共用 launch、check、new_home、tabs 等函式）。
-# 側欄 8 頁：總覽、中英切換、選字、鍵盤與符號、輸出設定、更新、問題排解、關於；NAV 是搜尋框加上它們。
+# 側欄 9 頁：總覽、中英切換、選字、鍵盤與符號、輸出設定、我的詞彙、更新、問題排解、關於；NAV 是搜尋框加上它們。
 # 截圖只截設定視窗（zigen-<頁面>.png），共用畫面的操作由靈犀注音的測試涵蓋，這裡只驗產品不同的地方。
-NAV=9
+NAV=10
 
-# ---- 全新安裝，引擎在執行：八頁都開得起來 ----
+# ---- 全新安裝，引擎在執行：九頁都開得起來 ----
 new_home zigen
 rm "$(base_of zigen)/settings.json"
 state_json zigen idle ',"last_check":"2026-12-25T01:00:00Z","last_success":"2026-12-25T01:00:00Z","next_check":"2026-12-25T07:00:00Z","latest":{"version":"'"$ENGINE_VERSION"'","eligible":true}'
@@ -23,7 +23,11 @@ item() { # 鍵 欄位 → settings -json 裡那一項的值
   run_update zigen settings -json | python3 -c "import json,sys; it=next(x for x in json.load(sys.stdin)['items'] if x['key']==sys.argv[1]); print(str(it.get(sys.argv[2])).lower())" "$1" "$2"
 }
 check "更新器看得到執行中的引擎" test "$(item document-context running)" = on
-for page in overview mode candidates keyboard output update troubleshoot about; do
+check "中文補全預設開啟" test "$(item chinese-completion running)" = on
+check "個人學習預設開啟" test "$(item personal-learning running)" = on
+check "不用注音讀音就能加詞" run_update zigen vocab add 靈犀科技
+check "字根詞在引擎的自訂清單" grep -q '靈犀科技' "$(base_of zigen)/vocab.json"
+for page in overview mode candidates keyboard output vocab update troubleshoot about; do
   launch zigen "$page"
   if window_up; then ready; sleep .5; window_shot "zigen-$page"; ok "$page 視窗出現並截圖"
   else bad "$page 視窗沒有出現"; cat "/tmp/app-zigen-$page.log"; fi

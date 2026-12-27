@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// 靈犀字根的設定：拿掉只對注音有作用的 13 項，其他項目的鍵與預設值不變，畫面上的文字不提注音。
+// 靈犀字根的設定：拿掉只對注音有作用的 11 項，其他項目的鍵與預設值不變，畫面上的文字不提注音。
 func TestZigenItems(t *testing.T) {
-	removed := []string{"selection", "punctuation", "mixed-input", "chinese-completion", "right-accepts-rewrite", "toneless", "personal-learning",
+	removed := []string{"selection", "punctuation", "mixed-input", "right-accepts-rewrite", "toneless",
 		"keyboard-layout", "style-shift-delete", "fuzzy-z-zh", "fuzzy-c-ch", "fuzzy-s-sh", "fuzzy-en-eng"}
 	s := Default()
 	for _, key := range removed {
@@ -23,7 +23,7 @@ func TestZigenItems(t *testing.T) {
 			t.Errorf("Keys 還有 %s", key)
 		}
 	}
-	for goos, want := range map[string]int{"linux": 33, "windows": 34, "darwin": 34} {
+	for goos, want := range map[string]int{"linux": 35, "windows": 36, "darwin": 36} {
 		items := s.itemsOn(goos)
 		if len(items) != want {
 			t.Errorf("%s 有 %d 項，應為 %d", goos, len(items), want)
@@ -45,7 +45,7 @@ func TestZigenItems(t *testing.T) {
 	}
 }
 
-// 說明要合字根版實際的行為（core/native/zigen.c、cangjie.c）：沒有補全提示，選字鍵與每頁候選數在匯入的碼表另有規則，
+// 說明要合字根版實際的行為（core/native/zigen.c、cangjie.c）：選字鍵與每頁候選數在匯入的碼表另有規則，
 // 只對速成有作用的選項寫明。長度同 TestDescriptionsStayShort。
 func TestZigenTextsMatchTheEngine(t *testing.T) {
 	items := map[string]Item{}
@@ -59,9 +59,10 @@ func TestZigenTextsMatchTheEngine(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]string{
-		items["style-tab"].ValueLabels["0c"]:            "不使用",
-		items["style-tab"].ValueHints["0c"]:             "組字時按 Tab 沒有動作。",
-		items["document-context"].Description:           "速成選字、其他輸入法猜打錯的字時，參考你剛送出的文字。",
+		items["chinese-completion"].Description:         "有提示時按 Tab 補全，速成留在組字區，其他輸入法直接送出。",
+		items["style-tab"].ValueLabels["0c"]:            "接受補全",
+		items["style-tab"].ValueHints["0c"]:             "補上提示的字詞，選擇其他操作時改按 → 補全。",
+		items["document-context"].Description:           "選字、猜字和補全時，參考你剛送出的文字。",
 		items["selection-keys"].Description:             "行列、大易、靈米和自訂碼表用自己的選字鍵，不受影響。",
 		items["style-page-size"].Description:            "每頁顯示幾個字詞；行列、大易固定十個，自訂碼表不超過選字鍵數。",
 		items["style-shift-space"].ValueHints["single"]: "開候選窗，只列單一個字；只有速成有作用。",

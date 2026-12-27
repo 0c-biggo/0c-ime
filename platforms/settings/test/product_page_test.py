@@ -15,7 +15,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import search_page_test as base  # noqa: E402
 
-REMOVED = ["注音", "模糊音", "神經選字", "聲調", "輸入習慣", "個人詞庫", "鍵盤排列", "混打", "補標點", "下載模型"]
+REMOVED = ["注音", "模糊音", "神經選字", "聲調", "輸入習慣", "鍵盤排列", "混打", "補標點", "下載模型"]
 _DOCS = {}
 
 
@@ -62,12 +62,23 @@ class ProductTests:
           window.setInterval = () => 0;
           window.ZC_PRODUCT = %s;
           window.testCommands = [];
+          let phrases = [];
+          let version = 0;
+          window.requests = [];
           window.testImport = () => ({schema: 1, ok: false, error: {code: 'error', message: '這個網址是網頁，不是碼表檔。'}});
           const docs = %s;
           window.__TAURI__ = {core: {invoke: async (command, args) => {
             window.testCommands.push(command);
             if (command === 'app_info') return {platform: 'linux/x86_64', version: '0.1.0'};
             if (command in docs) return structuredClone(docs[command]);
+            if (command === 'vocab_request') {
+              const r = args.request;
+              window.requests.push(r.op);
+              if (r.op === 'phrase-add') phrases.push({id: ++version, text: r.texts[0]});
+              if (r.op === 'phrase-remove') { phrases = phrases.filter(p => !r.ids.includes(p.id)); version++; }
+              return {ok: true, version, count: 0, phrases: structuredClone(phrases)};
+            }
+            if (command === 'personal_command') return {ok: true};
             if (command === 'import_table') return window.testImport(args);
             throw '找不到更新器';
           }}, event: {listen: async () => () => {}}};
@@ -92,13 +103,13 @@ class ProductTests:
 
     def test_zigen_pages(self):
         self.open_product("zigen")
-        pages = ["總覽", "中英切換", "選字", "鍵盤與符號", "輸出設定", "更新", "問題排解", "關於"]
+        pages = ["總覽", "中英切換", "選字", "鍵盤與符號", "輸出設定", "我的詞彙", "更新", "問題排解", "關於"]
         self.assertEqual(self.nav(), pages)
         self.assertEqual(self.js("[document.title, document.querySelector('.brand').textContent, document.querySelector('.brand img').getAttribute('src')]"),
                          ["靈犀字根設定", "靈犀字根", "icon-zigen.png"])
         self.assertEqual(self.headings(), ["倉頡與速成", "狀態"])
-        self.assertEqual(self.labels(), ["靈犀倉頡", "靈犀速成", "目前執行的輸入引擎", "更新", "更新方式"])
-        for page in ("overview", "mode", "candidates", "keyboard", "output", "update", "troubleshoot", "about"):
+        self.assertEqual(self.labels(), ["靈犀倉頡", "靈犀速成", "目前執行的輸入引擎", "更新", "更新方式", "我的詞彙"])
+        for page in ("overview", "mode", "candidates", "keyboard", "output", "vocab", "update", "troubleshoot", "about"):
             self.page.locator(f".nav[data-page={page}]").click()
             self.page.wait_for_timeout(30)
             self.assert_no_zhuyin(self.js("document.body.innerText"))
@@ -112,26 +123,40 @@ class ProductTests:
         self.assertNotIn("models_command", self.js("window.testCommands"))
         self.assertEqual(self.errors, [])
 
+    def test_zigen_custom_completion(self):
+        self.open_product("zigen", "vocab")
+        field = self.page.get_by_label("新增自訂詞")
+        field.fill("靈犀科技")
+        field.press("Enter")
+        self.page.get_by_text("1／200 個詞", exact=True).wait_for()
+        self.page.locator('[data-focus="personal-reset"]').click()
+        self.page.locator('[data-focus="personal-reset-confirm"]').click()
+        self.page.get_by_role("button", name="刪除「靈犀科技」").click()
+        self.page.get_by_text("0／200 個詞", exact=True).wait_for()
+        self.assertIn("personal_command", self.js("window.testCommands"))
+        self.assertEqual(set(self.js("window.requests")), {"phrases", "phrase-add", "phrase-remove"})
+        self.assertEqual(self.errors, [])
+
     def test_zigen_groups_say_which_input_methods_use_them(self):
         """依據見 README 的對照表；文字來自更新器。"""
         self.open_product("zigen", "candidates", tables=True)
         groups = self.js("""Array.from(document.querySelectorAll('#page-candidates .card')).map((card) =>
           [card.previousElementSibling.textContent, Array.from(card.querySelectorAll('.label')).map((n) => n.textContent)])""")
         self.assertEqual([(title, set(labels) - {"候選字大小"}) for title, labels in groups], [
-            ("全部輸入法", {"選字排列", "每頁候選數", "打錯字根時提示", "依前文選字", "候選窗的空白鍵", "候選方向鍵"}),
+            ("全部輸入法", {"選字排列", "每頁候選數", "打錯字根時提示", "依前文選字", "顯示中文補全提示", "記住常用詞", "候選窗的空白鍵", "候選方向鍵"}),
             ("倉頡、速成", {"選字鍵"}),
             ("只有速成", {"空白鍵選字", "修改字詞的位置", "選字後游標移到下一個字", "按 Esc 清除整段組字",
                       "組字時的 Tab", "組字時的 ↑", "候選窗的 Tab", "候選窗的 Enter"})])
         text = self.js("document.querySelector('#page-candidates').innerText")
         self.assertIn("行列、大易、靈米和自訂碼表用自己的選字鍵，不受影響。", text)
         self.assertIn("行列、大易固定十個", text)
-        self.assertNotIn("補上提示的字詞", text)
-        self.assertEqual(self.js("""document.querySelector('[aria-labelledby="label-style-tab"]').selectedOptions[0].textContent"""), "不使用")
+        self.assertIn("有提示時按 Tab 補全", text)
+        self.assertEqual(self.js("""document.querySelector('[aria-labelledby="label-style-tab"]').selectedOptions[0].textContent"""), "接受補全")
 
     def test_zigen_lists_the_methods_that_need_a_table(self):
         self.open_product("zigen", tables=True)
         self.assertEqual(self.headings(), ["輸入法", "狀態"])
-        self.assertEqual(self.labels(), ["倉頡", "速成", "行列", "大易", "靈米", "自訂碼表", "目前執行的輸入引擎", "更新", "更新方式"])
+        self.assertEqual(self.labels(), ["倉頡", "速成", "行列", "大易", "靈米", "自訂碼表", "目前執行的輸入引擎", "更新", "更新方式", "我的詞彙"])
         self.assert_no_zhuyin(self.js("document.body.innerText"))
         self.assertNotIn("靈犀行列", self.js("document.body.innerText"))
         # At the smallest window size the four rows without a table stay on one line.
@@ -220,7 +245,7 @@ class ProductTests:
         self.assertEqual(self.errors, [])
 
     def test_zigen_opens_overview_for_pages_it_does_not_have(self):
-        for page in ("styles", "models", "vocab"):
+        for page in ("styles", "models"):
             self.open_product("zigen", page)
             self.assertEqual(self.shown_page(), ["page-overview"], page)
 

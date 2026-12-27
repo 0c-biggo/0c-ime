@@ -95,7 +95,8 @@ static void forgot(void *ctx) {
 
 static bool edited(void *ctx) {
     zc_service *s=ctx;
-    changed(s,false);
+    // 字根自訂詞只改 vocab.json，沒有同步修改注音讀音或學習紀錄。
+    if (!zc_engine_settings(s->engine)->root_words) changed(s,false);
     bool saved=save_vocab(s)==ZC_STORE_OK;
     if (s->host.on_vocab) s->host.on_vocab(s->host.host);
     return saved;
@@ -308,6 +309,7 @@ zc_service *zc_service_open(zc_service_config cfg, const char **failed) {
     if (cfg.warning && disabled) cfg.warning(disabled);
     s->keys=zc_style_keys(&cfg.engine.session);
     data_info(s);
+    if (cfg.root_words) cfg.engine.session.root_words=s->model;
     cfg.engine.session.dictionary=zc_data_english(s->data);
     cfg.engine.session.document_weight=zc_data_document_weight(s->data);
     cfg.engine.session.vocab_keys=!disabled;

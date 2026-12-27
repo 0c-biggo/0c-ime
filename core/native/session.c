@@ -1550,7 +1550,8 @@ static bool worthwhile(const zc_session *s, zc_completion c, size_t typed) {
     for (size_t j=typed; j<c.entry.length; ++j) {
         zc_syllable y;
         if (!zc_personal_reading(s->model,c.index,j,&y)) return false;
-        keys+=strlen(y.text)/3+1;
+        // 速成兩碼自動收字，一碼要再按空白。
+        keys+=s->opt.kind==ZC_KIND_QUICK ? 2 : strlen(y.text)/3+1;
     }
     return keys>=2 && c.confidence*(keys-1)>s->d->tuning.attention_cost;
 }
@@ -1592,7 +1593,7 @@ static bool remember_completion(zc_session *s, zc_completion c, size_t start) {
 }
 
 static bool tail_suggestion(zc_session *s, size_t a) {
-    bool rewrite=s->preview || s->d->tuning.rewrite_prefix;
+    bool rewrite=s->opt.kind==ZC_KIND_ZHUYIN && (s->preview || s->d->tuning.rewrite_prefix);
     if (s->opt.chinese_completion_off && !rewrite) return true;
     size_t last=s->count-1, start=s->path[last].start;
     for (size_t i=start; i<s->n; ++i) if (*s->cells[i].fixed) return true;
@@ -1698,7 +1699,7 @@ static bool suggest_tail(zc_session *s, bool enclosed) {
     size_t a=s->path[s->count-1].start;
     if (*s->cells[a].literal) return true;
     while (a && !*s->cells[a-1].literal) --a;
-    if (!enclosed && s->n-a>=4 && !s->privacy && !s->paused && !s->py_n && !zc_nine_pending(s->nine)) {
+    if (s->opt.kind==ZC_KIND_ZHUYIN && !enclosed && s->n-a>=4 && !s->privacy && !s->paused && !s->py_n && !zc_nine_pending(s->nine)) {
         if (!zc_repair_hint(s,a)) return false;
         if (s->repair_length) return true;
     }
@@ -1721,23 +1722,31 @@ static bool suggest_tail(zc_session *s, bool enclosed) {
 
 // Tab 用來斷詞或換字的輸入習慣，中文提示改用句尾的 → 接受。混打的英文補字仍用 Tab。
 static bool hints_use_right(const zc_session *s) {
-    return s->opt.style.tab!=ZC_TAB_DEFAULT && !s->english && !*s->latin;
+    return !zc_by_char(s->opt.kind) && s->opt.style.tab!=ZC_TAB_DEFAULT && !s->english && !*s->latin;
 }
 
 static bool suggest(zc_session *s) {
     free(s->suggestion);
     s->suggestion=NULL;
+    s->root_hint=s->root_hint_stale=false;
     s->suffix_offset=s->rewrite_offset=s->completion_count=0;
     s->neural_suggestion=false;
     s->repair_length=0;
     s->suffix[0]=0;
     if (s->english) return english_menu(s);
     if (*s->latin) { mixed_suggestion(s); return true; }
-    if (s->opt.kind!=ZC_KIND_ZHUYIN) return true;
+    if (s->opt.kind!=ZC_KIND_ZHUYIN) {
+        if (s->opt.chinese_completion_off || s->privacy || s->paused || s->symbol_prefix) return true;
+        if (zc_by_char(s->opt.kind)) return zc_cangjie_suggest(s);
+        if (s->py_n) return true;
+    }
     // 剛用 → 回到句尾時，→ 不接受提示。沒有別的鍵可用就先不顯示。
     if (s->arrived && hints_use_right(s)) return true;
-    if (zc_seg_active(s) || !s->count || !at_tail(s) || s->options || *zc_pending(&s->comp).text) return true;
-    if (s->cursor==s->n) return suggest_tail(s,false);
+    if (zc_seg_active(s) || !s->count || !at_tail(s) || (s->options && !s->passive_menu) || *zc_pending(&s->comp).text) return true;
+    if (s->cursor==s->n) {
+        if (s->opt.kind==ZC_KIND_QUICK && !zc_root_suggest(s,NULL)) return false;
+        return s->suggestion || suggest_tail(s,false);
+    }
     // 游標後面只剩右括號、右引號（（我現｜））：補全與同音替換只看游標前的音節，算完再還原。
     // 拼字修正和次佳提示會改寫整段結尾的分詞，這裡不提供。
     size_t n=s->n, count=s->count;
@@ -1772,6 +1781,13 @@ bool zc_lock_word(zc_session *s, size_t at, size_t length, const char *word, zc_
 
 static bool accept(zc_session *s) {
     if (!s->suggestion) return true;
+    if (zc_by_char(s->opt.kind)) return zc_cangjie_accept(s);
+    if (s->passive_menu) zc_close_menu(s);
+    if (s->root_hint) {
+        // 自訂詞可能沒有任何速成碼。只插入尚未顯示的字，讓使用者可以逐字修改。
+        const char *suffix=s->suggestion+s->suffix_offset;
+        return zc_reserve(s,s->n+strlen(suffix)) && insert_text(s,suffix);
+    }
     if (s->repair_length) {
         if (!s->rows && !reserve_rows(s,s->capacity,ZC_MAX_READINGS)) return false;
         return zc_accept_repair(s);
@@ -2001,7 +2017,10 @@ static bool commit(zc_session *s, bool blur) {
     zc_document_tail(s,&next);
     zc_undo_free(s->undo);
     s->undo = NULL;
-    if (!s->privacy && !s->paused && !s->learning_cleared && !s->opt.no_learning) {
+    bool learn=!s->privacy && !s->paused && !s->learning_cleared && !s->opt.no_learning;
+    if (learn && s->opt.kind!=ZC_KIND_ZHUYIN) {
+        if (!blur && !zc_root_learn(s)) return false;
+    } else if (learn) {
         bool chinese=false;
         for (size_t i=0; i<s->count; ++i) chinese |= s->path[i].source!=ZC_SKIP;
         for (size_t i=0; i<s->n; ++i) chinese |= s->cells[i].rejected_len!=0;
@@ -3671,6 +3690,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
     s->tone = s->refused = 0;
     bool roots=s->opt.kind!=ZC_KIND_ZHUYIN;
     if (roots && !s->symbol_prefix) { // ` 後面的鍵是符號，不是字根，也不是拼音
+        if (zc_by_char(s->opt.kind) && s->suggestion && !strcmp(k,"Tab")) return accept(s);
         zc_root_result r=zc_root_key(s,&k,out);
         if (r==ZC_ROOT_NEXT) {
             if (!commit(s,false)) return false;
@@ -4239,6 +4259,11 @@ static bool commit_shown(zc_session *s, const char *word, bool picked, zc_snapsh
 static bool accept_completion(zc_session *s, const char *word, zc_snapshot *out) {
     out->handled=false;
     if (!*word || s->english || *s->latin) return true;
+    if (s->opt.kind!=ZC_KIND_ZHUYIN) {
+        if (!s->suggestion || s->privacy || s->paused || strcmp(s->suggestion,word)) return true;
+        out->handled=true;
+        return accept(s);
+    }
     if (s->py_n && !close_pinyin(s,0,false,out)) return false;
     if ((zc_nine_pending(s->nine) || *zc_pending(&s->comp).text) && !finish_untoned(s)) return true;
     zc_close_menu(s);
@@ -4306,7 +4331,7 @@ bool zc_handle(zc_session *s, zc_request r, zc_snapshot *out) {
         ++s->request_id;
         if (r.action!=ZC_SELECT) zc_clear_predictions(s);
     }
-    s->palette_changed=false;
+    s->palette_changed=s->root_changed=false;
     if (r.action!=ZC_VIEW && (r.action!=ZC_KEY || strcmp(r.key,"Backspace"))) s->kaomoji=(zc_range){0};
     free(s->notice);
     s->notice=NULL;
@@ -4346,9 +4371,14 @@ bool zc_handle(zc_session *s, zc_request r, zc_snapshot *out) {
     if (r.action!=ZC_KEY || strcmp(r.key,"Right")) s->arrived=false;
     // Tab、右鍵和直接接受沿用畫面上的補全，不能因其他輸入框更新而改選未顯示的詞。
     bool accepting=r.action==ZC_ACCEPT || (r.action==ZC_KEY && (!strcmp(r.key,"Tab") || !strcmp(r.key,"Right")));
+    // 刪詞或清除紀錄之後，先更新畫面，不能改收另一個尚未顯示的詞。
+    if (s->root_hint_stale && (accepting || r.action==ZC_ACCEPT_COMPLETION)) {
+        r.action=ZC_VIEW;
+        accepting=false;
+    }
     bool rewrite=r.action==ZC_KEY && !strcmp(r.key,"Right") && right_accepts_rewrite(s);
     bool keep=rewrite || (accepting && s->suggestion && !s->dirty && !s->neural_suggestion &&
-                          !(s->repair_length && s->privacy));
+                          !(s->privacy && (s->repair_length || s->opt.kind!=ZC_KIND_ZHUYIN)));
     if (!keep) {
         if (!refresh(s)) return false;
         if (accepting && !suggest(s)) return false;
@@ -4535,7 +4565,7 @@ bool zc_handle(zc_session *s, zc_request r, zc_snapshot *out) {
     if (s->commit && !private_input && !zc_space_commit(s)) return false;
     if (!composing(s)) zc_clear_verbatim(s);
     if (s->segment_dirty && !s->options && !zc_resegment(s)) return false;
-    out->personal_changed |= s->palette_changed;
+    out->personal_changed |= s->palette_changed || s->root_changed;
     if (pending_number!=pending_number_tail(s)) s->dirty=true;
     if (!s->dirty && !s->opt.rerank && old_cursor!=s->cursor && !s->options && !zc_seg_active(s)) {
         for (size_t i=0; i<s->n; ++i)

@@ -933,6 +933,10 @@
       if (spec || note) {
         const entry = { id: 'page:' + name, kind: 'page', page: name, label: find.titles[name] || name, description: spec ? spec.description : '', note,
           keywords: spec ? spec.keywords : [], options: [], value: '' };
+        if (name === 'vocab' && product.rootWords) {
+          entry.description = '管理中文補全的自訂詞，或清除學習紀錄。';
+          entry.keywords = ['加詞', '自訂詞彙', '詞庫', '補全', 'Tab', '清除學習紀錄'];
+        }
         // 輸入法的加入與碼表的匯入（#433、#463）在總覽，有顯示時才搜得到。
         if (name === 'overview' && feature('input_methods')) entry.keywords = [...entry.keywords, ...inputMethods.names()];
         if (name === 'overview' && feature('tables')) {
@@ -1407,9 +1411,9 @@
     applyProduct(window.ZC_PRODUCT);
     // 「清除學習紀錄」（#301）在「我的詞彙」的「靈犀學到的」清單底下，由 vocab.js 決定何時顯示：
     // 0.2.12 起的 0c-update 才有（settings -json 的 features.personal_reset）。「我的詞彙」不顯示時（features.vocab 為假的舊版）就不出現。
-    const personalReset = window.ZcPersonalReset({ h, clear, invoke, toast, onDone: () => vocab.afterReset() });
+    const personalReset = window.ZcPersonalReset({ h, clear, invoke, toast, rootWords: product.rootWords, onDone: () => vocab.afterReset() });
     vocab = window.ZcVocab({
-      h, clear, invoke, toast,
+      h, clear, invoke, toast, rootWords: product.rootWords,
       platform: () => (state.info && state.info.platform) || '',
       mcpPath: () => state.info && state.info.mcp_path,
       mcpPresent: () => !!(state.info && state.info.mcp_present),

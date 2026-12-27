@@ -7,10 +7,10 @@ import (
 )
 
 // zhuyinOnly 是只對注音有作用的項目，靈犀字根（product.Zigen）不提供：速成、倉頡在引擎裡固定不用它們
-// （core/native/zigen.c 的 zc_root_options），字根版也沒有模型與個人學習。設定檔的欄位照舊讀寫，兩套格式相同。
+// （core/native/zigen.c 的 zc_root_options），字根版也沒有神經模型。設定檔的欄位照舊讀寫，兩套格式相同。
 var zhuyinOnly = []string{
-	"selection", "punctuation", "mixed-input", "chinese-completion", "right-accepts-rewrite", "toneless",
-	"personal-learning", "keyboard-layout", "style-shift-delete",
+	"selection", "punctuation", "mixed-input", "right-accepts-rewrite", "toneless",
+	"keyboard-layout", "style-shift-delete",
 	"fuzzy-z-zh", "fuzzy-c-ch", "fuzzy-s-sh", "fuzzy-en-eng",
 	"left-shift", PreviewRetiredKey, // 靈犀注音舊版的鍵
 }
@@ -29,6 +29,9 @@ func offeredSpecs(goos string) []spec {
 		if text := zigenDescription(goos, list[i].key); text != "" {
 			list[i].description = text
 		}
+		if list[i].key == "personal-learning" {
+			list[i].label = "記住常用詞"
+		}
 		if list[i].key == "zhuyin-error-hint" {
 			list[i].label = "打錯字根時提示"
 		}
@@ -41,8 +44,12 @@ func offeredSpecs(goos string) []spec {
 // 「只有速成」一組（platforms/settings/ui/app.js 的 inputPages），對其他輸入法只有部分作用的寫在這裡。
 func zigenDescription(goos, key string) string {
 	switch key {
+	case "personal-learning":
+		return "讓常用詞優先補全，關閉後暫停記錄和使用習慣，自訂詞仍可用。"
+	case "chinese-completion":
+		return "有提示時按 Tab 補全，速成留在組字區，其他輸入法直接送出。"
 	case "document-context":
-		return "速成選字、其他輸入法猜打錯的字時，參考你剛送出的文字。"
+		return "選字、猜字和補全時，參考你剛送出的文字。"
 	case "esc-clear":
 		return "關閉時 Esc 只清除還沒打完的碼，已組好的字保留。"
 	case "space-selects":
@@ -73,9 +80,9 @@ func zigenDescription(goos, key string) string {
 // zigenValues 換掉字根版裡不合實際的選項名稱與提示；沒有的沿用原文。
 func (s Settings) zigenValues(it *Item) {
 	switch it.Key {
-	case "style-tab": // 字根版沒有補全提示（session.c 的 suggest），「原有操作」是收下按鍵、什麼都不做
-		it.ValueLabels["0c"] = "不使用"
-		it.ValueHints["0c"] = "組字時按 Tab 沒有動作。"
+	case "style-tab":
+		it.ValueLabels["0c"] = "接受補全"
+		it.ValueHints["0c"] = "補上提示的字詞，選擇其他操作時改按 → 補全。"
 	case "dayi-keys":
 		if s.AllSymbolsHalfwidth {
 			it.ValueHints["punctuation"] = "「標點寬度」選了「所有符號鍵打半形」，現在打鍵盤上印的符號。"

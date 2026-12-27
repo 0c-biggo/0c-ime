@@ -12,6 +12,7 @@ typedef struct {
     bool (*serving)(void *host); // 試連新舊端點，不刪除檔案
     void (*migrate_settings)(const char *user_file); // 僅持有個人資料寫入權時，讀取設定前
     void (*warning)(const char *message);
+    bool root_words; // 字根專用資料目錄才開啟，不能借注音的個人資料
     bool read_settings; // 在取得寫入者鎖後依 user_file 讀取桌面設定，取代 engine
     void (*models)(void *host, const uint8_t digest[32], const zc_settings *settings, zc_options *options);
     zc_engine_options engine;

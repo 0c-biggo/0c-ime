@@ -198,7 +198,7 @@ func TestZigenContractDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantProduct := map[string]any{"id": "0c-zigen", "name": "靈犀字根", "settings": "靈犀字根設定"}
-	wantFeatures := map[string]any{"vocab": false, "models": false, "profiles": false, "input_methods": true, "tables": true, "update_mode": true, "update_notes": true}
+	wantFeatures := map[string]any{"vocab": true, "personal_reset": true, "models": false, "profiles": false, "input_methods": true, "tables": true, "update_mode": true, "update_notes": true}
 	if _, has := doc["profiles"]; has || !reflect.DeepEqual(doc["product"], wantProduct) || !reflect.DeepEqual(doc["features"], wantFeatures) {
 		t.Fatalf("%s", b)
 	}
@@ -215,7 +215,13 @@ func TestZigenContractDocuments(t *testing.T) {
 			t.Errorf("status 的 features.%s 是 %v", name, got)
 		}
 	}
-	for _, key := range []string{"selection", "punctuation", "mixed_input", "toneless", "fuzzy", "personal_learning"} {
+	if got := status["settings"].(map[string]any)["personal_learning"]; got != true {
+		t.Errorf("個人學習預設值 = %v", got)
+	}
+	if got := status["settings"].(map[string]any)["chinese_completion"]; got != true {
+		t.Errorf("中文補全預設值 = %v", got)
+	}
+	for _, key := range []string{"selection", "punctuation", "mixed_input", "toneless", "fuzzy", "right_accepts_rewrite"} {
 		if _, has := status["settings"].(map[string]any)[key]; has {
 			t.Errorf("status 還有 %s", key)
 		}
@@ -224,7 +230,7 @@ func TestZigenContractDocuments(t *testing.T) {
 
 // 靈犀字根沒有的命令與打錯字一樣；用法與說明文字不提。
 func TestZigenCommands(t *testing.T) {
-	for _, name := range []string{"profile", "models", "vocab", "api", "personal"} {
+	for _, name := range []string{"profile", "models", "api"} {
 		if err := run([]string{name}); err == nil || err.Error() != "未知命令："+name {
 			t.Errorf("%s：%v", name, err)
 		}
@@ -240,7 +246,7 @@ func TestZigenCommands(t *testing.T) {
 // set 寫得進設定檔、拿掉的項目回一般的錯誤，文字輸出不提注音。
 func TestZigenSettingsCommand(t *testing.T) {
 	isolatedHome(t)
-	args := []string{"set", "-json", "style-shift-letter", "lower", "candidate-layout", "grid"}
+	args := []string{"set", "-json", "style-shift-letter", "lower", "candidate-layout", "grid", "chinese-completion", "off"}
 	if out, err := captureStdout(t, func() error { return run(args) }); err != nil || !strings.Contains(out, `"ok":true`) {
 		t.Fatalf("%v %s", err, out)
 	}
@@ -252,7 +258,7 @@ func TestZigenSettingsCommand(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 	text, err := captureStdout(t, func() error { return run([]string{"settings"}) })
-	if err != nil || strings.Contains(text, "注音") || !strings.Contains(text, "style-shift-letter=lower（") {
+	if err != nil || strings.Contains(text, "注音") || !strings.Contains(text, "style-shift-letter=lower（") || !strings.Contains(text, "chinese-completion=off（") {
 		t.Fatalf("%v\n%s", err, text)
 	}
 	if u := itemsUsage(); strings.Contains(u, "fuzzy") || !slices.ContainsFunc(strings.Split(u, "、"), func(s string) bool { return strings.HasSuffix(s, "set candidate-layout vertical|grid|horizontal") }) {
@@ -294,5 +300,34 @@ func TestZigenNotesLinkToItsOwnHistory(t *testing.T) {
 	printNotes(&buf, nil)
 	if !strings.Contains(buf.String(), "0c-zigen/releases") || strings.Contains(buf.String(), "0c.biggo.com") {
 		t.Fatal(buf.String())
+	}
+}
+
+func TestZigenVocabOffline(t *testing.T) {
+	isolatedHome(t)
+	nativeVocabHome(t)
+	call := func(args ...string) string {
+		t.Helper()
+		out, err := captureStdout(t, func() error { return runVocabCommand(append([]string{"-json"}, args...), noEngine) })
+		if err != nil || !strings.Contains(out, `"ok":true`) {
+			t.Fatalf("%v %v %s", args, err, out)
+		}
+		return out
+	}
+	call("add", "靈犀字根", "靈犀科技")
+	if got := call("status"); !strings.Contains(got, `"count":2`) || !strings.Contains(got, `"limit":200`) {
+		t.Fatal(got)
+	}
+	if got := call("list"); !strings.Contains(got, "靈犀字根") {
+		t.Fatal(got)
+	}
+	call("remove", "1")
+	if got := call("list"); strings.Contains(got, "靈犀字根") || !strings.Contains(got, "靈犀科技") {
+		t.Fatal(got)
+	}
+	for _, bad := range []string{"字", "開 發", "Test", strings.Repeat("名", 33)} {
+		if err := runVocabCommand([]string{"add", bad}, noEngine); err == nil {
+			t.Fatalf("接受了 %q", bad)
+		}
 	}
 }

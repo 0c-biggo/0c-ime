@@ -66,7 +66,7 @@ static const char *kind(int tab) {
 bool zc_phrase_tab(const zc_session *s) { return s->tab==PHRASE_TAB; }
 
 void zc_remember_palette(zc_session *s, const char *word) {
-    if (s->paused || s->privacy || s->local_blocked || s->opt.no_learning) return;
+    if (s->paused || s->privacy || s->local_blocked || s->opt.no_learning || s->opt.kind!=ZC_KIND_ZHUYIN) return;
     zc_personal *p=s->model;
     if (s->menu_kind==SYMBOL_MENU) {
         const char *item=zc_palette_find(word,true,NULL,NULL);

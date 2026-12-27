@@ -173,12 +173,12 @@ type features struct {
 }
 
 func featuresOf() features {
-	f := features{UpdateMode: true, UpdateNotes: true}
+	f := features{UpdateMode: true, UpdateNotes: true, Vocab: true, PersonalReset: true}
 	if product.Zigen {
 		f.InputMethods, f.Tables = true, true
 		return f
 	}
-	f.Vocab, f.PersonalReset, f.Models, f.Profiles = true, true, true, true
+	f.Models, f.Profiles = true, true
 	return f
 }
 

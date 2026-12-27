@@ -51,6 +51,7 @@ test-zigen:
 	GOOS=darwin CGO_ENABLED=0 $(GO) build -tags zigen -o /dev/null ./cmd/0c-update
 	$(GO) test -tags zigen -run 'Zigen|HeaderMatches' ./cmd/... ./internal/...
 	$(MAKE) PRODUCT=zigen native-server
+	ZC_NATIVE_BIN="$(abspath build/native-zigen)" $(GO) test -tags zigen -run "^TestZigenVocabOffline$$" ./cmd/0c-update
 
 PRODUCT_CPPFLAGS := $(if $(PRODUCT),-DZC_PRODUCT_ZIGEN) -Iinternal/product
 PRODUCT_GOFLAGS  := $(if $(PRODUCT),-tags $(PRODUCT))

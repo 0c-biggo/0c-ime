@@ -20,7 +20,7 @@ struct zc_engine {
     zc_annotator *annotator;
     zc_charfreq *chars[ZC_KINDS]; // 建表要走訪整個詞庫，同種類的輸入框共用一份
     zc_decoder *ranker;
-    zc_personal *model, *roots[ZC_KINDS]; // 字根不學習，各用一份空白的個人資料
+    zc_personal *model, *roots[ZC_KINDS]; // 各碼表獨立解碼，字根補全的詞面統計另存於 model
     const zc_lexicon *(*root_lexicon)(void *host, zc_input_kind kind);
     const zc_table *(*table)(void *host, zc_input_kind kind);
     void *host;
@@ -161,7 +161,10 @@ const zc_custom *zc_engine_custom(const zc_engine *e) {
 zc_custom_result zc_engine_edit_custom(zc_engine *e, zc_custom_request request) {
     if (!request.source || !*request.source) request.source="manual";
     request.time=e->model->wall_time;
-    return zc_personal_edit_custom(e->model,&request);
+    zc_custom_result result=zc_personal_edit_custom(e->model,&request);
+    if (result.changed) for (input_box *b=e->boxes; b; b=b->next)
+        if (b->session->root_hint) b->session->root_hint_stale=true;
+    return result;
 }
 
 bool zc_engine_annotate(zc_engine *e, const char *word, zc_annotation *out) {
@@ -230,6 +233,7 @@ void zc_engine_reset_personal(zc_engine *e) {
         zc_undo_free(s->undo);
         s->undo=NULL;
         s->learning_cleared=zc_session_composing(s);
+        if (s->root_hint) s->root_hint_stale=true;
     }
 }
 
