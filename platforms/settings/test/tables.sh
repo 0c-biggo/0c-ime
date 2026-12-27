@@ -108,7 +108,9 @@ if window_up; then
   xdotool windowfocus "$(app_window)"; sleep .5; xdotool key space
   check "焦點還在「選擇檔案…」：可以再開一次" wait_for 10 dialog_up
   xdotool windowfocus "$(dialog_window)"; sleep .3
-  xdotool type --delay 40 "$(home_of tbfile)/my tables/array 30.cin"; sleep .5; xdotool key Return
+  # 打「/」時對話框才換成路徑輸入欄，緊接著的下一個字會漏掉（/tmp 變成 /mp）。先打「/」，等輸入欄好了再打其餘的。
+  path="$(home_of tbfile)/my tables/array 30.cin"
+  xdotool type /; sleep .5; xdotool type --delay 40 "${path#/}"; sleep .5; xdotool key Return
   check "選的檔案匯入成自訂碼表" wait_for 10 tb_is tbfile table 'ready array 30.cin'
   check "匯入後自訂碼表已加入" wait_for 10 im_added tbfile table
   sleep 1; window_shot tb-file-imported
