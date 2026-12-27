@@ -79,8 +79,8 @@ func TestEnabledTipsReadsTheAccountList(t *testing.T) {
 	}
 }
 
-// 語言清單的格式：只算列在 Languages 的語言，別的輸入法不算；沒有清單時回報錯誤，不當成都沒加入。
-func TestEnabledInUserProfile(t *testing.T) {
+func testProfileKeys(t *testing.T) (string, func(string, ...string) registry.Key) {
+	t.Helper()
 	path := fmt.Sprintf(`Software\0c-test-%d`, os.Getpid())
 	write := func(sub string, names ...string) registry.Key {
 		t.Helper()
@@ -96,6 +96,37 @@ func TestEnabledInUserProfile(t *testing.T) {
 		t.Cleanup(func() { key.Close(); registry.DeleteKey(registry.CURRENT_USER, path+sub) })
 		return key
 	}
+	return path, write
+}
+
+// Windows 11 的 Languages 可以是 zh-TW，但 Get-WinUserLanguageList 與 InstallLayoutOrTip 用的是 zh-Hant-TW。
+// 即使短名稱的子機碼也有資料，Windows 也只看完整名稱。香港、澳門相同。
+func TestTraditionalChineseKeyboardKeys(t *testing.T) {
+	const added = "{11111111-0000-0000-0000-00000000000A}"
+	const stale = "{22222222-0000-0000-0000-00000000000B}"
+	for tag, key := range map[string]string{"zh-TW": "zh-Hant-TW", "zh-hk": "zh-Hant-HK", "ZH-MO": "zh-Hant-MO"} {
+		t.Run(tag, func(t *testing.T) {
+			path, write := testProfileKeys(t)
+			root := write("")
+			if err := root.SetStringsValue("Languages", []string{"en-US", tag}); err != nil {
+				t.Fatal(err)
+			}
+			write(`\en-US`, "0409:00000409")
+			write(`\`+tag, inputTip(stale), microsoftBopomofo)
+			write(`\`+key, inputTip(added))
+			if got, err := enabledIn(registry.CURRENT_USER, path); err != nil || len(got) != 1 || !got[added] {
+				t.Errorf("應該只讀取 %s 的輸入法，得到 %v %v", key, got, err)
+			}
+			if alone, err := aloneIn(registry.CURRENT_USER, path, map[string]bool{added: true}); err != nil || !alone {
+				t.Errorf("%s 的最後一個鍵盤沒有受到保護：%v %v", key, alone, err)
+			}
+		})
+	}
+}
+
+// 語言清單的格式：只算列在 Languages 的語言，別的輸入法不算；沒有清單時回報錯誤，不當成都沒加入。
+func TestEnabledInUserProfile(t *testing.T) {
+	path, write := testProfileKeys(t)
 	if _, err := enabledIn(registry.CURRENT_USER, path); err == nil {
 		t.Fatal("沒有清單時要回報錯誤")
 	}
