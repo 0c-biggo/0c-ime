@@ -3,6 +3,7 @@
 package linuxinstall
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -153,6 +154,11 @@ func TestZigenUpdateFromTwoInputMethods(t *testing.T) {
 }
 
 func TestZigenDayiUpgrade(t *testing.T) {
+	t.Run("regular", func(t *testing.T) { testDayiUpgrade(t, false) })
+	t.Run("symlink", func(t *testing.T) { testDayiUpgrade(t, true) })
+}
+
+func testDayiUpgrade(t *testing.T, linked bool) {
 	f := newFixture(t)
 	homeDir = func() (string, error) { return f.home, nil }
 	for _, p := range tableFiles {
@@ -165,6 +171,11 @@ func TestZigenDayiUpgrade(t *testing.T) {
 	f.release.Version = "0.9.12"
 	f.put(data, old)
 	f.install()
+	if linked {
+		if err := os.Symlink(t.TempDir(), f.path(product.LinuxData+"/tables")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f.release.Version = "0.9.13"
 	f.drop(data)
 	if _, err := Verify(f.bundle); err == nil {
@@ -175,11 +186,23 @@ func TestZigenDayiUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	backup := f.install()
-	if f.exists(installed) || f.read(cache) != old {
+	checkCache := func() {
+		t.Helper()
+		if linked {
+			if f.exists(cache) {
+				t.Fatal("不能透過符號連結寫入大易碼表")
+			}
+		} else if f.read(cache) != old {
+			t.Fatal("個人碼表與舊版不符")
+		}
+	}
+	checkCache()
+	if f.exists(installed) {
 		t.Fatal("更新後應只剩個人碼表")
 	}
 	f.rollback(backup)
-	if f.read(installed) != old || f.read(cache) != old {
-		t.Fatal("回復後應保留兩份碼表")
+	checkCache()
+	if f.read(installed) != old {
+		t.Fatal("回復後舊版應仍可讀取內附碼表")
 	}
 }

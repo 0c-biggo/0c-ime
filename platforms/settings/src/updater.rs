@@ -255,7 +255,8 @@ pub fn tables_args(delete: Option<&str>) -> Result<(Vec<String>, u64), String> {
     match delete {
         None => Ok((out, 20)),
         Some(kind) => {
-            out.extend(["delete".to_string(), table_kind(kind)?]);
+            let name = if kind == "dayi" { kind.to_string() } else { table_kind(kind)? };
+            out.extend(["delete".to_string(), name]);
             Ok((out, 120))
         }
     }
@@ -1002,7 +1003,10 @@ mod tests {
         assert_eq!(tables_args(None).unwrap(), (strings(&["tables"]), 20));
         assert_eq!(tables_args(Some("lingmi")).unwrap(), (strings(&["tables", "delete", "lingmi"]), 120));
         assert_eq!(tables_args(Some("table")).unwrap().0, strings(&["tables", "delete", "table"]));
-        for bad in ["", "cangjie", "array", "dayi", "../lingmi", "-h", "lingmi table"] {
+        assert_eq!(tables_args(Some("dayi")).unwrap().0, strings(&["tables", "delete", "dayi"]));
+        assert!(table_import_args("dayi", "file", Some("dayi.cin")).is_err());
+        assert!(table_import_args("dayi", "url", Some("https://example.com/a.cin")).is_err());
+        for bad in ["", "cangjie", "array", "../lingmi", "-h", "lingmi table"] {
             assert!(tables_args(Some(bad)).is_err(), "{bad:?}");
             assert!(table_import_args(bad, "url", Some("https://example.com/a.cin")).is_err(), "{bad:?}");
         }

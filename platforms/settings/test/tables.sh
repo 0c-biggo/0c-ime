@@ -53,6 +53,11 @@ check "下載後可以移除" wait_for 10 im_called tbdayi '"remove", "dayi"' 1
 sleep 1; xdotool key space
 check "再次加入使用已下載的碼表" wait_for 10 im_called tbdayi '"add", "dayi"' 1
 check "只下載一次" test "$(tb_calls tbdayi 'download dayi')" = 1
+sleep 1; xdotool key shift+Tab space # 管理碼表
+sleep .5; xdotool key Tab space # 刪除碼表
+check "刪除大易碼表" wait_for 10 tb_called tbdayi "delete dayi"
+sleep 1; xdotool key space
+check "刪除後可重新下載" wait_for 10 tb_called tbdayi "download dayi" 2
 stop_app
 
 # ---- 行列、大易內建碼表：按一下就加入，再按一次移除 ----

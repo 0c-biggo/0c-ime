@@ -69,6 +69,9 @@ func TestZigenDayiOptIn(t *testing.T) {
 		if len(doc["tables"].([]any)) != 2 {
 			t.Fatal(doc)
 		}
+		if _, err := f.run(t, "delete", "dayi"); err == nil {
+			t.Fatal("內附碼表不能刪除")
+		}
 		if _, err := f.run(t, "download", "dayi"); err == nil {
 			t.Fatal("未標示可下載或內附碼表時不應啟用下載")
 		}
@@ -182,8 +185,9 @@ func TestZigenDayiWebsite(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(next, zigen.Dir, "manifest.json"), []byte(zigentest.DownloadManifest), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := zigen.PreserveDayi(base, "", next); err != nil || dayiStatus(base).State != tables.StateNone {
-		t.Fatal("沿用了損壞的碼表", err)
+	zigen.PreserveDayi(base, "", next)
+	if dayiStatus(base).State != tables.StateNone {
+		t.Fatal("沿用了損壞的碼表")
 	}
 	t.Run("SwitchCore", func(t *testing.T) {
 		put("data/zigen/manifest.json", "{}")
@@ -196,4 +200,16 @@ func TestZigenDayiWebsite(t *testing.T) {
 			t.Fatal("切換核心時沒有沿用碼表", err)
 		}
 	})
+}
+
+func TestZigenDayiDelete(t *testing.T) {
+	f := dayiFixture(t)
+	if err := tables.Save(basePath(), "dayi", []byte("broken")); err != nil {
+		t.Fatal(err)
+	}
+	f.added["dayi"] = true
+	if doc, err := f.run(t, "delete", "dayi"); err != nil || f.added["dayi"] || dayiStatus(basePath()).State != tables.StateNone {
+		t.Fatal(doc, err)
+	}
+	f.expectCalls(t, "remove dayi broken", "apply")
 }

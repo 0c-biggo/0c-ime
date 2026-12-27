@@ -21,7 +21,7 @@ Unicode true
   !define PREFIX_LENGTH 17
   !define WELCOME "此精靈會安裝或升級靈犀字根 ${VERSION}${VERSION_SUFFIX}，包含倉頡、速成、行列、大易、靈米（可匯入嘸蝦米碼表）與自訂碼表。設定會保留。"
   ; 有勾選框的完成頁，文字只放得下五行，再長會被截掉。
-  !define FINISHED "安裝完成，不必登出。更新時，已經開著的應用程式要重新開啟才會換成新版。$\r$\n$\r$\n第一次安裝請在設定選輸入法（大易按「下載並加入」，靈米、自訂碼表要先匯入），再用 Win＋空白切換。"
+  !define FINISHED "安裝完成。更新後請重開使用中的應用程式。$\r$\n$\r$\n首次使用請到設定加入輸入法，再按 Win＋空白切換。大易可直接下載，靈米和自訂碼表需先匯入。"
   !define KEPT "設定"
   !define MUI_FINISHPAGE_TEXT_LARGE
   !define MUI_FINISHPAGE_RUN

@@ -219,7 +219,11 @@ function mountTables(state, { platform = 'windows/x86_64', on = {} } = {}) {
       return methods();
     },
     tables_command: ({ delete: kind }) => {
-      if (kind) { delete state.tables[kind]; state.added = state.added.filter((other) => other !== kind); }
+      if (kind) {
+        if (kind === 'dayi') state.tables.dayi = { state: 'none' };
+        else delete state.tables[kind];
+        state.added = state.added.filter((other) => other !== kind);
+      }
       return tables();
     },
     import_table: ({ kind, source, value }) => {
@@ -585,4 +589,16 @@ test('大易損壞可重新下載，下載失敗保留重試按鈕', async () =>
   assert.deepStrictEqual(m.toasts, [['下載失敗', 'error']]);
   assert.ok(m.find('table-download-dayi'));
   assert.strictEqual(m.find('input-method-dayi'), undefined);
+});
+
+test('大易可刪除已下載碼表，管理頁不提供檔案或自訂網址', async () => {
+  const m = mountTables({ added: ['dayi'], tables: { dayi: { state: 'ready', title: '大易四碼' } } });
+  await m.ui.refresh();
+  await m.press('table-open-dayi');
+  assert.ok(m.find('table-delete'));
+  assert.strictEqual(m.find('table-file'), undefined);
+  assert.strictEqual(m.find('table-url'), undefined);
+  await m.press('table-delete');
+  assert.deepStrictEqual(m.calls, [['tables_command', 'dayi']]);
+  assert.ok(m.find('table-download-dayi'));
 });

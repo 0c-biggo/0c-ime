@@ -105,9 +105,7 @@ func (p *system) Prepare(_ context.Context, archive string, t autoupdate.Target)
 func (p *system) SwitchCore(dir, version string) error {
 	if product.Zigen {
 		_, old := offlineEngine(p.base)
-		if err := zigen.PreserveDayi(p.base, old, filepath.Join(p.base, filepath.FromSlash(dir), "data")); err != nil {
-			return err
-		}
+		zigen.PreserveDayi(p.base, old, filepath.Join(p.base, filepath.FromSlash(dir), "data"))
 	}
 	return autoupdate.SwitchPointer(p.base, dir, version)
 }

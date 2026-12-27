@@ -4,7 +4,7 @@
 
 ## 字根與注音共裝
 
-建置、安裝或移除靈犀字根時都加上 `PRODUCT=zigen`，預設輸出在 `build/system-zigen`。先用 `go run ./cmd/0c-zigen -data <字典目錄>` 產生字根子包，然後以 `DATA=<字典目錄>` 安裝。兩套輸入法有各自的執行檔、設定程式、Fcitx5 外掛、IBus 元件與資料目錄。字根使用 `0c-zigen-update`、`libexec/0c-zigen` 和 `share/0c-zigen`。系統套件可共用主字典的檔案，`english/` 及其檔案必須是實體目錄與檔案。字根沒有神經推論程式與 MCP 工具。
+建置、安裝或移除靈犀字根時都加上 `PRODUCT=zigen`，預設輸出在 `build/system-zigen`。先用 `go run ./cmd/0c-zigen -data <字典目錄>` 產生字根子包，然後以 `DATA=<字典目錄>` 安裝。缺少字根子包時安裝會停止。發行版若由獨立資料套件提供字典，安裝與移除程式時都要加 `INSTALL_DATA=0`。兩套輸入法有各自的執行檔、設定程式、Fcitx5 外掛、IBus 元件與資料目錄。字根使用 `0c-zigen-update`、`libexec/0c-zigen` 和 `share/0c-zigen`。系統套件可共用主字典的檔案，`english/` 及其檔案必須是實體目錄與檔案。字根沒有神經推論程式與 MCP 工具。
 
 ## 建置與安裝
 

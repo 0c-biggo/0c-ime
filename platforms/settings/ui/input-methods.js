@@ -308,7 +308,7 @@
       turnTo(null);
       finish();
       toast('已刪除碼表' + (added && !isAdded(kind) ? '，' + NAMES[kind] + '也移除了。' : '。'), 'ok');
-      focusOn('table-open-' + kind);
+      focusOn(kind === 'dayi' ? 'table-download-dayi' : 'table-open-' + kind);
     }
 
     // ---- 畫面 ----
@@ -333,13 +333,14 @@
     function tableButtons(kind, added) {
       const { [kind]: table, installed } = st.tables;
       if (kind === 'dayi') {
-        if (table.state === 'ready') return [];
+        const manage = button('管理碼表', 'link', 'table-open-dayi', () => open(kind), { 'aria-label': '管理大易碼表' });
+        if (table.state === 'ready') return [manage];
         if (busyWith(kind, 'download')) return [
           h('span', { role: 'status' }, '下載中…'),
           button('取消', 'secondary', 'table-cancel', () => invoke('cancel_import'), { disabled: false }),
         ];
         const label = added ? '下載碼表' : '下載並加入';
-        return [button(label, 'primary', 'table-download-dayi', () => load(kind, 'download'), { 'aria-label': label + '大易' })];
+        return [table.state === 'broken' ? manage : null, button(label, 'primary', 'table-download-dayi', () => load(kind, 'download'), { 'aria-label': label + '大易' })];
       }
       const opens = (text, cls) => button(text, cls, 'table-open-' + kind, () => open(kind), { 'aria-label': text + '：' + NAMES[kind] });
       if (table.state === 'ready') return [opens('更換碼表', 'link')];
@@ -414,18 +415,20 @@
       const kind = st.importing;
       if (!kind || !full() || !st.tables) return null;
       const table = st.tables[kind];
+      if (!table) return null;
+      const dayi = kind === 'dayi';
       const reading = busyWith(kind, 'file');
       const current = table.state === 'ready' ? tableText(table) : '讀不到這份碼表' + (table.detail ? '：' + table.detail : '。');
       return [
         h('button', { type: 'button', class: 'link table-back', 'data-focus': 'table-back', disabled: !!st.busy && st.busy.what !== 'url', onclick: close }, '回到總覽'),
-        h('h1', { tabindex: '-1', 'data-focus': 'table-heading' }, '匯入' + (kind === 'table' ? '自訂碼表' : '靈米碼表')),
-        h('p', { class: 'lead' }, '匯入後就能切換使用。碼表只存在這台電腦，不會上傳。'),
+        h('h1', { tabindex: '-1', 'data-focus': 'table-heading' }, dayi ? '管理大易碼表' : '匯入' + (kind === 'table' ? '自訂碼表' : '靈米碼表')),
+        h('p', { class: 'lead' }, dayi ? '刪除碼表會一併移除大易輸入法。要再使用時，可從總覽重新下載。' : '匯入後就能切換使用。碼表只存在這台電腦，不會上傳。'),
         st.importError ? h('div', { class: 'notice error', role: 'alert' }, st.importError) : null,
-        ctx.isMac() && table.state !== 'ready' && !isAdded(kind) ? h('div', { class: 'notice info' }, '匯入後會加入輸入法清單，' + MAC_ASKS) : null,
+        !dayi && ctx.isMac() && table.state !== 'ready' && !isAdded(kind) ? h('div', { class: 'notice info' }, '匯入後會加入輸入法清單，' + MAC_ASKS) : null,
         table.state === 'none' ? null : h('div', { class: 'card table-current' }, row(
           h('div', {}, h('div', { class: 'label' }, '目前的碼表'), h('div', { class: table.state === 'ready' ? 'desc' : 'desc trouble' }, current)),
           button(busyWith(kind, 'delete') ? '刪除中…' : '刪除碼表', 'secondary', 'table-delete', () => remove(kind)))),
-        h('div', { class: 'card' },
+        !dayi && h('div', { class: 'card' },
           kind === 'lingmi' && st.tables.installed.supported ? installedRow(kind) : null,
           row(h('div', {}, h('div', { class: 'label' }, '選擇檔案'), h('div', { class: 'desc' }, kind === 'lingmi' ? '.cin 或 liu-uni.tab' : '.cin')),
             button(reading ? '匯入中…' : '選擇檔案…', 'secondary', 'table-file', () => pick(kind))),

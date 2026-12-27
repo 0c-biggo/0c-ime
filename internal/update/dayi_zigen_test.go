@@ -16,8 +16,16 @@ import (
 
 // 用真實的舊版碼表驗證完整安裝與回復，兩次切換都不應依賴網路。
 func TestZigenDayiUpgrade(t *testing.T) {
-	for _, platform := range []string{"windows", "darwin"} {
-		t.Run(platform, func(t *testing.T) {
+	for _, tc := range []struct {
+		platform string
+		linked   bool
+	}{{"windows", false}, {"windows", true}, {"darwin", false}, {"darwin", true}} {
+		platform, linked := tc.platform, tc.linked
+		name := platform + "/regular"
+		if linked {
+			name = platform + "/symlink"
+		}
+		t.Run(name, func(t *testing.T) {
 			old := zigentest.OldDayi(t)
 			base := t.TempDir()
 			cache := tables.Path(base, "dayi")
@@ -79,6 +87,12 @@ func TestZigenDayiUpgrade(t *testing.T) {
 			}
 			check := func() {
 				t.Helper()
+				if linked {
+					if _, err := os.Stat(cache); !os.IsNotExist(err) {
+						t.Fatal("不能透過符號連結寫入大易碼表", err)
+					}
+					return
+				}
 				b, err := os.ReadFile(cache)
 				if err != nil || !bytes.Equal(b, old) {
 					t.Fatal("個人碼表與舊版不符", err)
@@ -87,6 +101,11 @@ func TestZigenDayiUpgrade(t *testing.T) {
 			install("0.9.12", true)
 			if _, err := os.Stat(cache); !os.IsNotExist(err) {
 				t.Fatal("舊版不必建立個人碼表")
+			}
+			if linked {
+				if err := os.Symlink(t.TempDir(), filepath.Dir(cache)); err != nil {
+					t.Skipf("無法建立目錄連結：%v", err)
+				}
 			}
 			install("0.9.13", false)
 			check()
