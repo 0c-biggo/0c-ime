@@ -167,9 +167,9 @@ Tauri 指令：
 | 指令 | 參數 | 說明 |
 |---|---|---|
 | `input_methods` | `action`：不給是查詢、`add`、`remove`；`kind`：`cangjie`／`quick`／`array`／`dayi`／`lingmi`／`table` | 對應 `0c-zigen-update input-methods [add\|remove <kind>]` |
-| `tables_command` | `delete`：不給是查詢、`lingmi`／`table` | 對應 `tables`、`tables delete <kind>` |
+| `tables_command` | 省略 `delete` 時查詢，提供時可指定 `lingmi`、`table` 或 `dayi`（限支援下載大易的資料包） | 對應 `tables`、`tables delete <kind>` |
 | `import_table` | `kind` 為 `dayi`，`source` 為 `download`，不帶 `value` | `tables download dayi`，逾時 420 秒，可取消 |
-| `import_table` | `kind`；`source`：`file`（`value` 是 `.cin`，靈米也收 `.tab` 的絕對路徑）、`url`（`value` 是 `https://`）、`installed`（只有靈米） | 對應 `tables import <kind> --file\|--url\|--installed`；逾時 180 秒，下載 300 秒。同一時間只有一個 |
+| `import_table` | `kind` 為 `lingmi` 或 `table`，`source` 可選 `file`（`value` 是 `.cin`，靈米也收 `.tab` 的絕對路徑）、`url`（`value` 是 `https://`）、`installed`（只有靈米） | 對應 `tables import <kind> --file\|--url\|--installed`；逾時 180 秒，下載 300 秒。同一時間只有一個 |
 | `cancel_import` | — | 結束正在匯入的子行程；關掉設定程式時也會 |
 | `pick_table_file` | `kind`（決定副檔名） | 系統的檔案對話框，回傳路徑；按取消是 `null` |
 
