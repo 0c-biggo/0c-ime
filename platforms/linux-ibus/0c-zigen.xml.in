@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component>
+    <name>org.biggo.zigen.IBus</name>
+    <description>靈犀字根</description>
+    <exec>@LIBEXECDIR@/0c-zigen-ibus --ibus</exec>
+    <author>BigGo</author>
+    <engines>
+        <engine>
+            <name>0c-cangjie</name>
+            <language>zh_TW</language>
+            <author>BigGo</author>
+            <icon>@DATAROOTDIR@/icons/hicolor/scalable/status/0c-zigen-cangjie.svg</icon>
+            <layout>us</layout>
+            <longname>靈犀倉頡</longname>
+            <description>靈犀倉頡</description>
+            <rank>80</rank>
+            <symbol>倉</symbol>
+            <setup>@LIBEXECDIR@/0c-zigen-update open-settings</setup>
+        </engine>
+        <engine>
+            <name>0c-quick</name>
+            <language>zh_TW</language>
+            <author>BigGo</author>
+            <icon>@DATAROOTDIR@/icons/hicolor/scalable/status/0c-zigen-quick.svg</icon>
+            <layout>us</layout>
+            <longname>靈犀速成</longname>
+            <description>靈犀速成</description>
+            <rank>80</rank>
+            <symbol>速</symbol>
+            <setup>@LIBEXECDIR@/0c-zigen-update open-settings</setup>
+        </engine>
+        <engine>
+            <name>0c-array</name>
+            <language>zh_TW</language>
+            <author>BigGo</author>
+            <icon>@DATAROOTDIR@/icons/hicolor/scalable/status/0c-zigen-array.svg</icon>
+            <layout>us</layout>
+            <longname>靈犀行列</longname>
+            <description>靈犀行列</description>
+            <rank>0</rank>
+            <symbol>列</symbol>
+            <setup>@LIBEXECDIR@/0c-zigen-update open-settings</setup>
+        </engine>
+        <engine>
+            <name>0c-dayi</name>
+            <language>zh_TW</language>
+            <author>BigGo</author>
+            <icon>@DATAROOTDIR@/icons/hicolor/scalable/status/0c-zigen-dayi.svg</icon>
+            <layout>us</layout>
+            <longname>靈犀大易</longname>
+            <description>靈犀大易</description>
+            <rank>0</rank>
+            <symbol>易</symbol>
+            <setup>@LIBEXECDIR@/0c-zigen-update open-settings</setup>
+        </engine>
+        <engine>
+            <name>0c-lingmi</name>
+            <language>zh_TW</language>
+            <author>BigGo</author>
+            <icon>@DATAROOTDIR@/icons/hicolor/scalable/status/0c-zigen-lingmi.svg</icon>
+            <layout>us</layout>
+            <longname>靈米</longname>
+            <description>靈米</description>
+            <rank>0</rank>
+            <symbol>米</symbol>
+            <setup>@LIBEXECDIR@/0c-zigen-update open-settings</setup>
+        </engine>
+        <engine>
+            <name>0c-table</name>
+            <language>zh_TW</language>
+            <author>BigGo</author>
+            <icon>@DATAROOTDIR@/icons/hicolor/scalable/status/0c-zigen-table.svg</icon>
+            <layout>us</layout>
+            <longname>靈犀自訂碼表</longname>
+            <description>靈犀自訂碼表</description>
+            <rank>0</rank>
+            <symbol>自</symbol>
+            <setup>@LIBEXECDIR@/0c-zigen-update open-settings</setup>
+        </engine>
+    </engines>
+</component>

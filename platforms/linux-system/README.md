@@ -2,6 +2,10 @@
 
 給發行版維護者（例如 Debian）：以 `make install PREFIX=/usr` 把靈犀注音裝到系統目錄，更新交給套件管理員（#181）。官網的一行安裝與完整套件照舊裝在家目錄、自己更新，跟這裡無關；同一個帳號兩種都裝時，以官網安裝優先。
 
+## 字根與注音共裝
+
+建置、安裝或移除靈犀字根時都加上 `PRODUCT=zigen`，預設輸出在 `build/system-zigen`。先用 `go run ./cmd/0c-zigen -data <字典目錄>` 產生字根子包，然後以 `DATA=<字典目錄>` 安裝。兩套輸入法有各自的執行檔、設定程式、Fcitx5 外掛、IBus 元件與資料目錄。字根使用 `0c-zigen-update`、`libexec/0c-zigen` 和 `share/0c-zigen`。系統套件可共用主字典的檔案，`english/` 及其檔案必須是實體目錄與檔案。字根沒有神經推論程式與 MCP 工具。
+
 ## 建置與安裝
 
 在 repo（或原始碼 tarball）根目錄：
