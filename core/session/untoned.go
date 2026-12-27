@@ -23,13 +23,14 @@ import (
 // 有打聲調的音節照舊硬限制，而且固定那個音節的開頭和結尾。
 //
 // 目前的注音還不是完整音節時照原本的規則（同類的後者取代前者：ㄋ＋ㄏ 是 ㄏ），所以打錯聲母仍可直接改。
-// 組字中按 ' 只切音節（untonedSeparator）。只在標準排列生效（toneless）。
+// 標準排列組字中按 ' 只切音節（untonedSeparator）。倚天的 ' 是 ㄘ，補聲調即可切音節（#467）。
 // Enter、↓、方向鍵、Tab、標點與切換英文之前，未打完但已是完整音節的注音也先不打聲調就完成；
 // 空白照舊是一聲。關閉時沒有任何音節會帶 zhuyin.UntonedMark，行為與沒有此功能時相同。
 
-// toneless 回報聲調選填是否生效：只在標準排列。倚天 41 鍵的 ' 是 ㄘ（沒有分隔鍵），許氏一個鍵兼聲母、韻母與聲調，
-// 「接不上就開新音節」的規則在那裡不成立；設定保留，切回標準排列就照舊（同混打，#83、#183）。
-func (s *Session) toneless() bool { return s.Toneless && s.layout == layout.Standard }
+// 一鍵一符號的注音排列才能用「接不上就開新音節」的規則。許氏一個鍵兼聲母、韻母與聲調。
+func (s *Session) toneless() bool {
+	return s.Toneless && (s.layout == layout.Standard || s.layout == layout.ETen)
+}
 
 // abbreviation 回報簡拼是否生效：只在聲調選填生效時。
 func (s *Session) abbreviation() bool { return s.Abbreviation && s.toneless() }
@@ -93,7 +94,7 @@ func (s *Session) PreviewPending() *proto.CandidateList {
 // 或注音還不是完整音節時什麼都不做，免得組字中多出意外的頓號。沒有組字時照舊是頓號：句首不會有要切的音節，
 // 頓號照常打得出來；組字中要頓號按 \ 或 Ctrl＋'。關閉聲調選填時 ' 照舊。
 func (s *Session) untonedSeparator(k string) bool {
-	if k != "'" || !s.toneless() || !s.composing() || s.english {
+	if k != "'" || s.layout != layout.Standard || !s.toneless() || !s.composing() || s.english {
 		return false
 	}
 	s.finishUntoned()

@@ -309,7 +309,7 @@ static bool decode(zc_settings *cfg, json *obj) {
     o->esc_keep_composition=!on(v,ESC);
     o->space_inserts_space=!on(v,SPACE);
     o->ctrl_punct=on(v,CTRL) || o->all_symbols_halfwidth;
-    o->toneless=on(v,TONELESS) && (o->layout>=ZC_PINYIN || !o->all_symbols_halfwidth);
+    o->toneless=on(v,TONELESS) && (o->layout==ZC_ETEN || o->layout>=ZC_PINYIN || !o->all_symbols_halfwidth);
     o->mixed_input=on(v,MIXED);
     o->english_autocomplete=on(v,ENGLISH);
     o->disable_emoji=!strcmp(v.value[EMOJI],"off");

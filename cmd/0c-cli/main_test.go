@@ -103,9 +103,10 @@ func TestNativeCLI(t *testing.T) {
 		args = append(args, "-data", dir)
 		check("領先 19.0 ≥ 門檻 9.0")
 	})
-	// 拼音排列不用符號鍵輸入注音，所有符號半形不應取消聲調選填。
+	// 倚天與拼音不必用標準注音的切字鍵，所有符號半形不應取消聲調選填。
 	t.Run("toneless-all-symbols-halfwidth", func(t *testing.T) {
 		for _, tc := range []struct{ layout, keys, want string }{
+			{"eten", "xo\n\n:q\n", "提交：我"},
 			{"xiaohe", "wo\n:q\n", "我｜"},
 			{"pinyin", "wo \n:q\n", "提交：我"},
 		} {

@@ -121,3 +121,88 @@ func TestNumberEndingChangesWithPendingDigit(t *testing.T) {
 		}
 	}
 }
+
+// #397：語料有「路 # 巷 # 號」「巷 # 弄 # 號」，詞庫只有「三項」「三巷」「舞弄」。
+// 跨數字的搭配得能跟整詞競爭，也不能改掉沒有門牌語境的「三項」和「舞弄」。
+func chineseNumberCorpus() (*lexicon.Mem, *lm.Mem) {
+	lex, sys := numberCorpus()
+	for _, x := range []struct {
+		w, r string
+		p    float64
+	}{
+		{"三", "ㄙㄢ", .01}, {"五", "ㄨˇ", .01}, {"舞", "ㄨˇ", .01},
+		{"零", "ㄌㄧㄥˊ", .001}, {"〇", "ㄌㄧㄥˊ", .002}, {"菱", "ㄌㄧㄥˊ", .01},
+		{"弄", "ㄋㄨㄥˋ", .001}, {"舞弄", "ㄨˇ ㄋㄨㄥˋ", .0001},
+		{"三項", "ㄙㄢ ㄒㄧㄤˋ", .001}, {"三巷", "ㄙㄢ ㄒㄧㄤˋ", .00001},
+		{"紀", "ㄐㄧˋ", .01}, {"錄", "ㄌㄨˋ", .02},
+		{"紀錄", "ㄐㄧˋ ㄌㄨˋ", .02}, {"季路", "ㄐㄧˋ ㄌㄨˋ", .00001},
+	} {
+		lex.Add(lexicon.Entry{Surface: x.w, Reading: zhuyin.ParseReading(x.r), PRW: 1})
+		sys.SetUni(x.w, x.p)
+	}
+	sys.SetUni("<#巷>", 1e-12)
+	sys.SetUni("<#弄>", 1e-12)
+	sys.SetBi("<#路>", "號", .4)
+	sys.SetBi("<#巷>", "弄", .25)
+	sys.SetBi("<#巷>", "號", .6)
+	sys.SetBi("<#弄>", "號", .7)
+	sys.SetBi("<#1>", "弄", .0001)
+	sys.SetBi("<#1>", "號", .007)
+	sys.SetBi("<#3>", "號", .007)
+	return lex, sys
+}
+
+func TestChineseNumberCorpusContext(t *testing.T) {
+	for _, tc := range []struct{ keys, want string }{
+		{"n0 vu;4j3sj/4", "三巷五弄"},
+		{"n0 vu;4j3xu/6cl4", "三巷五〇號"},
+		{"5j/ xj4n0 vu;4", "中路三巷"},
+		{"ru4xj4n0 vu;4", "紀錄三項"}, {"xj4n0 vu;4", "錄三項"},
+		{"ej/4n0 vu;4", "共三項"}, {"n0 vu;4", "三項"}, {"j3sj/4", "舞弄"},
+	} {
+		s := openBox(t, chineseNumberCorpus, ipcNoLearning)
+		if got := s.typeKeys(tc.keys).Text(); got != tc.want {
+			t.Errorf("%q 顯示 %q，要 %q", tc.keys, got, tc.want)
+		}
+		if got := s.key(proto.KeyEnter).Commit; got != tc.want {
+			t.Errorf("%q 送出 %q，要 %q", tc.keys, got, tc.want)
+		}
+	}
+}
+
+func TestChineseNumberCorpusRecompute(t *testing.T) {
+	s := openBox(t, chineseNumberCorpus, ipcNoLearning)
+	s.typeKeys("n0 vu;4j3sj/4")
+	s.key("Backspace")
+	if got := s.key("Backspace").Text(); got != "三項" {
+		t.Fatalf("移除後面兩個音節後顯示 %q", got)
+	}
+	if got := s.typeKeys("j3sj/4").Text(); got != "三巷五弄" {
+		t.Fatalf("續打後顯示 %q", got)
+	}
+	s.send(proto.Request{Type: proto.Cursor, To: 1})
+	menu := s.send(proto.Request{Type: proto.Candidates, Length: 1}).Candidates
+	if menu == nil || len(menu.Items) < 2 || menu.Items[0].Text != "巷" {
+		t.Fatalf("選單未列巷為第一候選 %+v", menu)
+	}
+	pickText(t, s, "項")
+	s.send(proto.Request{Type: proto.Cursor, To: 4})
+	s.key("Backspace")
+	s.key("Backspace")
+	s.typeKeys("j3sj/4")
+	if got := s.key(proto.KeyEnter).Commit; got != "三項五弄" {
+		t.Fatalf("手選「項」後續打送出 %q", got)
+	}
+}
+
+func TestChineseNumberCorpusWeakContext(t *testing.T) {
+	// 若「號」和年月一樣隨處可見，即使左字常與它搭配也不推斷門牌。
+	s := openBox(t, func() (*lexicon.Mem, *lm.Mem) {
+		lex, sys := chineseNumberCorpus()
+		sys.SetBi("<#1>", "號", .3)
+		return lex, sys
+	}, ipcNoLearning)
+	if got := s.typeKeys("n0 vu;4j3sj/4").Text(); got != "三項舞弄" {
+		t.Fatalf("只有一般量詞的證據時顯示 %q", got)
+	}
+}

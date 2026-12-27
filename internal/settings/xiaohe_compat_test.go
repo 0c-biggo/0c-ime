@@ -64,8 +64,8 @@ func testCandidateSpaceSelect(t *testing.T, layout string) {
 	}
 }
 
-func TestPinyinFamilyKeepsTonelessWithAllSymbolsHalfwidth(t *testing.T) {
-	for _, layout := range []string{LayoutPinyin, LayoutXiaohe} {
+func TestKeepsTonelessWithAllSymbolsHalfwidth(t *testing.T) {
+	for _, layout := range []string{LayoutPinyin, LayoutXiaohe, LayoutETen} {
 		s := Default()
 		s.KeyboardLayout = layout
 		s.Toneless = true

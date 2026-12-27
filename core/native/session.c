@@ -99,8 +99,13 @@ static bool valid_keys(const char *keys, size_t page_size) {
     return true;
 }
 
+// 只有一鍵一符號的注音排列能用下一鍵決定音節邊界。拼音由另一套規則處理。
+static bool toneless_zhuyin(const zc_options *o) {
+    return o->toneless && (o->layout==ZC_STANDARD || o->layout==ZC_ETEN);
+}
+
 bool zc_needs_charfreq(const zc_options *o) {
-    return (o->layout>=ZC_PINYIN && !zc_by_char(o->kind)) || (o->toneless && o->layout==ZC_STANDARD);
+    return (o->layout>=ZC_PINYIN && !zc_by_char(o->kind)) || toneless_zhuyin(o);
 }
 
 zc_session *zc_session_new(zc_personal *p, const zc_lm *lm, zc_options options) {
@@ -124,7 +129,7 @@ zc_session *zc_session_new(zc_personal *p, const zc_lm *lm, zc_options options) 
     s->keys[s->opt.candidate_page_size]=0;
     s->opt.selection_keys=s->keys;
     s->py_toneless=options.layout>=ZC_PINYIN && options.toneless;
-    s->opt.toneless &= options.layout==ZC_STANDARD;
+    s->opt.toneless=toneless_zhuyin(&options);
     s->opt.abbreviation &= s->opt.toneless;
     s->opt.mixed_input &= options.layout==ZC_STANDARD && (!s->opt.toneless || options.mixed_with_toneless);
     s->opt.fuzzy_auto &= 15;
@@ -3217,7 +3222,7 @@ static void track_untoned(zc_session *s, size_t n, size_t start, char key) {
 }
 
 static bool restore_english(zc_session *s, size_t n, const char *k) {
-    if (strcmp(k," ") && strcmp(k,"Enter") && (k[1] || !zc_punct(ZC_STANDARD,*k))) return false;
+    if (strcmp(k," ") && strcmp(k,"Enter") && (k[1] || !zc_punct(s->opt.layout,*k))) return false;
     for (size_t i=0; i<n; ++i) {
         size_t at=s->run_start[i];
         if (at>s->cursor || !zc_custom_english(s->model->custom,s->run_keys+i,false)) continue;
@@ -3870,7 +3875,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
     }
     if (run && restore_english(s,run,k)) return true;
     if (s->opt.toneless && !s->english && active) {
-        if (!strcmp(k,"'")) { finish_untoned(s); return true; }
+        if (s->opt.layout==ZC_STANDARD && !strcmp(k,"'")) { finish_untoned(s); return true; }
         if (!strcmp(k,"Down") || !strcmp(k,"Home") || !strcmp(k,"End") ||
             !strcmp(k,"Left") || !strcmp(k,"Right") || !strcmp(k,"Tab")) {
             if (finish_untoned(s)) {
@@ -3951,8 +3956,8 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         }
         size_t start=s->opt.toneless && !*zc_pending(&s->comp).text ? s->cursor : SIZE_MAX;
         // 實體鍵與觸控注音用相同規則切分簡拼；共存模式的實體鍵仍由混打判斷。
-        if (s->opt.toneless && (zc_punct(ZC_STANDARD,*k) ||
-            (!s->opt.mixed_with_toneless && zc_break_symbol(s,s->comp.base,zc_standard_symbol(*k)))))
+        if (s->opt.toneless && (zc_punct(s->opt.layout,*k) ||
+            (!s->opt.mixed_with_toneless && zc_break_symbol(s,s->comp.base,zc_fixed_symbol(s->opt.layout,*k)))))
             finish_untoned(s);
         zc_step step = zc_press(&s->comp,s->opt.layout,(unsigned char)*k);
         out->handled = true;
