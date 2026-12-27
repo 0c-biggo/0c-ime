@@ -16,8 +16,8 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::ipc::InvokeBody;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::ipc::{CommandArg, CommandItem, InvokeBody, InvokeError};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// 建置腳本放進來的完整版本；直接 cargo 建的是 Cargo.toml 的版本。
 const VERSION: &str = match option_env!("ZC_BUILD_VERSION") {
@@ -57,12 +57,11 @@ fn dress(window: &WebviewWindow) {
 
 /// 換成另一套（只有 feature `shared`）。匯入碼表時不換：換了就看不到它的進度與結果。
 fn select_other(app: &AppHandle, target: &'static Product) -> Result<(), String> {
-    if app.state::<tables::Import>().running() {
+    updater_of(target)?;
+    if !app.state::<tables::Import>().when_idle(|| product::select(target)) {
         return Err(format!("碼表還在匯入，完成後才能切換到{}。", target.name));
     }
-    updater_of(target)?;
     app.state::<watch::Watcher>().stop();
-    product::select(target);
     Ok(())
 }
 
@@ -108,7 +107,8 @@ fn opened_again(app: &AppHandle, target: &'static Product, page: &'static str) {
         }
     }
     let existing: Vec<_> = app.webview_windows().into_values().collect();
-    if wayland_session() && open_window(app, page).is_ok() {
+    // 匯入碼表的進度與「取消」只在原來的頁面上，這時不換視窗。
+    if wayland_session() && !app.state::<tables::Import>().running() && open_window(app, page).is_ok() {
         for window in existing {
             let _ = window.destroy(); // 新視窗已經開好，這時關掉舊的不會讓程式結束
         }
@@ -163,8 +163,36 @@ fn updater_of(product: &Product) -> Result<PathBuf, String> {
     )
 }
 
-fn updater_path() -> Result<PathBuf, String> {
-    updater_of(product::get())
+/// 送出指令的畫面是哪一套。共用的設定程式（feature `shared`）由前端在每個指令帶上 product，值在頁面載入時就固定；
+/// 指令一律照它選 0c-update，不看現在顯示的是哪一套，所以排隊或執行期間切換了，也不會寫到另一套。
+struct Source(&'static Product);
+
+fn source_of(body: &InvokeBody) -> Result<&'static Product, String> {
+    if !cfg!(feature = "shared") {
+        return Ok(product::get());
+    }
+    let id = match body {
+        InvokeBody::Json(value) => value.get("product").and_then(Value::as_str),
+        InvokeBody::Raw(_) => None,
+    };
+    product::all().into_iter().find(|p| Some(p.id) == id).ok_or_else(|| "指令沒有說明是哪一套輸入法".to_string())
+}
+
+impl<'de, R: Runtime> CommandArg<'de, R> for Source {
+    fn from_command(command: CommandItem<'de, R>) -> Result<Self, InvokeError> {
+        source_of(command.message.payload()).map(Source).map_err(InvokeError::from)
+    }
+}
+
+impl Source {
+    fn updater(&self) -> Result<PathBuf, String> {
+        updater_of(self.0)
+    }
+
+    /// 畫面上還是這一套。
+    fn shown(&self) -> bool {
+        self.0.id == product::get().id
+    }
 }
 
 /// 這個執行檔的兩套都裝了，可以在視窗裡切換。
@@ -173,9 +201,13 @@ fn both_installed() -> bool {
     products.len() > 1 && products.into_iter().all(|p| updater_of(p).is_ok())
 }
 
-/// 在背景執行緒呼叫 0c-update，避免卡住視窗。用哪一套的 0c-update 在收到指令時就決定，之後切換不影響它。
-async fn call(args: Vec<String>, timeout_secs: u64) -> Result<Value, String> {
-    let path = updater_path()?;
+/// 在背景執行緒呼叫 source 那一套的 0c-update，避免卡住視窗。
+async fn call(source: &Source, args: Vec<String>, timeout_secs: u64) -> Result<Value, String> {
+    call_with(source, args, timeout_secs, updater_of).await
+}
+
+async fn call_with(source: &Source, args: Vec<String>, timeout_secs: u64, find: impl Fn(&Product) -> Result<PathBuf, String>) -> Result<Value, String> {
+    let path = find(source.0)?;
     tauri::async_runtime::spawn_blocking(move || updater::run_blocking(&path, &args, Duration::from_secs(timeout_secs)))
         .await
         .map_err(|e| e.to_string())?
@@ -186,13 +218,13 @@ fn args(items: &[&str]) -> Vec<String> {
 }
 
 #[tauri::command]
-fn app_info() -> Value {
+fn app_info(source: Source) -> Value {
     let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let mcp = updater::planned_mcp_path(std::env::consts::OS, std::env::current_exe().ok().as_deref(), home().as_deref(), local_app_data.as_deref(), system_bin());
     json!({
         "version": VERSION,
         "platform": format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH),
-        "updater": updater_path().ok().map(|p| p.display().to_string()),
+        "updater": source.updater().ok().map(|p| p.display().to_string()),
         // 「讓 AI 幫你加詞」範例 5：只支援 stdio 的 AI 工具要填的 0c-mcp 路徑（不隨版本改變），與這個安裝有沒有附它。
         "mcp_path": mcp.as_ref().map(|p| p.display().to_string()),
         "mcp_present": mcp.as_ref().is_some_and(|p| p.is_file()),
@@ -200,18 +232,18 @@ fn app_info() -> Value {
 }
 
 #[tauri::command]
-async fn get_status() -> Result<Value, String> {
-    call(args(&["status", "-json"]), 20).await
+async fn get_status(source: Source) -> Result<Value, String> {
+    call(&source, args(&["status", "-json"]), 20).await
 }
 
 #[tauri::command]
-async fn get_settings() -> Result<Value, String> {
-    call(args(&["settings", "-json"]), 20).await
+async fn get_settings(source: Source) -> Result<Value, String> {
+    call(&source, args(&["settings", "-json"]), 20).await
 }
 
 /// 修改一到多項設定。apply 為真時請引擎在沒有組字時交接（Go 端最多等 40 秒），所以逾時放寬。
 #[tauri::command]
-async fn set_settings(pairs: Vec<(String, String)>, apply: bool, repair: bool) -> Result<Value, String> {
+async fn set_settings(source: Source, pairs: Vec<(String, String)>, apply: bool, repair: bool) -> Result<Value, String> {
     updater::validate_pairs(&pairs)?;
     let mut command = args(&["set", "-json"]);
     if apply {
@@ -224,36 +256,36 @@ async fn set_settings(pairs: Vec<(String, String)>, apply: bool, repair: bool) -
         command.push(key);
         command.push(value);
     }
-    call(command, 120).await
+    call(&source, command, 120).await
 }
 
 #[tauri::command]
-async fn check_update() -> Result<Value, String> {
-    call(args(&["check", "-json"]), 60).await
+async fn check_update(source: Source) -> Result<Value, String> {
+    call(&source, args(&["check", "-json"]), 60).await
 }
 
 #[tauri::command]
-async fn download_update(version: String, sha256: String) -> Result<Value, String> {
-    call(updater::update_action_args("download", &version, &sha256)?, 2400).await
+async fn download_update(source: Source, version: String, sha256: String) -> Result<Value, String> {
+    call(&source, updater::update_action_args("download", &version, &sha256)?, 2400).await
 }
 
 #[tauri::command]
-async fn install_update(version: String, sha256: String) -> Result<Value, String> {
-    call(updater::update_action_args("install", &version, &sha256)?, 2400).await
+async fn install_update(source: Source, version: String, sha256: String) -> Result<Value, String> {
+    call(&source, updater::update_action_args("install", &version, &sha256)?, 2400).await
 }
 
 /// 風格管理與整份套用交給 0c-update，Rust 只限制可呼叫的動作與參數形式。
 #[tauri::command]
-async fn profile_command(action: String, id: String, name: Option<String>) -> Result<Value, String> {
-    call(updater::profile_args(&action, &id, name.as_deref())?, 120).await
+async fn profile_command(source: Source, action: String, id: String, name: Option<String>) -> Result<Value, String> {
+    call(&source, updater::profile_args(&action, &id, name.as_deref())?, 120).await
 }
 
 /// 「我的詞彙」的一個指令（core/engine 的 VocabRequest），經 0c-update vocab request 交給引擎。
 /// 結果原樣交給前端；錯誤在回應的 error（code、message…），引擎沒執行時寫入類指令回 error.code=engine。
 #[tauri::command]
-async fn vocab_request(request: Value) -> Result<Value, String> {
+async fn vocab_request(source: Source, request: Value) -> Result<Value, String> {
     let body = updater::vocab_request_body(&request)?;
-    let path = updater_path()?;
+    let path = source.updater()?;
     tauri::async_runtime::spawn_blocking(move || {
         updater::run_with_input(&path, &args(&["vocab", "request"]), Some(body), Duration::from_secs(45))
     })
@@ -264,62 +296,74 @@ async fn vocab_request(request: Value) -> Result<Value, String> {
 /// 「讓 AI 幫你加詞」：status、enable（可帶埠號）、disable、regen、test。enable／disable 會請引擎在沒有組字時交接，
 /// 所以逾時與 set -apply 一樣放寬。
 #[tauri::command]
-async fn api_command(action: String, port: Option<u16>) -> Result<Value, String> {
+async fn api_command(source: Source, action: String, port: Option<u16>) -> Result<Value, String> {
     let command = updater::api_args(&action, port)?;
     let timeout = if matches!(action.as_str(), "enable" | "disable") { 120 } else { 30 };
-    call(command, timeout).await
+    call(&source, command, timeout).await
 }
 
 /// 「我的詞彙」頁開著且視窗看得到時，常駐 0c-update vocab watch，版本改變時發出 `vocab-changed` 事件
 /// （{"version":N,"count":M}）。since 是頁面目前顯示的版本；再呼叫一次會換掉舊的那支。
 #[tauri::command]
-fn vocab_watch(app: AppHandle, watcher: State<'_, watch::Watcher>, since: Option<u64>) -> Result<(), String> {
-    let path = updater_path()?;
+fn vocab_watch(source: Source, app: AppHandle, watcher: State<'_, watch::Watcher>, since: Option<u64>) -> Result<(), String> {
+    let path = source.updater()?;
+    let id = source.0.id;
+    let shown = move || id == product::get().id;
+    if !shown() {
+        return Ok(()); // 已經切換，舊的畫面不用再等修改
+    }
     watcher.start(path, since, move |value| {
-        let _ = app.emit("vocab-changed", value);
+        if shown() {
+            let _ = app.emit("vocab-changed", value);
+        }
     });
+    if !shown() {
+        watcher.stop();
+    }
     Ok(())
 }
 
 /// 離開頁面或視窗隱藏時結束 watch。
 #[tauri::command]
-fn vocab_unwatch(watcher: State<'_, watch::Watcher>) {
-    watcher.stop();
+fn vocab_unwatch(source: Source, watcher: State<'_, watch::Watcher>) {
+    if source.shown() {
+        watcher.stop(); // 切換時已經結束舊的，之後才到的指令不能停掉新畫面的
+    }
 }
 
 /// 「模型」頁（#180）：0c-update models status|download|cancel|remove -json。結果（status 或契約錯誤）原樣交給前端。
 #[tauri::command]
-async fn models_command(action: String) -> Result<Value, String> {
+async fn models_command(source: Source, action: String) -> Result<Value, String> {
     let (command, timeout) = updater::models_args(&action)?;
-    call(command, timeout).await
+    call(&source, command, timeout).await
 }
 
 /// 「我的詞彙」頁「靈犀學到的」底下的「清除學習紀錄」（#301）：0c-update personal reset -json。結果（成功或契約錯誤）原樣交給前端。
 #[tauri::command]
-async fn personal_command(action: String) -> Result<Value, String> {
+async fn personal_command(source: Source, action: String) -> Result<Value, String> {
     let (command, timeout) = updater::personal_args(&action)?;
-    call(command, timeout).await
+    call(&source, command, timeout).await
 }
 
 /// 更新頁的「更新方式」下拉選單（#340）：0c-update mode <auto|ask|manual> -json，只改狀態檔的 mode，不連網。
 #[tauri::command]
-async fn set_update_mode(mode: String) -> Result<Value, String> {
-    call(updater::update_mode_args(&mode)?, 20).await
+async fn set_update_mode(source: Source, mode: String) -> Result<Value, String> {
+    call(&source, updater::update_mode_args(&mode)?, 20).await
 }
 
 /// 更新頁的「新版內容」（#410）：0c-update notes -json，結果原樣回傳。網路動作在 0c-update；這裡沒有參數。
 #[tauri::command]
-async fn update_notes() -> Result<Value, String> {
+async fn update_notes(source: Source) -> Result<Value, String> {
     let (command, timeout) = updater::update_notes_args();
-    call(command, timeout).await
+    call(&source, command, timeout).await
 }
 
 /// 靈犀字根總覽的「輸入法」（#433、#463）：不帶 action 時查詢，否則加入（add）或移除（remove）kind 這一種。結果或契約錯誤
 /// 原樣交給前端；靈犀注音的 0c-update 沒有這個命令，前端也不呼叫。下面三個碼表的指令也是。
 #[tauri::command]
-async fn input_methods(app: AppHandle, action: Option<String>, kind: Option<String>) -> Result<Value, String> {
+async fn input_methods(source: Source, app: AppHandle, action: Option<String>, kind: Option<String>) -> Result<Value, String> {
     let (command, timeout) = updater::input_methods_args(action.as_deref(), kind.as_deref())?;
-    let result = call(command, timeout).await;
+    let result = call(&source, command, timeout).await;
     if action.as_deref() == Some("add") {
         show_result(&app);
     }
@@ -328,18 +372,18 @@ async fn input_methods(app: AppHandle, action: Option<String>, kind: Option<Stri
 
 /// 匯入的碼表（#463）：查詢，或刪除其中一份。
 #[tauri::command]
-async fn tables_command(delete: Option<String>) -> Result<Value, String> {
+async fn tables_command(source: Source, delete: Option<String>) -> Result<Value, String> {
     let (command, timeout) = updater::tables_args(delete.as_deref())?;
-    call(command, timeout).await
+    call(&source, command, timeout).await
 }
 
 /// 匯入一份碼表；進行中可以用 cancel_import 取消，這時的錯誤是 updater::CANCELLED。
 #[tauri::command]
-async fn import_table(app: AppHandle, kind: String, source: String, value: Option<String>) -> Result<Value, String> {
+async fn import_table(page: Source, app: AppHandle, kind: String, source: String, value: Option<String>) -> Result<Value, String> {
     let (command, timeout) = updater::table_import_args(&kind, &source, value.as_deref())?;
     let worker = app.clone();
-    let path = updater_path()?;
-    let result = tauri::async_runtime::spawn_blocking(move || worker.state::<tables::Import>().run(&path, &command, Duration::from_secs(timeout)))
+    let path = page.updater()?;
+    let result = tauri::async_runtime::spawn_blocking(move || worker.state::<tables::Import>().run(page.0, &path, &command, Duration::from_secs(timeout)))
         .await
         .map_err(|e| e.to_string())?;
     // 有 input_methods 代表這次也加入了輸入法、系統問過；只換碼表時不搶焦點，下載期間使用者可能在別處打字。
@@ -365,17 +409,12 @@ async fn pick_table_file(window: WebviewWindow, kind: String) -> Result<Option<S
 #[tauri::command]
 fn select_product(app: AppHandle, id: String, page: String, focus: bool) -> Result<(), String> {
     let target = product::all().into_iter().find(|p| p.id == id).ok_or("沒有這一套輸入法")?;
+    if target.id == product::get().id {
+        return Ok(()); // 連按兩下：已經在換了
+    }
     let page = updater::page_from_args(&["--page".to_string(), page]);
     select_other(&app, target)?;
     reload(&app, page, focus)
-}
-
-/// 切換後、頁面還沒重新載入之前，舊的畫面送來的指令不能套用到另一套的設定上：前端在每個指令帶上 product，不同就不執行。
-fn from_other_product(body: &InvokeBody) -> bool {
-    match body {
-        InvokeBody::Json(value) => value.get("product").and_then(Value::as_str).is_some_and(|id| id != product::get().id),
-        InvokeBody::Raw(_) => false,
-    }
 }
 
 /// 用系統瀏覽器開外部網址：「模型」頁的 Hugging Face 連結、設定項目的「說明」連結（官網的設定說明頁，#362）、
@@ -417,19 +456,19 @@ fn browser_command(url: &str) -> std::process::Command {
 
 /// 把狀態摘要寫成檔案（下載資料夾，沒有就家目錄），回傳路徑。內容不含輸入內容、個人詞庫或使用者名稱。
 #[tauri::command]
-async fn export_summary() -> Result<Value, String> {
+async fn export_summary(source: Source) -> Result<Value, String> {
     // -diagnostics：macOS 版本與正在執行的輸入法 App（#77）；只在匯出時收集，平常的狀態查詢不帶。
     // 較舊的更新器不認得這個旗標時退回一般的狀態。
-    let status = match call(args(&["status", "-json", "-diagnostics"]), 20).await {
+    let status = match call(&source, args(&["status", "-json", "-diagnostics"]), 20).await {
         Ok(status) => status,
-        Err(_) => call(args(&["status", "-json"]), 20).await?,
+        Err(_) => call(&source, args(&["status", "-json"]), 20).await?,
     };
-    let settings = call(args(&["settings", "-json"]), 20).await?;
+    let settings = call(&source, args(&["settings", "-json"]), 20).await?;
     let home = home().ok_or("找不到家目錄")?;
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let text = updater::build_summary(&status, &settings, VERSION, secs, &home.to_string_lossy());
     let dir = download_dir(&home);
-    let path = dir.join(format!("{}-{}.json", product::program("status"), updater::file_stamp(secs)));
+    let path = dir.join(format!("{}-{}.json", source.0.program("status"), updater::file_stamp(secs)));
     updater::write_private(&path, text.as_bytes()).map_err(|e| format!("無法寫入 {}：{e}", path.display()))?;
     Ok(json!({ "path": path.display().to_string() }))
 }
@@ -448,7 +487,7 @@ fn download_dir(home: &Path) -> PathBuf {
 /// 「我的詞彙」匯出（#255）：前端組好的文字檔（ui/vocab-text.js）寫到下載資料夾，沒有就家目錄；
 /// 不覆寫既有的檔案、只有自己能讀。回傳路徑。內容就是使用者自己的詞，只寫到使用者自己的資料夾。
 #[tauri::command]
-async fn export_vocab(text: String) -> Result<Value, String> {
+async fn export_vocab(source: Source, text: String) -> Result<Value, String> {
     if text.len() > updater::VOCAB_EXPORT_MAX {
         return Err("詞彙太多，無法匯出".to_string());
     }
@@ -456,7 +495,7 @@ async fn export_vocab(text: String) -> Result<Value, String> {
         let home = home().ok_or("找不到家目錄")?;
         let dir = download_dir(&home);
         let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let path = updater::write_new_file(&dir, &format!("{}-{}", product::program("vocab"), updater::file_stamp(secs)), "txt", text.as_bytes())
+        let path = updater::write_new_file(&dir, &format!("{}-{}", source.0.program("vocab"), updater::file_stamp(secs)), "txt", text.as_bytes())
             .map_err(|e| format!("無法寫入 {}：{e}", dir.display()))?;
         Ok(json!({ "path": path.display().to_string() }))
     })
@@ -509,8 +548,8 @@ fn main() {
         .manage(watch::Watcher::default())
         .manage(tables::Import::default())
         .invoke_handler(move |invoke| {
-            if from_other_product(invoke.message.payload()) {
-                invoke.resolver.reject(format!("已經切換到{}。", product::get().name));
+            if let Err(message) = source_of(invoke.message.payload()) {
+                invoke.resolver.reject(message);
                 return true;
             }
             handler(invoke)
@@ -534,4 +573,69 @@ fn main() {
                 app.state::<tables::Import>().stop();
             }
         });
+}
+
+#[cfg(all(test, feature = "shared"))]
+mod tests {
+    use super::*;
+
+    fn body(value: Value) -> InvokeBody {
+        InvokeBody::Json(value)
+    }
+
+    /// 指令屬於送出它的畫面，與現在顯示哪一套無關；沒有說明的不執行。
+    #[test]
+    fn commands_belong_to_the_page_that_sent_them() {
+        for shown in product::all() {
+            product::select(shown);
+            for id in ["0c", "0c-zigen"] {
+                assert_eq!(source_of(&body(json!({ "product": id, "mode": "ask" }))).unwrap().id, id);
+            }
+        }
+        for bad in [json!({}), json!({ "product": "" }), json!({ "product": "0c-other" }), json!({ "product": 1 }), json!(null)] {
+            assert!(source_of(&body(bad.clone())).is_err(), "{bad}");
+        }
+        assert!(source_of(&InvokeBody::Raw(b"{}".to_vec())).is_err());
+        product::select(product::by_program(None));
+    }
+
+    /// 已經收下的指令還沒執行就切換：仍由送出它的那一套執行。
+    #[test]
+    #[cfg(unix)]
+    fn a_switch_does_not_move_an_accepted_command() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("zc-switch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let [zhuyin, zigen] = product::all()[..] else { panic!() };
+        for p in [zhuyin, zigen] {
+            let path = dir.join(p.program("update"));
+            std::fs::write(&path, format!("#!/bin/sh\necho '{{\"by\":\"{}\"}}'\n", p.id)).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        for (from, to) in [(zhuyin, zigen), (zigen, zhuyin)] {
+            let result = loop {
+                product::select(from);
+                let source = Source(source_of(&body(json!({ "product": from.id }))).unwrap());
+                let pending = call_with(&source, args(&["set", "-json"]), 5, |p| Ok(dir.join(p.program("update"))));
+                product::select(to);
+                match tauri::async_runtime::block_on(pending) {
+                    Err(e) if e.contains("Text file busy") => std::thread::sleep(Duration::from_millis(25)), // 同 tables.rs 的測試
+                    other => break other.unwrap(),
+                }
+            };
+            assert_eq!(result["by"], from.id);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_import_does_not_start_behind_the_other_product() {
+        let [zhuyin, zigen] = product::all()[..] else { panic!() };
+        let import = tables::Import::default();
+        product::select(zigen);
+        assert!(import.when_idle(|| product::select(zhuyin)));
+        let refused = import.run(zigen, Path::new("/nonexistent"), &[], Duration::from_secs(1)).unwrap_err();
+        assert!(refused.contains("已經切換到靈犀注音"), "{refused}");
+        assert!(!import.running());
+    }
 }

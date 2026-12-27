@@ -388,14 +388,19 @@ fn tail(bytes: &[u8], max: usize) -> String {
     text[start..].to_string()
 }
 
+/// 訊息裡的程式名：0c-update、0c-zigen-update。
+fn program_name(updater: &Path) -> String {
+    updater.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 /// 0c-update 的契約輸出是一份 JSON 物件（成功或 ok:false 的錯誤文件）；不論結束碼都原樣交給前端。
 /// 不是 JSON 時才算失敗，並附上 stderr 的尾端說明原因。
-pub fn parse_output(stdout: &[u8], stderr: &[u8], code: Option<i32>) -> Result<Value, String> {
+pub fn parse_output(updater: &Path, stdout: &[u8], stderr: &[u8], code: Option<i32>) -> Result<Value, String> {
     match serde_json::from_slice::<Value>(stdout) {
         Ok(value) if value.is_object() => Ok(value),
         _ => Err(format!(
             "{} 沒有回傳可解析的結果（結束碼 {}）：{}",
-            product::program("update"),
+            program_name(updater),
             code.map(|c| c.to_string()).unwrap_or_else(|| "無".to_string()),
             tail(stderr, 300)
         )),
@@ -429,7 +434,7 @@ fn run(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duratio
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW：不閃出主控台視窗
     }
-    let mut child = command.spawn().map_err(|e| format!("無法啟動 {}：{e}", product::program("update")))?;
+    let mut child = command.spawn().map_err(|e| format!("無法啟動 {}：{e}", program_name(updater)))?;
     let writer = match (input, child.stdin.take()) {
         (Some(bytes), Some(mut pipe)) => Some(thread::spawn(move || {
             use std::io::Write;
@@ -437,8 +442,8 @@ fn run(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duratio
         })),
         _ => None,
     };
-    let mut out = child.stdout.take().ok_or_else(|| format!("無法讀取 {} 的輸出", product::program("update")))?;
-    let mut err = child.stderr.take().ok_or_else(|| format!("無法讀取 {} 的錯誤輸出", product::program("update")))?;
+    let mut out = child.stdout.take().ok_or_else(|| format!("無法讀取 {} 的輸出", program_name(updater)))?;
+    let mut err = child.stderr.take().ok_or_else(|| format!("無法讀取 {} 的錯誤輸出", program_name(updater)))?;
     let read_out = thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = out.read_to_end(&mut buf);
@@ -460,7 +465,7 @@ fn run(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duratio
                 break None;
             }
             Ok(None) => thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Err(format!("等待 {} 失敗：{e}", product::program("update"))),
+            Err(e) => return Err(format!("等待 {} 失敗：{e}", program_name(updater))),
         }
     };
     let stdout = read_out.join().unwrap_or_default();
@@ -470,8 +475,8 @@ fn run(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duratio
     }
     match status {
         None if cancelled() => Err(CANCELLED.to_string()),
-        None => Err(format!("{} 執行逾時（超過 {} 秒）", product::program("update"), timeout.as_secs())),
-        Some(status) => parse_output(&stdout, &stderr, status.code()),
+        None => Err(format!("{} 執行逾時（超過 {} 秒）", program_name(updater), timeout.as_secs())),
+        Some(status) => parse_output(updater, &stdout, &stderr, status.code()),
     }
 }
 
@@ -749,13 +754,13 @@ mod tests {
     #[test]
     fn contract_documents_pass_through_whatever_the_exit_code() {
         let error_doc = br#"{"schema":1,"ok":false,"error":{"code":"unknown_key","message":"x"}}"#;
-        let value = parse_output(error_doc, b"", Some(1)).unwrap();
+        let value = parse_output(Path::new("/x/0c-update"), error_doc, b"", Some(1)).unwrap();
         assert_eq!(value["error"]["code"], "unknown_key");
-        assert_eq!(parse_output(br#"{"ok":true}"#, b"", Some(0)).unwrap()["ok"], true);
-        let failed = parse_output(b"not json", "error while loading shared libraries".as_bytes(), Some(127)).unwrap_err();
+        assert_eq!(parse_output(Path::new("/x/0c-update"), br#"{"ok":true}"#, b"", Some(0)).unwrap()["ok"], true);
+        let failed = parse_output(Path::new("/x/0c-update"), b"not json", "error while loading shared libraries".as_bytes(), Some(127)).unwrap_err();
         assert!(failed.contains("127") && failed.contains("shared libraries"), "{failed}");
-        assert!(parse_output(b"[1,2]", b"", Some(0)).is_err(), "契約輸出一定是物件");
-        assert!(parse_output(b"", b"", None).unwrap_err().contains("無"));
+        assert!(parse_output(Path::new("/x/0c-update"), b"[1,2]", b"", Some(0)).is_err(), "契約輸出一定是物件");
+        assert!(parse_output(Path::new("/x/0c-update"), b"", b"", None).unwrap_err().contains("無"));
     }
 
     #[cfg(unix)]

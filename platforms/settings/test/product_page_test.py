@@ -307,6 +307,17 @@ class ProductTests:
         self.assertEqual({(args or {}).get("product") for _, args in calls}, {"0c"})
         self.assertEqual(self.errors, [])
 
+    def test_shared_program_names_the_product_without_the_switch(self):
+        self.open_product("zigen", switch=True)
+        self.page.goto(self.page.url.replace("&switch=1", ""))  # only one is installed when the page opens
+        self.page.wait_for_function("(window.testCommands || []).includes('app_info')")
+        self.page.wait_for_timeout(100)
+        self.js("window.ZC_PRODUCT = {id: '0c', name: '靈犀注音', settings: '靈犀注音設定'}")
+        self.page.locator(".nav", has_text="鍵盤與符號").click()
+        self.page.locator("main > .page:not([hidden]) [role=switch]").first.click()
+        self.page.wait_for_function("window.testCommands.includes('set_settings')")
+        self.assertEqual({(args or {}).get("product") for _, args in self.js("window.testArgs")}, {"0c-zigen"})
+
     def test_switch_says_why_it_cannot(self):
         self.open_product("zigen", switch=True)
         self.js("window.testBlocked = '碼表還在匯入，完成後才能切換到靈犀注音。'")

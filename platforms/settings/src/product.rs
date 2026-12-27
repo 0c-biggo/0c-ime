@@ -39,11 +39,26 @@ static ZIGEN: Product = Product {
 };
 
 /// `shared`：現在顯示的是不是靈犀字根。
+#[cfg(not(test))]
 static ZIGEN_SELECTED: AtomicBool = AtomicBool::new(false);
+
+// 測試平行執行，各自切換。
+#[cfg(test)]
+thread_local!(static ZIGEN_SELECTED: AtomicBool = const { AtomicBool::new(false) });
+
+#[cfg(not(test))]
+fn selected<T>(f: impl FnOnce(&AtomicBool) -> T) -> T {
+    f(&ZIGEN_SELECTED)
+}
+
+#[cfg(test)]
+fn selected<T>(f: impl FnOnce(&AtomicBool) -> T) -> T {
+    ZIGEN_SELECTED.with(f)
+}
 
 /// 現在是哪一套。
 pub fn get() -> &'static Product {
-    if cfg!(feature = "zigen") || (cfg!(feature = "shared") && ZIGEN_SELECTED.load(Ordering::SeqCst)) {
+    if cfg!(feature = "zigen") || (cfg!(feature = "shared") && selected(|s| s.load(Ordering::SeqCst))) {
         &ZIGEN
     } else {
         &ZHUYIN
@@ -52,7 +67,7 @@ pub fn get() -> &'static Product {
 
 /// `shared`：換成另一套。
 pub fn select(product: &'static Product) {
-    ZIGEN_SELECTED.store(product.id == ZIGEN.id, Ordering::SeqCst);
+    selected(|s| s.store(product.id == ZIGEN.id, Ordering::SeqCst));
 }
 
 /// 這個執行檔可以是哪幾套。
@@ -78,11 +93,6 @@ impl Product {
     pub fn program(&self, name: &str) -> String {
         format!("{}-{name}", self.id)
     }
-}
-
-/// 現在這一套的程式名。
-pub fn program(name: &str) -> String {
-    get().program(name)
 }
 
 /// 開視窗時放進頁面的 `window.ZC_PRODUCT`：與 0c-update 契約的 `product` 同一個樣子，資料還沒讀到、

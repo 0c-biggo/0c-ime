@@ -4,10 +4,12 @@
   'use strict';
 
   const tauri = window.__TAURI__;
-  // 兩套都裝了、共用這個設定程式（Rust 的 feature shared，網址帶 switch=1）：可以切換，每個指令都帶上這個畫面是哪一套，
-  // 切換當下還沒換掉的舊畫面不會改到另一套的設定。
-  const switchable = new URLSearchParams(window.location.search).get('switch') === '1';
-  const invoke = (command, args) => tauri.core.invoke(command, switchable ? { ...args, product: product.id } : args);
+  // 兩套共用的設定程式（Rust 的 feature shared）網址帶 product：每個指令都帶上這個畫面是哪一套，Rust 照它選 0c-update，
+  // 切換前送出的指令不會改到另一套的設定。switch=1：兩套都裝了，可以切換。
+  const query = new URLSearchParams(window.location.search);
+  const source = query.get('product');
+  const switchable = query.get('switch') === '1';
+  const invoke = (command, args) => tauri.core.invoke(command, source ? { ...args, product: source } : args);
   const PAGES = ['overview', 'styles', 'mode', 'candidates', 'keyboard', 'output', 'vocab', 'models', 'update', 'troubleshoot', 'about'];
   // 0.2.5 以前的「輸入設定」（#207 拆成三頁）：舊的 0c-update、捷徑與說明寫的 --page input 導到側欄的第一頁「中英切換」。
   const PAGE_ALIAS = { input: 'mode' };
