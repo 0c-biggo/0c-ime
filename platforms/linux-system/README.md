@@ -51,6 +51,20 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 | 設定程式 | `libwebkit2gtk-4.1-0` |
 | 神經選字、補標點（選用，見[神經模型](#神經模型180)） | 不需要額外套件（推論程式 `0c-neural` 隨套件安裝）；模型由使用者在設定程式下載。沒有模型時自動退回統計選字 |
 
+## 靈犀字根的大易下載鍵
+
+字根資料套件用 `0c-zigen -source data/zigen -data <主字典目錄>` 建置。編譯時不讀大易來源檔，輸出目錄若有上次建置的 `dayi.bin` 會停止。
+
+系統版需將以 `-tags zigen` 編譯的 `0c-zigen-update` 裝在 `/usr/libexec/0c-zigen/`，以 `-ldflags` 指定 `internal/installs` 的 `LibexecDir` 和 `DataDir` 為 `/usr/libexec/0c-zigen`、`/usr/share/0c-zigen`。後者需有 `distribution.json`（`updates` 為 `package-manager`）與 `data/zigen/manifest.json`。
+
+有圖形設定程式時，在總覽的「大易」列按「下載並加入」。沒打包設定程式時，用下列目標加裝獨立視窗和應用程式選單入口，套件執行相依加上 `python3`、`python3-gi`、`gir1.2-gtk-3.0`。這個目標只安裝下載入口，字根引擎、工具、資料和輸入法外殼由各自的套件提供。
+
+```sh
+make install-dayi-download PRODUCT=zigen PREFIX=/usr DESTDIR="$PWD/debian/tmp"
+```
+
+從應用程式選單開啟「下載大易碼表」只查本機。按「下載並加入」或執行 `/usr/libexec/0c-zigen/0c-zigen-update tables download dayi` 才從 GitHub 下載，存入個人目錄。從清單移除後可以離線再加入。
+
 ## 放到哪裡
 
 以 `PREFIX=/usr`、Debian amd64 為例：

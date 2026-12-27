@@ -71,12 +71,13 @@ enum InputKind: String {
         }
     }
 
-    /// 碼表由使用者匯入（docs/zigen-tables.md）：沒有碼表時引擎開不了，而這兩種裝好就在系統的清單裡，藏不住。行列、大易的碼表在資料包裡。
-    var needsTable: Bool { self == .lingmi || self == .table }
+    /// 碼表需要下載或匯入，未準備好時引擎開不了這個模式。
+    var needsTable: Bool { self == .dayi || self == .lingmi || self == .table }
 
     /// 引擎開不了時的提示與選單第一行。沒有碼表的那一句同 internal/product 的 InputMethod.NoTable。
     var unavailable: String {
-        name + (needsTable ? "沒有可用的碼表，請到「\(Product.settings)」匯入" : "無法使用")
+        if self == .dayi { return name + "沒有可用的碼表，請到「\(Product.settings)」下載" }
+        return name + (needsTable ? "沒有可用的碼表，請到「\(Product.settings)」匯入" : "無法使用")
     }
 
     /// 切回中文時在游標旁顯示的字。

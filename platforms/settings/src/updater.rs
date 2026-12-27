@@ -264,6 +264,10 @@ pub fn tables_args(delete: Option<&str>) -> Result<(Vec<String>, u64), String> {
 /// 匯入碼表。source 是 file（value 為系統檔案對話框選的路徑）、url（value 為使用者貼的網址）或 installed（只有靈米，不帶 value）。
 /// 逾時要蓋過 0c-update 自己的上限：下載 2 分鐘、交接 40 秒，macOS 加入時再等兩次詢問。
 pub fn table_import_args(kind: &str, source: &str, value: Option<&str>) -> Result<(Vec<String>, u64), String> {
+    // 大易只接受固定來源。兩份檔案各最多兩分鐘，另留時間給交接與 macOS 的兩次詢問。
+    if (kind, source, value) == ("dayi", "download", None) {
+        return Ok((vec!["tables".to_string(), "download".to_string(), "dayi".to_string()], 420));
+    }
     let mut out = vec!["tables".to_string(), "import".to_string(), table_kind(kind)?];
     match (source, value) {
         ("installed", None) if kind == "lingmi" => out.push("--installed".to_string()),
@@ -1006,6 +1010,9 @@ mod tests {
 
     #[test]
     fn table_import_takes_one_checked_source() {
+        assert_eq!(table_import_args("dayi", "download", None).unwrap().0, strings(&["tables", "download", "dayi"]));
+        assert!(table_import_args("dayi", "download", Some("https://example.com/")).is_err());
+        assert!(table_import_args("lingmi", "download", None).is_err());
         assert_eq!(table_import_args("lingmi", "installed", None).unwrap().0, strings(&["tables", "import", "lingmi", "--installed"]));
         assert!(table_import_args("table", "installed", None).is_err());
         for (source, value) in [("installed", Some("x")), ("file", None), ("url", None), ("", None), ("--url", Some("https://a/b"))] {

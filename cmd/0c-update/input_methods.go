@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"strings"
 
 	"github.com/0c-biggo/0c-ime/internal/product"
+	"github.com/0c-biggo/0c-ime/internal/tables"
 )
 
 // 靈犀字根的各種輸入法（#433）：安裝後只登記，不加進使用者的輸入法清單。這裡讓設定程式與命令列查詢、加入、移除。
@@ -80,6 +82,8 @@ func inputMethodsCommand(args []string, w io.Writer) error {
 		var err error
 		if args[0] == "remove" {
 			note, err = removeInputMethodFn(args[1])
+		} else if args[1] == "dayi" && dayiDownloadEnabled() && dayiStatus(basePath()).State != tables.StateReady {
+			return failJSON(w, errors.New("請先執行 0c-zigen-update tables download dayi 下載並加入大易。"))
 		} else {
 			note, err = addInputMethodFn(args[1])
 		}

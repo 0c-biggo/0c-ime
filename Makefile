@@ -358,6 +358,13 @@ build-settings: check-version
 	cd platforms/settings && ZC_BUILD_VERSION=$(VERSION) ZC_SYSTEM_LIBEXECDIR=$(ZC_LIBEXEC) ZC_SYSTEM_BINDIR=$(BINDIR) \
 		CARGO_TARGET_DIR=$(abspath $(SYSBUILD))/settings $(CARGO) build --release --locked --features tauri/custom-protocol
 
+# 沒有打包 Tauri 設定程式的字根套件可單獨安裝這個入口。下載與驗證仍由 0c-zigen-update 負責。
+.PHONY: install-dayi-download
+install-dayi-download:
+	@test "$(PRODUCT)" = zigen || { echo "請指定 PRODUCT=zigen" >&2; exit 1; }
+	install -Dm755 platforms/linux-system/dayi.py $(DESTDIR)$(ZC_LIBEXEC)/0c-zigen-dayi
+	$(call install_template,platforms/linux-system/0c-zigen-dayi.desktop.in,$(DATAROOTDIR)/applications/0c-zigen-dayi.desktop,'s|@LIBEXECDIR@|$(ZC_LIBEXEC)|g')
+
 install: check-version
 	@test -f '$(DATA)/manifest.json' || { echo '找不到字典 $(DATA)/manifest.json；以 DATA=<字典目錄> 指定（0c-ime 原始碼 tarball 在 assets/data）' >&2; exit 1; }
 	@test -x $(SYSBUILD)/0c-server $(if $(filter 1,$(NEURAL)),-a -x $(SYSBUILD)/qsel/0c-neural) || { echo '請先執行 make build（以同樣的 PREFIX 與 VERSION）' >&2; exit 1; }

@@ -1,5 +1,6 @@
 #include "table.h"
 #include "binfmt.h"
+#include "digest.h"
 #include "files.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,8 +64,24 @@ static bool describe(zc_table *t, column json, bool builtin) {
     return ok;
 }
 
+// 系統資料包列出可另行下載的碼表雜湊時，才接受個人目錄中的大易。
+static bool downloaded_dayi(const char *data_dir, const void *table, size_t bytes) {
+    size_t size;
+    char *raw=zc_pack_read(data_dir,"zigen/manifest.json",64u<<10,true,&size);
+    yyjson_doc *doc=raw ? yyjson_read(raw,size,0) : NULL;
+    free(raw);
+    if (!doc) return false;
+    uint8_t digest[32];
+    zc_sha256(table,bytes,digest);
+    yyjson_val *root=yyjson_doc_get_root(doc);
+    bool ok=yyjson_get_uint(yyjson_obj_get(root,"format"))==1 &&
+            zc_pack_matches(yyjson_obj_get(root,"dayi_download_sha256"),digest);
+    yyjson_doc_free(doc);
+    return ok;
+}
+
 // 讀 dir/sub/<kind>.bin。
-static zc_table_file *open_table(const char *dir, const char *sub, const char *kind, bool builtin) {
+static zc_table_file *open_table(const char *dir, const char *sub, const char *kind, bool builtin, const char *verify_dir) {
     size_t bytes;
     char name[32];
     zc_table_file *t=dir ? calloc(1,sizeof(*t)) : NULL;
@@ -72,16 +89,17 @@ static zc_table_file *open_table(const char *dir, const char *sub, const char *k
     snprintf(name,sizeof(name),"%s/%s.bin",sub,kind);
     t->data=zc_pack_read(dir,name,64u<<20,false,&bytes);
     column json, lex;
-    if (t->data && zc_columns(t->data,bytes,"ZCTABLE",1,(const zc_field[]){{&json,1},{&lex,1}},2) &&
+    if (t->data && (!verify_dir || downloaded_dayi(verify_dir,t->data,bytes)) &&
+        zc_columns(t->data,bytes,"ZCTABLE",1,(const zc_field[]){{&json,1},{&lex,1}},2) &&
         (t->table.lex=t->lex=zc_lex_open(lex.data,lex.count)) && zc_lex_count(t->lex) && zc_lex_roots(t->lex) &&
         describe(&t->table,json,builtin)) return t;
     zc_table_free(t);
     return NULL;
 }
 
-zc_table_file *zc_table_builtin(const char *data_dir, const char *kind) { return open_table(data_dir,"zigen",kind,true); }
+zc_table_file *zc_table_builtin(const char *data_dir, const char *kind) { return open_table(data_dir,"zigen",kind,true,NULL); }
 
-zc_table_file *zc_table_open(const char *user_file, const char *kind) {
+zc_table_file *zc_table_open(const char *user_file, const char *kind, const char *data_dir) {
     const char *sep=user_file ? strrchr(user_file,'/') : NULL;
 #ifdef _WIN32
     const char *win=user_file ? strrchr(user_file,'\\') : NULL;
@@ -92,7 +110,8 @@ zc_table_file *zc_table_open(const char *user_file, const char *kind) {
     if (!dir) return NULL;
     memcpy(dir,user_file,n);
     dir[n]=0;
-    zc_table_file *t=open_table(dir,"tables",kind,false);
+    bool dayi=!strcmp(kind,"dayi");
+    zc_table_file *t=open_table(dir,"tables",kind,dayi,dayi ? data_dir : NULL);
     free(dir);
     return t;
 }

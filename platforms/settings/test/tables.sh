@@ -42,6 +42,19 @@ X.XSendEvent(display,ctypes.c_ulong(window),0,ctypes.c_long(0),ctypes.byref(even
 PY
 }
 
+# ---- 新版大易下載後直接加入，移除後再加入不再下載 ----
+tb_scene tbdayi '{"added":["cangjie"],"tables":{"dayi":{"state":"none"}}}' tb-dayi-download
+tabs $((NAV + 4)); xdotool key space
+check "大易按「下載並加入」" wait_for 10 im_added tbdayi dayi
+check "使用固定來源下載大易" tb_called tbdayi 'download dayi'
+sleep 1; window_shot tb-dayi-ready
+xdotool key space
+check "下載後可以移除" wait_for 10 im_called tbdayi '"remove", "dayi"' 1
+sleep 1; xdotool key space
+check "再次加入使用已下載的碼表" wait_for 10 im_called tbdayi '"add", "dayi"' 1
+check "只下載一次" test "$(tb_calls tbdayi 'download dayi')" = 1
+stop_app
+
 # ---- 行列、大易內建碼表：按一下就加入，再按一次移除 ----
 tb_scene tbbuiltin '{"added":["cangjie"],"tables":{}}' tb-builtin
 tabs $((NAV + 3)); xdotool key space

@@ -68,9 +68,9 @@ impl Kind {
         }
     }
 
-    /// 碼表由使用者匯入：沒有碼表時打不出字。
+    /// 碼表由使用者下載或匯入：沒有碼表時打不出字。
     pub fn needs_table(self) -> bool {
-        matches!(self, Kind::Lingmi | Kind::Table)
+        matches!(self, Kind::Dayi | Kind::Lingmi | Kind::Table)
     }
 
     /// 0.9.8 之後才有的種類：註冊成預設不啟用，更新時才不會自己出現在使用者的清單（register.rs）。
@@ -80,7 +80,9 @@ impl Kind {
 
     /// 引擎開不了時的提示。要匯入碼表的種類和 internal/product 的 NoTable 是同一句。
     pub fn unavailable_notice(self) -> String {
-        if self.needs_table() {
+        if self == Kind::Dayi {
+            format!("{}沒有可用的碼表，請到「{NAME}設定」下載", self.name())
+        } else if self.needs_table() {
             format!("{}沒有可用的碼表，請到「{NAME}設定」匯入", self.name())
         } else {
             format!("{}無法使用", self.name())
@@ -143,7 +145,7 @@ mod tests {
         assert_eq!(Kind::Quick.unavailable_notice(), "靈犀速成無法使用");
         // 碼表內建，不能叫使用者去匯入。
         assert_eq!(Kind::Array.unavailable_notice(), "靈犀行列無法使用");
-        assert_eq!(Kind::Dayi.unavailable_notice(), "靈犀大易無法使用");
+        assert_eq!(Kind::Dayi.unavailable_notice(), "靈犀大易沒有可用的碼表，請到「靈犀字根設定」下載");
     }
 
     /// 倉頡、速成在 0.9.8 註冊時沒有設預設不啟用，更新時補設會關掉已經在用的人（新安裝才設，見 register.rs）；其他的都要設。

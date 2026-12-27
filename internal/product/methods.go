@@ -15,6 +15,9 @@ type InputMethod struct {
 
 // NoTable 是沒有可用的碼表時，外殼在輸入法旁提示一次的文字。各平台外殼用同一句。
 func (m InputMethod) NoTable() string {
+	if m.Kind == "dayi" {
+		return m.Name + "沒有可用的碼表，請到「" + Settings + "」下載"
+	}
 	return m.Name + "沒有可用的碼表，請到「" + Settings + "」匯入"
 }
 

@@ -123,6 +123,7 @@ std::string kindOf(const fcitx::InputMethodEntry &entry) {
 }
 std::string iconOf(const fcitx::InputMethodEntry &entry) { return SHELL_NAME "-" + kindOf(entry); }
 std::string noTableOf(const fcitx::InputMethodEntry &entry) {
+    if (kindOf(entry) == "dayi") { return ZC_PRODUCT_NO_DAYI; }
     return std::string(ZC_PRODUCT_TABLE_KINDS).find(" " + kindOf(entry) + " ") == std::string::npos ? "" : ZC_PRODUCT_NO_TABLE;
 }
 #else

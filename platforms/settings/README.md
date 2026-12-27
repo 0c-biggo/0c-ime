@@ -133,7 +133,7 @@ UI 測試：`python3 scripts/test_settings_ui.py --settings <輸出>/0c-settings
 
 只有靈犀字根。總覽最上面的「輸入法」一段：倉頡、速成、行列、大易、靈米、自訂碼表各一列，順序固定，名稱用短的（不加「靈犀」）；`0c-update` 沒有回報的種類不列。裝好之後第一件事就是加入其中一種，安裝完也直接打開這一頁。沒加入的有「加入」，已加入的旁邊有「移除」；加入後的提示寫怎麼切過去（Windows 的 Win＋空白、macOS 的 Control＋空白或選單列；Linux 的切換鍵依桌面與框架而不同，只寫從輸入法選單切換）。
 
-行列與大易的碼表隨資料包出貨，跟倉頡、速成一樣只有「加入」與「移除」。靈米（嘸蝦米碼表）與自訂碼表（任何 `.cin`）不附碼表，要先匯入：
+行列和倉頡、速成一樣只有「加入」與「移除」。大易第一次按「下載並加入」才從 GitHub 取得碼表，下載後或已沿用舊版碼表時可直接加入。從輸入法清單移除後仍保留碼表。靈米（嘸蝦米碼表）與自訂碼表（任何 `.cin`）不附碼表，要先匯入：
 
 | 碼表 | 那一列 |
 |---|---|
@@ -158,13 +158,14 @@ Tauri 指令：
 |---|---|---|
 | `input_methods` | `action`：不給是查詢、`add`、`remove`；`kind`：`cangjie`／`quick`／`array`／`dayi`／`lingmi`／`table` | 對應 `0c-zigen-update input-methods [add\|remove <kind>]` |
 | `tables_command` | `delete`：不給是查詢、`lingmi`／`table` | 對應 `tables`、`tables delete <kind>` |
+| `import_table` | `kind` 為 `dayi`，`source` 為 `download`，不帶 `value` | `tables download dayi`，逾時 420 秒，可取消 |
 | `import_table` | `kind`；`source`：`file`（`value` 是 `.cin`，靈米也收 `.tab` 的絕對路徑）、`url`（`value` 是 `https://`）、`installed`（只有靈米） | 對應 `tables import <kind> --file\|--url\|--installed`；逾時 180 秒，下載 300 秒。同一時間只有一個 |
 | `cancel_import` | — | 結束正在匯入的子行程；關掉設定程式時也會 |
 | `pick_table_file` | `kind`（決定副檔名） | 系統的檔案對話框，回傳路徑；按取消是 `null` |
 
 檔案對話框要傳回路徑（碼表由 `0c-update` 讀），WebView 的 `<input type="file">` 只給內容，所以用系統的：Linux 直接用 Tauri 本來就帶著的 `gtk`，Windows 與 macOS 用 [rfd](https://github.com/PolyMeilex/rfd)（`src/tables.rs`）。不用 `tauri-plugin-dialog`：它另外帶進檔案系統外掛，還要開放前端直接呼叫；rfd 在 Linux 會另開執行緒跑 GTK 事件迴圈，和 Tauri 的互搶。
 
-UI 測試隨 `test_settings_ui.py --product zigen` 執行：`test/input-methods.sh` 是沒有 `features.tables` 的兩列（還沒加入、要按允許、加入失敗、查不到清單、系統套件安裝），`test/tables.sh` 是六列（加入與移除行列、大易，只認得四種的 `0c-update`，匯入找到的碼表、真的檔案對話框、取消下載後行程已結束、下載中關掉視窗、更換失敗、刪除、碼表壞了），都由 `fake-update.py` 依契約模擬。各種提示、焦點與重查的順序由 `test/input_methods_test.js` 驗證。
+UI 測試隨 `test_settings_ui.py --product zigen` 執行：`test/input-methods.sh` 是沒有 `features.tables` 的兩列（還沒加入、要按允許、加入失敗、查不到清單、系統套件安裝），`test/tables.sh` 是六列（大易下載後加入、移除與離線再加入，舊版直接加入行列、大易，只認得四種的 `0c-update`，匯入找到的碼表、真的檔案對話框、取消下載後行程已結束、下載中關掉視窗、更換失敗、刪除、碼表壞了），都由 `fake-update.py` 依契約模擬。各種提示、焦點與重查的順序由 `test/input_methods_test.js` 驗證。
 
 ### 設定項目對哪幾種輸入法有作用
 
