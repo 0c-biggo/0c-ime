@@ -171,10 +171,16 @@ bool zc_ipc_vocab(doc *d, value *reply, zc_engine *engine, field *req, zc_ipc_ed
     // 寫入成功後舊詞庫已經失效，狀態和片語要從新版本讀取。
     const zc_custom *v=zc_engine_custom(engine);
     size_t stored=zc_custom_stored(v);
+#ifdef ZC_PRODUCT_ZIGEN
+    // 字根的詞彙頁管理沒有讀音的片語，狀態列、watch 和離線命令共用這個數量。
+    size_t count=v ? v->root_count : 0, capacity=ZC_CUSTOM_PHRASES;
+#else
+    size_t count=zc_custom_count(v), capacity=ZC_CUSTOM_WORDS;
+#endif
     if (!yyjson_mut_obj_add_bool(d,o,"ok",!yyjson_mut_obj_get(o,"error")) ||
         !yyjson_mut_obj_add_uint(d,o,"version",zc_custom_version(v)) ||
-        !yyjson_mut_obj_add_uint(d,o,"count",zc_custom_count(v)) ||
-        !yyjson_mut_obj_add_uint(d,o,"limit",ZC_CUSTOM_WORDS) ||
+        !yyjson_mut_obj_add_uint(d,o,"count",count) ||
+        !yyjson_mut_obj_add_uint(d,o,"limit",capacity) ||
         (stored && !yyjson_mut_obj_add_uint(d,o,"stored",stored))) return false;
     if (!v) return true;
     field *root=yyjson_doc_get_root(v->doc), *item;

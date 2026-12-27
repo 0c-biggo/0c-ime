@@ -309,7 +309,9 @@ bool zc_complete_at(const zc_decoder *d, const zc_syllable *input, size_t length
     if (!d || !input || !n || n > zc_limit(d) || (!display && n < 2) ||
         (display && (!display->surface || !display->bytes)) || (left && !left->surface))
         return false;
-    for (size_t i = 0; i < length; ++i) if (!zc_valid(input+i)) return false;
+    bool roots=zc_lex_roots(d->lex);
+    for (size_t i = 0; i < length; ++i)
+        if (!(roots ? zc_root_code(input+i) : zc_valid(input+i))) return false;
     uint32_t prev = left ? zc_lm_find(d->lm, left->surface, left->bytes)
                          : zc_lm_find(d->lm, "<s>", 3);
     tail_word local[TOP_WORDS], *words=NULL;

@@ -22,6 +22,7 @@ void zc_document_scoring(zc_session *s, size_t start) {
 // 已確認的上次前文加上本次補完標點的繁體文字，只保留評分器看得到的尾端。
 void zc_document_text(const zc_session *s, const char *word, zc_document *next) {
     size_t left=s->opt.rerank ? s->opt.rerank->context_runes : zc_by_char(s->opt.kind) ? 8 : 0; // 字根見 zc_lm_weigh
+    if (s->opt.root_words && zc_by_char(s->opt.kind)) left=ZC_CUSTOM_LENGTH;
     if (!left || !*word || !s->document_enabled || s->privacy || s->paused || s->english) return;
     if (left>ZC_SEQ_CONTEXT) left=ZC_SEQ_CONTEXT;
     char *p=next->text+sizeof(next->text)-1;

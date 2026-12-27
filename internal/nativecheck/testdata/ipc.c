@@ -311,6 +311,7 @@ int run_driver(int argc, char **argv) {
     } else if (style&(1<<22)) opts.document_context_off=true;
     const char *error=NULL;
     zc_service *service=zc_service_open((zc_service_config){
+        .root_words=style&(1<<24),
         .data_dir=argv[1],.user_file=argv[5],.serving=serving,.wait_ms=20,
         .engine={.shared_mode=flags&1,.start_english=flags&2,
                  .session=opts},

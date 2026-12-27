@@ -9,10 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
+	"github.com/0c-biggo/0c-ime/core/zhuyin"
 	"github.com/0c-biggo/0c-ime/internal/autoupdate"
 	"github.com/0c-biggo/0c-ime/internal/product"
 )
@@ -45,17 +47,54 @@ const vocabUsage = `用法：` + product.ID + `-update vocab <指令> [參數] [
 // vocabRequestTimeout 是一個指令的上限；rank 可能要解碼幾百個詞。
 const vocabRequestTimeout = 30 * time.Second
 
+// 字根詞不需要讀音。用 vocab.json 既有的片語和批次操作，線上與離線共用同一份檔案。
+func rootVocabRequest(req *proto.VocabRequest) *vocab.Error {
+	switch req.Op {
+	case proto.VocabPhraseAdd:
+		for i, raw := range req.Texts {
+			w := strings.TrimSpace(raw)
+			n := utf8.RuneCountInString(w)
+			if n < 2 || n > vocab.MaxWordRunes || strings.IndexFunc(w, func(r rune) bool { return !zhuyin.IsHan(r) }) >= 0 {
+				return &vocab.Error{Code: vocab.CodeInvalidWord, Item: i, Msg: "請輸入 2 到 32 個漢字，不含空格或標點。"}
+			}
+			req.Texts[i] = w
+		}
+	case proto.VocabStatus, proto.VocabPhrases, proto.VocabPhraseRemove, proto.VocabPhraseMove, proto.VocabUndo, proto.VocabBatches:
+	default:
+		return &vocab.Error{Code: "unknown_op", Item: -1, Msg: "靈犀字根不支援這項詞彙操作。"}
+	}
+	return nil
+}
+
 func vocabCommand(args []string) error {
+	return runVocabCommand(args, dialEngine)
+}
+
+func runVocabCommand(args []string, dial autoupdate.Dialer) error {
+	usage := vocabUsage
+	if product.Zigen {
+		usage = "用法：" + product.ID + "-update vocab add 詞 [詞 ...] | list | remove 編號 [編號 ...] | phrase-move 編號 位置 | undo 批次編號 | batches | status | watch | request [-json]"
+	}
 	asJSON, source, rest, opts, err := parseVocabArgs(args)
 	if err != nil {
 		return usageError(err.Error())
 	}
 	if len(rest) == 0 {
-		return usageError(vocabUsage)
+		return usageError(usage)
 	}
 	op, params := rest[0], rest[1:]
+	if product.Zigen {
+		switch op {
+		case "add":
+			op = proto.VocabPhraseAdd
+		case "list":
+			op = proto.VocabPhrases
+		case "remove":
+			op = proto.VocabPhraseRemove
+		}
+	}
 	if op == "watch" {
-		return vocabWatch(opts)
+		return vocabWatch(opts, dial)
 	}
 	req := proto.VocabRequest{Op: op, Source: source, Query: opts["query"]}
 	req.Offset, _ = strconv.Atoi(opts["offset"])
@@ -63,7 +102,7 @@ func vocabCommand(args []string) error {
 	switch op {
 	case proto.VocabStatus, proto.VocabList, proto.VocabLearned, proto.VocabPhrases, proto.VocabForgotten:
 		if len(params) > 0 {
-			return usageError(vocabUsage)
+			return usageError(usage)
 		}
 	case proto.VocabAdd:
 		if len(params) == 1 && params[0] == "-" {
@@ -74,24 +113,24 @@ func vocabCommand(args []string) error {
 		}
 		var ok bool
 		if req.Words, ok = addArgs(params); !ok {
-			return usageError(vocabUsage)
+			return usageError(usage)
 		}
 	case proto.VocabRemove, proto.VocabKeep, proto.VocabForget, proto.VocabUnlearn, proto.VocabRelearn,
 		proto.VocabPhraseAdd, proto.VocabAnnotate:
 		if len(params) == 0 {
-			return usageError(vocabUsage)
+			return usageError(usage)
 		}
 		req.Texts = params
 	case proto.VocabRank:
 		req.Texts = params
 	case proto.VocabReadings:
 		if len(params) < 2 {
-			return usageError(vocabUsage)
+			return usageError(usage)
 		}
 		req.Text, req.Readings = params[0], params[1:]
 	case proto.VocabUndo, proto.VocabBatches:
 		if op == proto.VocabUndo && len(params) != 1 || len(params) > 1 {
-			return usageError(vocabUsage)
+			return usageError(usage)
 		}
 		if len(params) == 1 {
 			if req.Batch, err = strconv.ParseUint(params[0], 10, 64); err != nil {
@@ -107,11 +146,11 @@ func vocabCommand(args []string) error {
 			req.IDs = append(req.IDs, id)
 		}
 		if len(req.IDs) == 0 {
-			return usageError(vocabUsage)
+			return usageError(usage)
 		}
 	case proto.VocabPhraseMove:
 		if len(params) != 2 {
-			return usageError(vocabUsage)
+			return usageError(usage)
 		}
 		if req.ID, err = strconv.ParseUint(params[0], 10, 64); err != nil {
 			return usageError("片語編號要是數字")
@@ -121,16 +160,21 @@ func vocabCommand(args []string) error {
 		}
 	case "request":
 		if len(params) > 0 {
-			return usageError(vocabUsage)
+			return usageError(usage)
 		}
 		if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
 			return usageError("標準輸入不是詞彙指令的 JSON：" + err.Error())
 		}
 		asJSON = true
 	default:
-		return usageError(vocabUsage)
+		return usageError(usage)
 	}
-	resp, err := vocabDo(dialEngine, basePath(), req)
+	if product.Zigen {
+		if issue := rootVocabRequest(&req); issue != nil {
+			return vocabFail(asJSON, issue)
+		}
+	}
+	resp, err := vocabDo(dial, basePath(), req)
 	if err != nil {
 		return vocabFail(asJSON, &vocab.Error{Code: "engine", Item: -1, Msg: err.Error()})
 	}
@@ -238,7 +282,7 @@ func vocabDo(dial autoupdate.Dialer, base string, req proto.VocabRequest) (proto
 // vocabWatch 每秒查一次版本，改變時印出一行 {"version":N,"count":M}；給沒有 API 的管理頁即時同步。
 // 啟動它的設定程式被強制結束（沒機會收掉這支行程）時就跟著結束（parentWatch），不必等到下一次
 // 版本改變、寫入失敗才離開；在 Windows 留著不走會鎖住版本目錄裡的 0c-update.exe，解除安裝刪不掉。
-func vocabWatch(opts map[string]string) error {
+func vocabWatch(opts map[string]string, dial autoupdate.Dialer) error {
 	since, _ := strconv.ParseUint(opts["since"], 10, 64)
 	first := opts["since"] == ""
 	parentGone := parentWatch()
@@ -246,7 +290,7 @@ func vocabWatch(opts map[string]string) error {
 		if parentGone() {
 			return nil
 		}
-		resp, err := vocabDo(dialEngine, basePath(), proto.VocabRequest{Op: proto.VocabStatus})
+		resp, err := vocabDo(dial, basePath(), proto.VocabRequest{Op: proto.VocabStatus})
 		if err == nil && (first || resp.Version != since) {
 			first, since = false, resp.Version
 			if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"version": resp.Version, "count": resp.Count}); err != nil {

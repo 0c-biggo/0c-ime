@@ -26,6 +26,12 @@
   // ctx：h、clear、invoke、toast；onDone() 在清除成功後呼叫（vocab.js 重新讀「靈犀學到的」與「不再學的詞」）。
   window.ZcPersonalReset = function (ctx) {
     const { h, clear, invoke, toast } = ctx;
+    const copy = ctx.rootWords ? {
+      label: TEXT.label,
+      desc: '清除常用詞的補全偏好，保留自訂詞彙。',
+      ask: '會刪除學習紀錄與升級前的備份，無法復原。手動加入的詞會保留。',
+      done: '已清除學習紀錄，自訂詞彙已保留。',
+    } : TEXT;
     const st = { ask: false, busy: false, done: false };
     let root = null;
 
@@ -43,7 +49,7 @@
       try {
         const [text, kind] = resultText(await invoke('personal_command', { action: 'reset' }));
         tone = kind;
-        toast(text, kind);
+        toast(kind === 'ok' ? copy.done : text, kind);
       } catch (error) {
         toast('沒有清除完成：' + error, 'error');
       } finally {
@@ -64,13 +70,13 @@
         onclick: () => { st.ask = true; st.done = false; draw(); focus('personal-reset-cancel'); },
       }, st.busy ? '清除中…' : '清除…');
       root.append(h('div', { class: 'card' }, h('div', { class: 'row' },
-        h('div', {}, h('div', { class: 'label', id: 'label-personal-reset' }, TEXT.label),
-          h('div', { class: 'desc' }, st.done ? TEXT.done : TEXT.desc)),
+        h('div', {}, h('div', { class: 'label', id: 'label-personal-reset' }, copy.label),
+          h('div', { class: 'desc' }, st.done ? copy.done : copy.desc)),
         button)));
       // 確認出現時焦點先放在「取消」（連按兩下不會誤清），取消後回到「清除…」。
       if (st.ask) {
         root.append(h('div', { class: 'notice', role: 'alertdialog', 'aria-labelledby': 'label-personal-reset', 'aria-describedby': 'personal-reset-ask' },
-          h('p', { id: 'personal-reset-ask' }, TEXT.ask),
+          h('p', { id: 'personal-reset-ask' }, copy.ask),
           h('div', { class: 'actions' },
             h('button', { type: 'button', class: 'primary', 'data-focus': 'personal-reset-confirm', 'data-k': 'personal-reset-confirm', onclick: reset }, '確認清除'),
             h('button', { type: 'button', class: 'secondary', 'data-focus': 'personal-reset-cancel', 'data-k': 'personal-reset-cancel', onclick: () => { st.ask = false; draw(); focus('personal-reset'); } }, '取消'))));

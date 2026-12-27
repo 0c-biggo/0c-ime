@@ -34,10 +34,13 @@ func TestZigenInstallerListsEveryInputMethod(t *testing.T) {
 }
 
 func TestZigenPages(t *testing.T) {
-	for _, page := range []string{"styles", "vocab", "models", "input"} {
+	for _, page := range []string{"styles", "models", "input"} {
 		if got := Page(page); got != "overview" {
 			t.Errorf("%s 開到 %s", page, got)
 		}
+	}
+	if got := Page("vocab"); got != "vocab" {
+		t.Error(got)
 	}
 	if got := Page("candidates"); got != "candidates" {
 		t.Error(got)

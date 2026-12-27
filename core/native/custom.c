@@ -260,6 +260,13 @@ zc_store_status zc_custom_from_doc(yyjson_doc *d, zc_custom **out) {
     zc_custom *v=calloc(1,sizeof(*v));
     if (!v) { yyjson_doc_free(d); return ZC_STORE_NOMEM; }
     v->doc=d;
+    json *phrases=yyjson_obj_get(root,"phrases"), *row;
+    size_t i,n;
+    yyjson_arr_foreach(phrases,i,n,row) {
+        if (i>=ZC_CUSTOM_PHRASES) break;
+        const char *word=string(yyjson_obj_get(row,"text"));
+        if (word && zc_custom_han_length(word)>=2) v->root_phrases[v->root_count++]=word;
+    }
     if (!build(v,yyjson_obj_get(root,"words"))) {
         zc_custom_free(v);
         return ZC_STORE_NOMEM;

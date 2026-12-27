@@ -142,6 +142,33 @@ window.ZcVocab = function (ctx) {
     if (el.root && el.root.parentNode === section) return;
     clear(section);
     el.count = h('span', { class: 'vcount muted' });
+    if (ctx.rootWords) {
+      // 字根沒有注音讀音、排名或 AI 管理。只用片語的 CRUD、拖曳排序、復原與即時同步。
+      v.tab = 'phrases';
+      el.notices = h('div', {});
+      el.reset = h('div', { class: 'vreset', hidden: true });
+      el.phraseInput = h('input', {
+        type: 'text', class: 'vadd', placeholder: '輸入 2 到 32 個漢字，例如靈犀科技', 'aria-label': '新增自訂詞', autocomplete: 'off',
+        onkeydown: (event) => {
+          if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); addPhrase(); }
+        },
+      });
+      el.addButton = h('button', { type: 'button', class: 'primary', onclick: addPhrase }, '加入');
+      el.phraseList = h('div', {});
+      el.undo = h('div', { class: 'undo-bar', role: 'status', 'aria-live': 'polite', hidden: true });
+      el.undo.addEventListener('mouseenter', () => clearTimeout(undoTimer));
+      el.undo.addEventListener('mouseleave', () => armUndo());
+      el.root = h('div', { class: 'vocab' },
+        h('div', { class: 'vtitle' }, h('h1', {}, '我的詞彙'), el.count),
+        h('p', { class: 'lead' }, '輸入人名或常用詞，六種輸入法都能按 Tab 補全。不用填字根碼。'),
+        el.notices,
+        h('div', { class: 'card vtop' }, h('div', { class: 'vaddrow' }, el.phraseInput, el.addButton)),
+        h('p', { class: 'muted vlead' }, '開頭相同時優先提示常用詞，使用次數相近時依清單順序。'),
+        el.phraseList, el.reset, el.undo);
+      section.append(el.root);
+      reload();
+      return;
+    }
     el.tabs = {};
     const tabBar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': '詞彙分類' },
       [['words', '我加的詞'], ['learned', '靈犀學到的'], ['phrases', '我的片語']].map(([key, label]) => {
@@ -243,6 +270,7 @@ window.ZcVocab = function (ctx) {
   function drawCount() {
     if (!el.count) return;
     const n = v.count;
+    if (ctx.rootWords && v.phrases) { el.count.textContent = num(v.phrases.length) + '／200 個詞'; return; }
     if (n == null) { el.count.textContent = ''; return; }
     if (v.tab === 'phrases' && v.phrases) { el.count.textContent = num(v.phrases.length) + '／200 則'; el.count.className = 'vcount muted'; return; }
     const near = n >= v.limit * 0.9;
@@ -261,8 +289,8 @@ window.ZcVocab = function (ctx) {
     // 只有修改被拒絕（例如另一個引擎正拿著個人資料）時才暫時唯讀，不讓人按了才看到錯誤。
     const readOnly = v.engineDown === true;
     el.root.classList.toggle('readonly', readOnly);
-    el.add.disabled = el.addButton.disabled = el.phraseInput.disabled = readOnly;
-    el.importButton.disabled = readOnly;
+    el.addButton.disabled = el.phraseInput.disabled = readOnly;
+    if (!ctx.rootWords) el.add.disabled = el.importButton.disabled = readOnly;
     if (readOnly) {
       el.notices.append(h('div', { class: 'notice info' }, h('p', {}, '暫時不能修改自訂詞彙（輸入法引擎正在切換），稍後會自動恢復。')));
     }
@@ -277,6 +305,14 @@ window.ZcVocab = function (ctx) {
   // ---- 資料 ----
   async function reload() {
     const seq = ++v.seq;
+    if (ctx.rootWords) {
+      await loadPhrases(seq);
+      if (seq !== v.seq) return;
+      v.loaded = true;
+      drawNotices();
+      syncWatch();
+      return;
+    }
     let list, batches;
     try {
       [list, batches] = await Promise.all([
@@ -1050,9 +1086,13 @@ window.ZcVocab = function (ctx) {
   }
 
   // ---- 我的片語 ----
-  async function loadPhrases() {
+  async function loadPhrases(seq) {
     let r;
     try { r = await req({ op: 'phrases' }); } catch (error) { r = { error: { message: String(error) } }; }
+    if (ctx.rootWords) {
+      if (seq !== v.seq) return;
+      if (r.ok) v.version = r.version;
+    }
     if (r.ok) { v.phrases = r.phrases || []; v.phrasesError = null; } else v.phrasesError = errText(r);
     drawPhrases();
     drawCount();
@@ -1064,7 +1104,7 @@ window.ZcVocab = function (ctx) {
     if (v.phrasesError) { el.phraseList.append(h('div', { class: 'notice error' }, h('p', {}, '無法讀取片語：' + v.phrasesError))); return; }
     if (!v.phrases) { el.phraseList.append(h('p', { class: 'muted' }, '讀取中…')); return; }
     if (!v.phrases.length) {
-      el.phraseList.append(h('div', { class: 'card vempty' }, h('p', { class: 'muted' }, '還沒有片語。常打的地址、簽名、英文或符號都可以放這裡。')));
+      el.phraseList.append(h('div', { class: 'card vempty' }, h('p', { class: 'muted' }, ctx.rootWords ? '還沒有自訂詞。在上方加入第一個詞。' : '還沒有片語。常打的地址、簽名、英文或符號都可以放這裡。')));
       return;
     }
     const n = v.phrases.length;
@@ -1081,16 +1121,22 @@ window.ZcVocab = function (ctx) {
   async function addPhrase() {
     const text = el.phraseInput.value.trim();
     if (!text) return;
-    const r = await req({ op: 'phrase-add', texts: [text] });
+    if (ctx.rootWords && v.phrases?.some((p) => p.text === text)) { toast('這個詞已經在清單中。', 'warn'); return; }
+    if (ctx.rootWords && el.addButton.disabled) return;
+    if (ctx.rootWords) el.addButton.disabled = true;
+    let r;
+    try { r = await req({ op: 'phrase-add', texts: [text] }); }
+    catch (error) { toast(String(error), 'error'); return; }
+    finally { if (ctx.rootWords) el.addButton.disabled = v.engineDown === true; }
     if (!r.ok) { toast(errText(r), 'error'); drawNotices(); return; }
     v.version = r.version;
-    el.phraseInput.value = '';
+    if (el.phraseInput.value.trim() === text) el.phraseInput.value = '';
     v.phrases = r.phrases || v.phrases;
     const added = r.batch && r.batch.changes && r.batch.changes[0] && r.batch.changes[0].phrase_after;
     if (added) { v.flash.add('#' + added.id); setTimeout(() => v.flash.delete('#' + added.id), 2500); }
     drawPhrases();
     drawCount();
-    toast('已加入片語。', 'ok');
+    toast(ctx.rootWords ? '已加入自訂詞。' : '已加入片語。', 'ok');
     reload();
   }
 
@@ -1100,7 +1146,7 @@ window.ZcVocab = function (ctx) {
     v.version = r.version;
     v.phrases = r.phrases || [];
     drawPhrases();
-    showUndo('已刪除片語「' + clipText(p.text) + '」', r.batch && r.batch.id);
+    showUndo((ctx.rootWords ? '已刪除自訂詞「' : '已刪除片語「') + clipText(p.text) + '」', r.batch && r.batch.id);
     reload();
   }
 
@@ -1415,6 +1461,7 @@ window.ZcVocab = function (ctx) {
 
   // ---- 總覽小卡 ----
   async function refreshOverview() {
+    if (ctx.rootWords) return;
     try {
       const [status, batches] = await Promise.all([req({ op: 'status' }), req({ op: 'batches' })]);
       if (!status.ok) { v.overview = null; return; }
@@ -1424,6 +1471,7 @@ window.ZcVocab = function (ctx) {
   }
 
   function overviewText() {
+    if (ctx.rootWords) return '管理中文補全的自訂詞與學習紀錄';
     const o = v.overview;
     if (!o) return null;
     if (!o.count) return '把常打錯的人名、術語加進來';

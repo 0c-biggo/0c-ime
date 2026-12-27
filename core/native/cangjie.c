@@ -83,6 +83,16 @@ static double frequency(const zc_session *s, zc_entry word) {
     return p>0 ? p : 1e-6*zc_lm_uni(s->d->lm,zc_lm_find(s->d->lm,word.surface,word.bytes));
 }
 
+// 標點、英文與數字之後算新的一句。猜字與補全都只看同一句的漢字。
+static const char *han_tail(const char *text) {
+    for (const char *p=text, *end=p+strlen(p); p<end; ) {
+        uint32_t c;
+        if (!zc_next_scalar(&p,end,&c)) return NULL;
+        if (!zc_is_han(c)) text=p;
+    }
+    return text;
+}
+
 // 接在前文後面最合理的字排前面。沒有前文（剛換輸入框、外殼無法確認、關掉「依前文選字」）時照字頻。
 static bool rank(zc_session *s, guess_list *list, size_t limit) {
     if (!list->count) return true;
@@ -94,18 +104,14 @@ static bool rank(zc_session *s, guess_list *list, size_t limit) {
     list->count=n;
     const zc_lm *lm=s->d->lm;
     for (size_t i=0; i<n; ++i) g[i].weight=g[i].common=s->opt.table ? frequency(s,g[i].entry) : g[i].common;
-    const char *left=s->confirmed.text, *end=left+strlen(left);
-    if (left<end) {
-        // 標點、英文與數字之後算新的一句。
-        for (const char *p=left; p<end; ) {
-            uint32_t c;
-            if (!zc_next_scalar(&p,end,&c)) return false;
-            if (!zc_is_han(c)) left=p;
-        }
+    if (*s->confirmed.text) {
+        // 確認過前文且最後是標點時，仍以句首的機率排序。
+        const char *left=han_tail(s->confirmed.text);
+        if (!left) return false;
         zc_lm_next *next=malloc(n*sizeof(*next));
         if (!next) return false;
         for (size_t i=0; i<n; ++i) next[i]=(zc_lm_next){.text=g[i].entry.surface,.bytes=g[i].entry.bytes};
-        zc_lm_weigh(lm,left,(size_t)(end-left),next,n);
+        zc_lm_weigh(lm,left,strlen(left),next,n);
         for (size_t i=0; i<n; ++i) g[i].weight=next[i].weight;
         free(next);
     }
@@ -380,6 +386,36 @@ static bool symbol_start(const zc_session *s) {
 static bool opens_emoji(const zc_session *s) { return symbol_start(s) && !s->opt.disable_emoji && !s->privacy; }
 
 const char *zc_root_title(const zc_session *s) { return opens_emoji(s) ? "Tab → Emoji" : NULL; }
+
+// 組字區顯示的是字根，Tab 提示要包含這次要送出的整段文字。行列簡碼、萬用字元、猜測及符號不提示。
+bool zc_cangjie_suggest(zc_session *s) {
+    if (!s->py_n || !s->passive_menu || s->root_quick || !exact(s) || symbol_start(s) ||
+        s->menu[s->highlight].note) return true;
+    const char *word=s->menu[s->highlight].word;
+    const char *left=han_tail(s->confirmed.text);
+    size_t bytes=strlen(word);
+    if (!bytes || han_tail(word)!=word || !left) return true;
+    if (!zc_root_suggest(s,word)) return false;
+    if (s->suggestion || bytes>4*ZC_CONTEXT_WORD) return true;
+    char buf[sizeof(s->confirmed.text)+4*ZC_CONTEXT_WORD];
+    size_t n=strlen(left);
+    memcpy(buf,left,n);
+    memcpy(buf+n,word,bytes);
+    zc_lm_next best=zc_lm_complete(s->d->lm,buf,n+bytes,bytes);
+    if (!best.text || best.weight<s->d->tuning.min_conf) return true;
+    s->suggestion=malloc(best.bytes+1);
+    if (!s->suggestion) return false;
+    memcpy(s->suggestion,best.text,best.bytes);
+    s->suggestion[best.bytes]=0;
+    return true;
+}
+
+bool zc_cangjie_accept(zc_session *s) {
+    s->py_n=0;
+    s->root_choosing=s->root_quick=false;
+    zc_close_menu(s);
+    return put(s,s->suggestion,strlen(s->suggestion));
+}
 
 static zc_root_result open_palette(zc_session *s, bool symbols) {
     if (!symbols && !opens_emoji(s)) return ZC_ROOT_DONE;

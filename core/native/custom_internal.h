@@ -20,6 +20,9 @@ struct zc_custom {
     size_t capacity, count;
     match *chinese, *english;
     size_t nc, ne, longest;
+    // 字根的自訂詞不需要讀音，沿用片語清單的順序。字串由 doc 持有。
+    const char *root_phrases[ZC_CUSTOM_PHRASES];
+    size_t root_count;
     zc_range lengths[ZC_CUSTOM_LENGTH+1];
 };
 
