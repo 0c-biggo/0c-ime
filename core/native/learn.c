@@ -126,7 +126,12 @@ double zc_penalty(const row *rows, size_t start, size_t len, zc_entry e) {
     double penalty = 0;
     for (size_t i = 0; i < len; ++i) {
         const choice *a = &rows[start+i].picked;
-        if (a->cost && !zc_same(a->character,zc_slice(e,i,i+1))) penalty += a->cost;
+        if (!a->cost) continue;
+        zc_entry actual = zc_slice(e,i,i+1);
+        if (zc_same(a->character,actual)) continue;
+        // 門牌的數字提示不分「零」與「〇」，讓原本的詞頻決定。手選有 key，仍分別記住。
+        if (!a->key && zc_same(a->character,text("零")) && zc_same(actual,text("〇"))) continue;
+        penalty += a->cost;
     }
     return penalty;
 }

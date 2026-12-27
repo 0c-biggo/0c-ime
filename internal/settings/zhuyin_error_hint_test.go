@@ -108,7 +108,7 @@ func TestZhuyinErrorHintDisabledByMixedInputAndToneless(t *testing.T) {
 		{"不打聲調", [][2]string{{"toneless", "on"}}, "不打聲調時關閉", "toneless"},
 		{"兩者都開時寫不打聲調（混打已被它停用）", [][2]string{{"mixed-input", "on"}, {"toneless", "on"}}, "不打聲調時關閉", "toneless"},
 		{"許氏時混打停用：照常", [][2]string{{"mixed-input", "on"}, {"keyboard-layout", LayoutHsu}}, "", ""},
-		{"倚天時不打聲調停用：照常", [][2]string{{"toneless", "on"}, {"keyboard-layout", LayoutETen}}, "", ""},
+		{"倚天開不打聲調", [][2]string{{"toneless", "on"}, {"keyboard-layout", LayoutETen}}, "不打聲調時關閉", "toneless"},
 		{"所有符號鍵打半形時不打聲調暫停：照常", [][2]string{{"toneless", "on"}, {"shift-symbol-halfwidth", "all"}}, "", ""},
 	} {
 		s := Default() // 我的原有設定：混打、不打聲調都能改（內建風格把它們固定住）

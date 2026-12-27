@@ -124,6 +124,9 @@ func TestSymbolWidthHintsFollowKeyboardLayout(t *testing.T) {
 			if layout == LayoutPinyin || layout == LayoutXiaohe {
 				on, all = "Shift＋, 打 <", "仍可不打聲調選字"
 			}
+			if layout == LayoutETen {
+				all = "仍可不打聲調選字"
+			}
 			if !strings.Contains(hints["on"], on) || !strings.Contains(hints["all"], all) {
 				t.Errorf("%s/%s 標點寬度提示不符：%v", goos, layout, hints)
 			}

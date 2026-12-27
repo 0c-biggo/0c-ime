@@ -162,12 +162,18 @@ func TestTonelessLearnsLexiconReading(t *testing.T) {
 
 // 選一次就學到（同 RIME 的使用者詞典）：學習與修正紀錄收詞庫讀音，下次不打聲調也照選過的出。
 func TestTonelessPickIsLearnedWithLexiconReading(t *testing.T) {
-	s := openBox(t, sessiontest.Toneless, ipcToneOptional)
-	s.bare("ㄏㄨㄟㄧ")
+	t.Run("標準", func(t *testing.T) { testTonelessPick(t, 0, "cjou") })
+	t.Run("倚天", func(t *testing.T) { testTonelessPick(t, ipcEtenLayout, "hxqe") })
+}
+
+// keys 是各排列的 ㄏㄨㄟㄧ。
+func testTonelessPick(t *testing.T, flags int, keys string) {
+	s := openBox(t, sessiontest.Toneless, ipcToneOptional|flags)
+	s.typeKeys(keys)
 	if snap := s.key(proto.KeyEnter); snap.Commit != "會議" {
 		t.Fatalf("沒選過時照詞頻：%q", snap.Commit)
 	}
-	s.bare("ㄏㄨㄟㄧ")
+	s.typeKeys(keys)
 	s.key(proto.KeyHome)
 	s.key(proto.KeyDown)
 	pickText(t, s, "回憶")
@@ -178,7 +184,7 @@ func TestTonelessPickIsLearnedWithLexiconReading(t *testing.T) {
 	if !st.Readings["回憶\tㄏㄨㄟˊ ㄧˋ"] {
 		t.Fatalf("手選的讀音是詞庫讀音：%v", st.Readings)
 	}
-	s.bare("ㄏㄨㄟㄧ")
+	s.typeKeys(keys)
 	if snap := s.key(proto.KeyEnter); snap.Commit != "回憶" {
 		t.Fatalf("選過之後不打聲調也出回憶：%q", snap.Commit)
 	}
@@ -387,17 +393,63 @@ func TestTonelessQuoteSeparatesSyllables(t *testing.T) {
 	}
 }
 
-// 聲調選填只在標準排列生效：倚天 41 鍵的 ' 是 ㄘ，許氏一鍵多用；設定開著也照原本的打法。
-func TestTonelessOnlyOnStandardLayout(t *testing.T) {
-	for i, l := range []layout.Layout{layout.ETen, layout.Hsu} {
-		s := openBox(t, sessiontest.Toneless, ipcToneOptional|[]int{ipcEtenLayout, ipcHsuLayout}[i])
-		var snap proto.Snapshot
-		for _, r := range "ㄋㄧㄏ" {
-			snap = s.key(string([]rune(l.Keys(zhuyin.Syllable(string(r))))[0]))
+// #467：倚天和大千都是一鍵一符號，斷音看實際打的注音。倚天的 ' 仍是 ㄘ。
+func TestTonelessETen(t *testing.T) {
+	for _, tc := range []struct{ keys, want string }{
+		{"nehz", "你好"},
+		{"ne3hz3", "你好"},
+		{"ne2hz3", "泥好"},
+		{"ce8 ", "先"},
+		{"ce 8", "西安"},
+		{"ce8;i", "現在"},
+		{"nehz\\", "你好、"},
+	} {
+		s := openBox(t, sessiontest.Toneless, ipcToneOptional|ipcEtenLayout|ipcMixedInput)
+		s.typeKeys(tc.keys)
+		if got := s.key(proto.KeyEnter).Commit; got != tc.want {
+			t.Errorf("倚天 %q 送出 %q，要 %q", tc.keys, got, tc.want)
 		}
-		if strings.Contains(snap.Text(), "你") {
-			t.Errorf("%s：不打聲調不生效：%q", l.Name(), snap.Text())
+	}
+	for _, keys := range []string{"xo'3=4", "xo3'3=4"} {
+		s := openBox(t, sessiontest.ETen, ipcToneOptional|ipcEtenLayout)
+		s.typeKeys(keys)
+		if got := s.key(proto.KeyEnter).Commit; got != "我此二" {
+			t.Errorf("倚天 %q 的 ' 和 = 應保留注音，得到 %q", keys, got)
 		}
+	}
+}
+
+func TestTonelessETenVocabBoundary(t *testing.T) {
+	s := englishVocabSession(t, ipcToneOptional|ipcEtenLayout, "xo")
+	s.typeKeys("xo'")
+	if strings.HasPrefix(s.last.Text(), "xo") || !strings.HasSuffix(s.last.Text(), "ㄘ") {
+		t.Fatalf("倚天的 ' 不應當成標點結束英文詞：%q", s.last.Text())
+	}
+}
+
+// 直接讓桌面服務讀設定檔，核對外殼取得的狀態與送出的字。
+func TestIPCHostETenTonelessHalfwidth(t *testing.T) {
+	root := hostDir(t)
+	hostSettings(t, root, []byte(`{"keyboard_layout":"eten","toneless":true,"shift_symbol_halfwidth":true,"all_symbols_halfwidth":true}`))
+	h := runHost(t, nativeHost(t), root, sessionData(t, sessiontest.Toneless))
+	open := h.op("open")
+	if open.Info["toneless"] != "true" || !strings.Contains(open.Info["idle_keys"], "'") {
+		t.Fatalf("倚天不靠 ' 切字，所有符號打半形時也能省略聲調：%v", open.Info)
+	}
+	if got := h.keys(open.Session, "n", "e", "h", "z", "Enter").Commit; got != "你好" {
+		t.Fatalf("倚天所有符號打半形時送出 %q", got)
+	}
+	h.op("drain")
+	h.wait()
+}
+
+func TestTonelessDisabledOnHsu(t *testing.T) {
+	s := openBox(t, sessiontest.Toneless, ipcToneOptional|ipcHsuLayout)
+	for _, r := range "ㄋㄧㄏ" {
+		s.key(string([]rune(layout.Hsu.Keys(zhuyin.Syllable(string(r))))[0]))
+	}
+	if strings.Contains(s.last.Text(), "你") {
+		t.Errorf("許氏不打聲調不生效：%q", s.last.Text())
 	}
 }
 

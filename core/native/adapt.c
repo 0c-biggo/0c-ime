@@ -29,6 +29,124 @@ void zc_prepare_mass(zc_decoder *d, const zc_syllable *input, size_t n) {
     }
 }
 
+// 中文數字在詞裡也能出現，例如「三項」「舞弄」。只在數詞前後都能認出
+// 同一套編號時，才借用阿拉伯數字的統計。用每字的成本，分詞方式不影響總分。
+static const char *numeral(const zc_syllable *s) {
+    static const char *const digits[][2]={
+        {"ㄌㄧㄥˊ","零"},{"ㄧ","一"},{"ㄦˋ","二"},{"ㄙㄢ","三"},{"ㄙˋ","四"},
+        {"ㄨˇ","五"},{"ㄌㄧㄡˋ","六"},{"ㄑㄧ","七"},{"ㄅㄚ","八"},{"ㄐㄧㄡˇ","九"},
+        {"ㄕˊ","十"},{"ㄅㄞˇ","百"},{"ㄑㄧㄢ","千"},{"ㄌㄧㄤˇ","兩"},
+    };
+    for (size_t i=0; i<sizeof(digits)/sizeof(*digits); ++i)
+        if (!strcmp(s->text,digits[i][0])) return digits[i][1];
+    return NULL;
+}
+
+static uint32_t number_row(const zc_lm *lm, zc_entry left) {
+    if (left.bytes<3 || left.bytes>4) return ZC_UNSEEN_ID;
+    char key[7]="<#";
+    memcpy(key+2,left.surface,left.bytes);
+    key[2+left.bytes]='>';
+    return zc_lm_find(lm,key,left.bytes+3);
+}
+
+typedef struct {
+    zc_entry word[8];
+    double p[8];
+    size_t count;
+} units;
+
+static void frequent_unit(void *host, const char *word, size_t bytes, double p) {
+    units *u=host;
+    if (p<0.125 || u->count==8) return;
+    u->word[u->count]=(zc_entry){.surface=word,.bytes=bytes};
+    u->p[u->count++]=p;
+}
+
+// A # B # C 的中間一層可省略（例如「路 # 巷 # 號」與「路 # 號」）。
+// A 和 B 之後都常接 C，且比任一位數直接接 C 常見得多，排除「年、月」等一般用法。
+static bool numbered(const zc_lm *lm, const units *u, size_t b, size_t c) {
+    if (u->p[c]<0.25 || b==c) return false;
+    uint32_t id=zc_lm_find(lm,u->word[c].surface,u->word[c].bytes);
+    double p=fmin(u->p[c],zc_lm_bi(lm,number_row(lm,u->word[b]),id));
+    if (p<0.25) return false;
+    char key[]="<#1>";
+    double width=0;
+    for (; key[2]<='4'; ++key[2])
+        width=fmax(width,zc_lm_bi(lm,zc_lm_find(lm,key,4),id));
+    return width>0 && p>=32*width;
+}
+
+// 單獨的讀音不能判定左字。例如「錄一段」和「路一段」按鍵相同，
+// 左字需有前一層編號或個人更正支持，或是「中山路」這種詞的末字。
+// 同長的同音詞只信詞頻較高的寫法，以免「季路」蓋過「紀錄」。
+static bool number_anchor(const zc_decoder *d, const zc_syllable *s, size_t begin, size_t start,
+                          zc_entry left) {
+    const choice *picked=&d->rows[start].picked;
+    if (picked->cost) return zc_same(picked->character,left);
+    // 「自由二路」要連同數詞前的字一起成詞，以免在「這三項五號公布」裡只看到「三巷」。
+    for (size_t len=start-begin+2; len<=start+1 && len<=zc_lex_longest(d->lex); ++len) {
+        zc_range r=zc_lex_find(d->lex,s+start+1-len,len,false);
+        double match=0, other=0;
+        for (size_t i=r.begin; i<r.end; ++i) {
+            zc_entry e;
+            if (!zc_lex_entry(d->lex,i,&e) || e.correction) continue;
+            double p=zc_lm_uni(d->lm,zc_lm_find(d->lm,e.surface,e.bytes))*e.prw;
+            if (zc_same(zc_slice(e,len-1,len),left)) match=fmax(match,p);
+            else other=fmax(other,p);
+        }
+        if (match>other) return true;
+    }
+    return false;
+}
+
+static bool number_match(const zc_lm *lm, const units *u, zc_entry right) {
+    for (size_t b=0; b<u->count; ++b) {
+        if (!zc_same(right,u->word[b])) continue;
+        for (size_t c=0; c<u->count; ++c)
+            if (numbered(lm,u,b,c) || numbered(lm,u,c,b)) return true;
+    }
+    return false;
+}
+
+static void score_number(zc_decoder *d, const zc_syllable *s, size_t start, size_t end) {
+    size_t begin=start;
+    while (begin && numeral(s+begin-1)) --begin;
+    zc_range before=zc_lex_find(d->lex,s+start,1,false);
+    for (size_t j=before.begin; j<before.end; ++j) {
+        zc_entry left;
+        if (!zc_lex_entry(d->lex,j,&left) || left.correction || left.prw<1) continue;
+        units u={0};
+        zc_lm_successors(d->lm,number_row(d->lm,left),frequent_unit,&u);
+        if (u.count<2) continue;
+        zc_range after=zc_lex_find(d->lex,s+end,1,false);
+        for (size_t k=after.begin; k<after.end; ++k) {
+            zc_entry right;
+            if (!zc_lex_entry(d->lex,k,&right) || right.correction || !number_match(d->lm,&u,right)) continue;
+            bool initial_number=begin==0 && start>0;
+            if (!initial_number && !number_anchor(d,s,begin,start,left)) continue;
+            // 每字沿用單字更正的成本。只補沒有手選紀錄的位置，解碼鎖仍由 zc_allowed 檢查。
+            // 神經重排也會暫時鎖住上一輪的文字，不能因此免除舊候選的成本。
+            for (size_t at=initial_number ? 0 : start; at<=end; ++at) {
+                zc_entry e=at==start ? left : at==end ? right : text(numeral(s+at));
+                if (!d->rows[at].picked.cost)
+                    d->rows[at].picked=(choice){.character=e,.cost=8};
+            }
+            return;
+        }
+    }
+}
+
+void zc_number_choices(zc_decoder *d, const zc_syllable *s, size_t n) {
+    if (n<3 || d->probe || zc_has_untoned(d,n)) return;
+    for (size_t i=1; i+1<n; ++i) {
+        if (!numeral(s+i)) continue;
+        size_t start=i-1;
+        while (i<n && numeral(s+i)) ++i;
+        if (i<n) score_number(d,s,start,i);
+    }
+}
+
 static const char *const numbers[]={"一","兩","三","五","八","十","二十","百","幾"};
 
 // 有左字時同時參考跨數字詞對及位數。混打試切尚無實際數字範圍，

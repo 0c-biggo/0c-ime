@@ -94,20 +94,24 @@ func TestTonelessDisabledMixedInputNamesItsCause(t *testing.T) {
 	}
 }
 
-// 不打聲調只在標準排列有效：倚天、許氏時反灰並說明原因，值保留；混打的原因以排列為準。
-func TestTonelessDisabledOutsideStandardLayout(t *testing.T) {
-	for layout, reason := range map[string]string{LayoutETen: "倚天 41 鍵時關閉", LayoutHsu: "許氏排列時關閉", LayoutStandard: ""} {
+// 倚天與標準排列都能開聲調選填，許氏停用，設定值保留。
+func TestTonelessByLayout(t *testing.T) {
+	for _, tc := range []struct{ layout, reason, mixedReason string }{
+		{LayoutETen, "", "倚天 41 鍵時關閉"},
+		{LayoutHsu, "許氏排列時關閉", "許氏排列時關閉"},
+		{LayoutStandard, "", "不打聲調時關閉"},
+	} {
 		s := Default()
 		s.Toneless, s.MixedInput = true, true
-		if err := s.Set("keyboard-layout", layout); err != nil {
+		if err := s.Set("keyboard-layout", tc.layout); err != nil {
 			t.Fatal(err)
 		}
 		for _, it := range s.Items() {
-			if it.Key == "toneless" && (it.DisabledReason != reason || it.Disabled != (reason != "") || it.Value != "on") {
-				t.Fatalf("%s：%+v", layout, it)
+			if it.Key == "toneless" && (it.DisabledReason != tc.reason || it.Disabled != (tc.reason != "") || it.Value != "on") {
+				t.Fatalf("%s：%+v", tc.layout, it)
 			}
-			if it.Key == "mixed-input" && reason != "" && it.DisabledReason != reason {
-				t.Fatalf("%s 混打的原因以排列為準：%+v", layout, it)
+			if it.Key == "mixed-input" && it.DisabledReason != tc.mixedReason {
+				t.Fatalf("%s 混打的原因以排列為準：%+v", tc.layout, it)
 			}
 		}
 	}

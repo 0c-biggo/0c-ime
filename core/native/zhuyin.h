@@ -27,7 +27,8 @@ bool zc_valid(const zc_syllable *s);
 bool zc_legal(const zc_syllable *s);
 bool zc_legal_prefix(const zc_syllable *s);
 
-uint16_t zc_standard_symbol(char key);
+// 標準與倚天的一鍵一符號對照。其他排列或非注音鍵回傳 0。
+uint16_t zc_fixed_symbol(zc_layout layout, uint32_t key);
 // 許氏同鍵的兩個讀音，預設讀音在前。沒有歧義時不寫 out。
 bool zc_readings(zc_layout layout, const zc_syllable *s, zc_syllable out[2]);
 typedef struct {

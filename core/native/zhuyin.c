@@ -157,7 +157,8 @@ static bool remember(zc_composer *c) {
 }
 
 // 與 core/layout 相同的順序。大千、倚天每個符號各一鍵。
-static uint16_t fixed_symbol(zc_layout layout, uint32_t key) {
+uint16_t zc_fixed_symbol(zc_layout layout, uint32_t key) {
+    if (!key || key>127 || (layout!=ZC_STANDARD && layout!=ZC_ETEN)) return 0;
     static const char standard[] = "1qaz2wsxedcrfv5tgbyhn" "ujm" "8ik,9ol.0p;/-" " 6347";
     static const char eten[] = "bpmfdtnlvkhg7c,./j;'s" "exu" "aorwiqzy890-=" " 2341";
     static const uint32_t symbols[] = U"ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦˉˊˇˋ˙";
@@ -255,7 +256,7 @@ zc_step zc_symbol(zc_composer *c, uint32_t symbol) {
 zc_step zc_press(zc_composer *c, zc_layout layout, uint32_t key) {
     if (!key || key > 127 || (unsigned)layout > ZC_HSU) return (zc_step){0};
     zc_base b=c->base;
-    uint16_t sym=layout==ZC_HSU ? hsu_symbol(b,key) : fixed_symbol(layout,key);
+    uint16_t sym=layout==ZC_HSU ? hsu_symbol(b,key) : zc_fixed_symbol(layout,key);
     if (!sym) return (zc_step){0};
     if (layout==ZC_HSU) sym=hsu_adjust(&b,sym);
     return apply(c,b,sym,layout==ZC_HSU);
@@ -263,7 +264,7 @@ zc_step zc_press(zc_composer *c, zc_layout layout, uint32_t key) {
 
 bool zc_phonetic_key(zc_layout layout, uint32_t key) {
     if (!key || key>127 || (unsigned)layout>ZC_HSU) return false;
-    return layout==ZC_HSU ? hsu_symbol((zc_base){0},key)!=0 : fixed_symbol(layout,key)!=0;
+    return layout==ZC_HSU ? hsu_symbol((zc_base){0},key)!=0 : zc_fixed_symbol(layout,key)!=0;
 }
 
 const char *zc_punct(zc_layout layout, uint32_t key) {
@@ -371,7 +372,3 @@ size_t zc_symbol_readings(zc_syllable y, zc_hypothesis out[ZC_SYMBOL_READINGS]) 
 
 bool zc_legal_prefix(const zc_syllable *s) { return inventory(s,true); }
 bool zc_legal(const zc_syllable *s) { return inventory(s,false); }
-
-uint16_t zc_standard_symbol(char key) {
-    return fixed_symbol(ZC_STANDARD,(unsigned char)key);
-}

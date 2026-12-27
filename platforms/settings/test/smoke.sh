@@ -573,13 +573,25 @@ stop_app
 new_home eten
 printf '{"schema":1,"keyboard_layout":"eten","mixed_input":true,"future":{"x":1}}\n' > "$(base_of eten)/settings.json"
 run_update eten settings -json > "$OUT/eten-settings.json"
-check "倚天時契約標示混打、Emoji 與不打聲調停用並附原因，值保留" python3 - "$OUT/eten-settings.json" <<'PY_ETEN'
+check "倚天時混打與 Emoji 停用，保留原值，可開啟不打聲調" python3 - "$OUT/eten-settings.json" <<'PY_ETEN'
 import json,sys
 items={x['key']:x for x in json.load(open(sys.argv[1]))['items']}
-ok=all(items[k].get('disabled') and items[k].get('disabled_reason')=='倚天 41 鍵時關閉' for k in ('mixed-input','emoji-shortcut','emoji-equals-first','toneless'))
+ok=all(items[k].get('disabled') and items[k].get('disabled_reason')=='倚天 41 鍵時關閉' for k in ('mixed-input','emoji-shortcut','emoji-equals-first'))
+ok=ok and not items['toneless'].get('disabled') and items['toneless']['value']=='off'
 ok=ok and items['mixed-input']['value']=='on' and items['keyboard-layout']['value']=='eten' and not items['space-selects'].get('disabled')
 sys.exit(0 if ok else 1)
 PY_ETEN
+# #467：實際在「選字」頁開啟再關閉，鍵位、已儲存的混打偏好都不能改變。
+launch eten candidates
+if window_up; then
+  ready
+  tabs $((NAV + 13)); press space
+  check "倚天 41 鍵可以開啟不打聲調，保留混打原值" bash -c "grep -q '\"toneless\": true' '$(settings_of eten)' && grep -q '\"keyboard_layout\": \"eten\"' '$(settings_of eten)' && grep -q '\"mixed_input\": true' '$(settings_of eten)'"
+  import -window root "$OUT/eten-toneless-on.png"
+  press space
+  check "倚天 41 鍵可以關閉不打聲調" grep -q '"toneless": false' "$(settings_of eten)"
+else bad "eten/candidates 不打聲調視窗沒有出現"; cat /tmp/app-eten-candidates.log; fi
+stop_app
 layout_value() {
   python3 - "$(settings_of eten)" "$1" <<'PY_LAYOUT'
 import json,sys,time
@@ -676,7 +688,7 @@ import json,sys
 items={x['key']:x for x in json.load(open(sys.argv[1]))['items']}
 disabled=[k for k,x in items.items() if x.get('disabled') and k!='start-mode']
 ok=disabled==['mixed-input','toneless'] and items['mixed-input'].get('disabled_reason')=='許氏排列時關閉' and items['mixed-input']['value']=='on'
-ok=ok and items['toneless'].get('disabled_reason')=='許氏排列時關閉'  # 不打聲調只在標準排列有效（#150）
+ok=ok and items['toneless'].get('disabled_reason')=='許氏排列時關閉'
 ok=ok and items['keyboard-layout']['value']=='hsu' and items['keyboard-layout']['values']==['standard','eten','hsu','pinyin','xiaohe']
 ok=ok and items['keyboard-layout'].get('value_labels',{}).get('hsu')=='許氏'
 sys.exit(0 if ok else 1)

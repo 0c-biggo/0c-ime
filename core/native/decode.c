@@ -363,7 +363,10 @@ zc_decode_status zc_forward(zc_decoder *d, const zc_syllable *input, size_t n, s
     if (!left || !*left) left = "<s>";
     if (d->widths) {
         for (size_t i=0; i<n; ++i) d->rows[i].picked=(choice){0};
-    } else zc_choices(d,input,n,d->rows);
+    } else {
+        zc_choices(d,input,n,d->rows);
+        zc_number_choices(d,input,n);
+    }
     zc_prepare_mass(d, input, n);
     state start = {.id = zc_lm_find(d->lm, left, strlen(left))};
     start.seg.entry = (zc_entry){.surface = left, .bytes = strlen(left)};

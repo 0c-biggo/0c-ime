@@ -31,3 +31,19 @@ func TestStandardLayoutUnchangedAfterSetLayout(t *testing.T) {
 		t.Fatal("nil 排列應為標準排列")
 	}
 }
+
+func TestETenToneless(t *testing.T) {
+	s := newTonelessSession(true)
+	s.SetLayout(layout.ETen)
+	for _, k := range "nehz" {
+		key(s, string(k))
+	}
+	if got := commitText(s); got != "你好" {
+		t.Fatalf("倚天不打聲調：%q", got)
+	}
+	key(s, "n")
+	key(s, "e")
+	if got := key(s, "'").Text(); got != "你ㄘ" {
+		t.Fatalf("倚天的 ' 是 ㄘ：%q", got)
+	}
+}

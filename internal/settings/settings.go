@@ -117,7 +117,7 @@ type Settings struct {
 	// DayiAddress：靈犀大易沒在打字時，' [ ] - \ ` 打號、路、街、鄉、鎮、巷，不打標點。只有靈犀字根讀寫這一欄。
 	DayiAddress bool `json:"dayi_address,omitempty"`
 	// AllSymbolsHalfwidth：「標點寬度」選「所有符號鍵打半形」（#282）：注音模式所有排列有全形標點的鍵（含未按 Shift 的
-	// [ ] ' \）都打鍵帽上的半形字元，全形標點用 Ctrl＋符號（這時 Ctrl＋標點固定開啟，「不打聲調也能選字」暫停）。
+	// [ ] ' \）都打鍵帽上的半形字元，全形標點用 Ctrl＋符號（這時 Ctrl＋標點固定開啟，標準注音的「不打聲調也能選字」暫停）。
 	// 只在 ShiftSymbolHalfwidth 也是 true 時成立：舊版只認得那一個欄位，讀到的是最接近的「Shift＋符號打半形」；
 	// 舊版把它關掉時，這一欄的殘值不會讓新版變回全部半形（讀取時兩者取 AND）。預設 false（缺欄位時也是）。
 	AllSymbolsHalfwidth bool `json:"all_symbols_halfwidth"`
@@ -866,10 +866,14 @@ func (s Settings) pinyinFamily() bool {
 	return s.KeyboardLayout == LayoutPinyin || s.KeyboardLayout == LayoutXiaohe
 }
 
-// EffectiveToneless 是引擎實際用的「不打聲調也能選字」：標準／倚天／許氏在所有符號鍵打半形時暫停（#282），
-// 漢語拼音與小鶴雙拼不用標點鍵當注音鍵，不受影響。
+// 倚天的 ' 是 ㄘ，靠聲調明確分音（#467），跟拼音一樣不受「所有符號鍵打半形」影響。
+func (s Settings) tonelessWithHalfwidth() bool {
+	return s.KeyboardLayout == LayoutETen || s.pinyinFamily()
+}
+
+// EffectiveToneless 回報套用標點寬度後的聲調選填設定（#282）。
 func (s Settings) EffectiveToneless() bool {
-	return s.Toneless && (s.pinyinFamily() || s.symbolWidth() != "all")
+	return s.Toneless && (s.tonelessWithHalfwidth() || s.symbolWidth() != "all")
 }
 
 // disabledReason 回報某一項目前是否因其他設定而不起作用，以及給人讀的原因；空字串表示可用。
@@ -905,14 +909,10 @@ func (s Settings) disabledReasonOn(goos, key string) string {
 			return allSymbolsCtrlReason
 		}
 	case "toneless":
-		if s.symbolWidth() == "all" && !s.pinyinFamily() {
+		if s.symbolWidth() == "all" && !s.tonelessWithHalfwidth() {
 			return allSymbolsTonelessReason
 		}
-		// 標準排列、漢語拼音與小鶴雙拼生效（#150）：倚天 41 鍵的 ' 是 ㄘ、沒有分隔鍵，許氏一個鍵兼聲母、韻母與聲調。
-		switch s.KeyboardLayout {
-		case LayoutETen:
-			return "倚天 41 鍵時關閉"
-		case LayoutHsu:
+		if s.KeyboardLayout == LayoutHsu { // 許氏一個鍵兼聲母、韻母與聲調。
 			return "許氏排列時關閉"
 		}
 	case "space-selects":
@@ -1228,7 +1228,7 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 	case "keyboard-layout":
 		return map[string]string{
 			LayoutStandard: "大千式，最常見的注音鍵盤。",
-			LayoutETen:     "= 是 ㄦ、' 是 ㄘ，頓號改按 \\；這時沒有 Emoji 選單與中英混打。",
+			LayoutETen:     "= 是 ㄦ、' 是 ㄘ，頓號改按 \\，可補聲調分音，沒有 Emoji 選單與中英混打。",
 			LayoutHsu:      "只用字母鍵，聲調是 d f j s，一聲按空白；這時沒有中英混打。",
 			LayoutPinyin:   "ni3hao3 是「你好」，1–4 是四聲、5 是輕聲，ü 打 v；這時沒有中英混打。",
 			LayoutXiaohe:   "每兩鍵一個音節，nihc 是「你好」；這時沒有中英混打。",
@@ -1245,16 +1245,15 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 				"all": "字根以外的符號鍵都打鍵盤上印的字，" + ctrl + "標點固定開啟。",
 			}
 		}
+		on := "Shift＋, 打半形逗號、Shift＋9 打 (；要全形改按 " + ctrl + "符號，或在符號上按 ↓。"
 		if s.pinyinFamily() {
-			return map[string]string{
-				"on":  "Shift＋, 打 <、Shift＋. 打 >、Shift＋' 打雙引號。",
-				"all": "符號鍵都打鍵盤上印的字，" + ctrl + "標點固定開啟，仍可不打聲調選字。",
-			}
+			on = "Shift＋, 打 <、Shift＋. 打 >、Shift＋' 打雙引號。"
 		}
-		return map[string]string{
-			"on":  "Shift＋, 打半形逗號、Shift＋9 打 (；要全形改按 " + ctrl + "符號，或在符號上按 ↓。",
-			"all": "符號鍵都打鍵盤上印的字；這時 " + ctrl + "標點固定開啟，不能不打聲調選字。",
+		all := "符號鍵都打鍵盤上印的字；這時 " + ctrl + "標點固定開啟，不能不打聲調選字。"
+		if s.tonelessWithHalfwidth() {
+			all = "符號鍵都打鍵盤上印的字，" + ctrl + "標點固定開啟，仍可不打聲調選字。"
 		}
+		return map[string]string{"on": on, "all": all}
 	case "cjk-latin-space": // #365
 		return map[string]string{
 			"on":  "「用Python寫」送出「用 Python 寫」，數字旁不補。",

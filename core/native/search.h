@@ -154,6 +154,7 @@ bool zc_allowed(const zc_decoder *d, size_t at, size_t n, zc_entry e);
 bool zc_has_untoned(const zc_decoder *d, size_t n);
 size_t zc_match_correction(const zc_decoder *d, const char *key, size_t at, size_t n);
 void zc_context_key(char *out, const zc_syllable *s, size_t n, size_t i, size_t j);
+void zc_number_choices(zc_decoder *d, const zc_syllable *input, size_t n);
 void zc_choices(const zc_decoder *d, const zc_syllable *input, size_t n, row *rows);
 double zc_penalty(const row *rows, size_t start, size_t len, zc_entry e);
 void zc_prepare_mass(zc_decoder *d, const zc_syllable *input, size_t n);

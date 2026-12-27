@@ -1,4 +1,5 @@
 .PHONY: help assets upgrade test-zigen test-upgrade test-release test-source-release test-sim test-arm64 native-core native-server native-api native-drivers test-native-regression test-native-golden test-native test-native-asan
+.PHONY: test-fast test-integration test-go test-vet native-golden-drivers test-native-run
 .DEFAULT_GOAL := help
 
 PULL ?= 1
@@ -7,6 +8,9 @@ help:
 	@echo 'make assets           下載與這份原始碼相符的字典與模型（RELEASE=vX.Y.Z 指定版本，MODELS=0 只取字典）'
 	@echo 'make upgrade          更新已安裝的 Linux Fcitx5 輸入法（含 git pull）'
 	@echo 'make upgrade PULL=0   使用目前工作目錄，略過 git pull'
+	@echo 'make test-fast        增量建置並跑輸入回歸，可用 FAST_RUN 和 FAST_PKGS 指定案例與套件'
+	@echo 'make test-integration 整合後跑 go test ./...、go vet ./... 與一般 C 核心回歸'
+	@echo 'make test-upgrade     驗證升級流程及舊版更新器相容性'
 	@echo 'make test-release     驗證打包與隔離安裝／回復、C 核心對照、神經推論與 ASan／fuzz'
 	@echo 'make test-zigen       靈犀字根（-tags zigen）的編譯檢查與專屬測試'
 	@echo 'make test-source-release  驗證 GitHub 原始碼與模型 tarball 流程'
@@ -99,6 +103,14 @@ NATIVE_HOST = internal/nativedata/files.c internal/nativeneural/worker.c interna
 # i386 的 readdir 也可能收到 64 位元目錄偏移量。服務和測試程式統一使用相同的檔案介面。
 NATIVE_HOST_FLAGS = $(NATIVE_FLAGS) -D_FILE_OFFSET_BITS=64 $(NATIVE_JSON_FLAGS) $(PRODUCT_CPPFLAGS) -UNDEBUG -Icore/native -Iinternal/nativeneural -Iinternal/nativedata
 
+# 增量建置也要在編譯器、旗標或建置規則變更後重建。
+$(NATIVE_OUT)/build.flags: export BUILD_CONFIG := $(CC)|$(AR)|$(NATIVE_HOST_FLAGS)|$(LDFLAGS)
+$(NATIVE_OUT)/build.flags: native-version-check
+	@mkdir -p $(NATIVE_OUT)
+	@printf '%s\n' "$$BUILD_CONFIG" > $@.tmp && { cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@; }
+
+$(NATIVE_OBJ): Makefile $(NATIVE_OUT)/build.flags
+
 NATIVE_USER = internal/nativeuser/writer.c internal/nativeuser/user_file.c internal/nativeuser/save_schedule.c
 NATIVE_IPC = internal/nativeipc/api.c internal/nativeipc/service.c internal/nativeipc/settings.c internal/nativeipc/table.c internal/nativeipc/ipc.c internal/nativeipc/request.c internal/nativeipc/vocab.c internal/nativeipc/vocab_edit.c internal/nativeipc/vocab_learning.c internal/nativeipc/vocab_query.c internal/nativeipc/snapshot.c internal/nativeipc/unix.c
 NATIVE_SERVICE = $(NATIVE_IPC) $(NATIVE_USER) $(wildcard internal/nativeuser/*.h internal/nativeipc/*.h internal/nativedata/*.h) $(NATIVE_DATA) internal/nativedata/files.c internal/nativeneural/digest.c internal/nativeneural/digest.h $(NATIVE_LIB)
@@ -160,7 +172,30 @@ ifeq ($(shell uname -s),Linux)
 	$(ZC_NATIVE_EXEC) $(NATIVE_OUT)/remind
 endif
 
-test-native-golden: test-native-deps native-server $(NATIVE_OUT)/decode $(NATIVE_OUT)/ipc $(NATIVE_OUT)/neural
+native-golden-drivers: native-server $(NATIVE_OUT)/decode $(NATIVE_OUT)/ipc $(NATIVE_OUT)/neural
+
+# 只快取編譯產物。Go 的測試快取看不到外部執行檔內容變更。
+FAST_OUT = $(NATIVE_OUT)-fast
+FAST_PKGS ?= ./internal/nativecheck ./core/session ./internal/settings
+test-fast: export FAST_RUN ?= ^Test(SessionEdits|CandidateNavigation|ETenTypesSyllables|MixedSpaceStillCompletesFirstTone|EscapeClearsPendingZhuyinFirst|IPCHostLifecycle|OnePhoneticSymbolEdit|ProfilesMigrationAndCompleteRoundTrip)$$
+test-fast:
+	@test -n "$$FAST_RUN" && test -n "$(strip $(FAST_PKGS))" || { echo 'FAST_RUN 和 FAST_PKGS 不可為空' >&2; exit 1; }
+	@$(MAKE) $(if $(filter -j%,$(MAKEFLAGS)),,-j6) native-golden-drivers NATIVE_OUT="$(FAST_OUT)"
+	@set -eu; log=$$(mktemp); trap 'rm "$$log"' EXIT; \
+		ZC_NATIVE_BIN="$(abspath $(FAST_OUT))" $(GO) test -tags nativegolden -count=1 -v -run "$$FAST_RUN" $(FAST_PKGS) >"$$log" 2>&1 || { cat "$$log"; exit 1; }; \
+		cat "$$log"; \
+		grep -q '^--- PASS: ' "$$log" || { echo '沒有執行通過的案例，請檢查 FAST_RUN 和 FAST_PKGS' >&2; exit 1; }
+
+# 保留相同的 test-native 相依項，同輪指定 test-release 時只跑一次一般 C 回歸。
+test-integration: test-go test-vet test-native
+
+test-go:
+	$(GO) test ./...
+
+test-vet:
+	$(GO) vet ./...
+
+test-native-golden: test-native-deps native-golden-drivers
 	ZC_NATIVE_BIN="$(abspath $(NATIVE_OUT))" $(GO) test -tags nativegolden -count=1 -v ./internal/nativecheck ./core/behavior ./internal/datapack
 
 # 交付的命令與獨立回歸都不能連入 Go 選字引擎。
@@ -185,13 +220,17 @@ test-native-deps:
 # 每次建在獨立目錄，避免不同 sanitizer 旗標共用產物和 Go 測試快取。
 test-native: test-native-deps
 	@set -eu; out=$$(mktemp -d); trap 'rm -rf "$$out"' EXIT; \
-		$(MAKE) native-drivers test-native-regression NATIVE_OUT="$$out"; \
-		ZC_NATIVE_BIN="$$out" $(GO) test -tags nativegolden -count=1 -v $(NATIVE_CLI_PACKAGES) ./internal/fuzzyeval ./internal/nativeinput ./internal/eval ./internal/datapack ./core/behavior; \
-		ZC_NATIVE_BIN="$$out" $(GO) test -tags nativecheck -count=1 -v -run "^Test(Vocab|PersonalReset|ApplyReachesARealEngine|MacInstallGuard)" ./cmd/0c-update; \
+		$(MAKE) test-native-run NATIVE_OUT="$$out"
+
+# 由子 make 建置並執行，讓 make -n 只列出指令。
+test-native-run: native-drivers test-native-regression
+	@set -eu; export ZC_NATIVE_BIN="$(abspath $(NATIVE_OUT))"; \
+		$(GO) test -tags nativegolden -count=1 -v $(NATIVE_CLI_PACKAGES) ./internal/fuzzyeval ./internal/nativeinput ./internal/eval ./internal/datapack ./core/behavior; \
+		$(GO) test -tags nativecheck -count=1 -v -run "^Test(Vocab|PersonalReset|ApplyReachesARealEngine|MacInstallGuard)" ./cmd/0c-update; \
 		tags=nativecheck; if [ -z "$${ZC_NATIVE_DATA:-}" ]; then tags=nativecheck,nativegolden; fi; \
-		ZC_NATIVE_BIN="$$out" $(GO) test -tags "$$tags" -count=1 -v ./internal/nativecheck ./internal/servercheck; \
+		$(GO) test -tags "$$tags" -count=1 -v ./internal/nativecheck ./internal/servercheck; \
 		if [ -n "$${ZUIN_TEST_NEURAL_WORKER:-}" ] && [ -n "$${ZUIN_TEST_NEURAL_PACKAGE:-}$${ZUIN_TEST_PUNCT_PACKAGE:-}" ]; then \
-			ZC_NATIVE_BIN="$$out" $(GO) test -tags nativecheck -count=1 -v -run "^TestPort" ./internal/neural; \
+			$(GO) test -tags nativecheck -count=1 -v -run "^TestPort" ./internal/neural; \
 		fi
 
 test-native-asan:

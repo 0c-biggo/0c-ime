@@ -109,6 +109,10 @@ func TestTableRules(t *testing.T) {
 }
 
 func TestCompile(t *testing.T) {
+	// 發行版的原始碼套件可能不含大易碼表（例如 Debian），少了它編不出整份字根資料。
+	if _, err := os.Stat(filepath.Join(source, "dayi4.tsv")); os.IsNotExist(err) {
+		t.Skip("沒有大易碼表")
+	}
 	lex, err := lexicon.Build([]lexicon.Entry{
 		{Surface: "明", Reading: zhuyin.ParseReading("ㄇㄧㄥˊ"), PRW: 1},
 		{Surface: "明日", Reading: zhuyin.ParseReading("ㄇㄧㄥˊ ㄖˋ"), PRW: 1},

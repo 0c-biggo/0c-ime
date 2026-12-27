@@ -61,7 +61,7 @@ func run() (err error) {
 	personalLearning := flag.Bool("personal-learning", true, "記住我選的字詞（#297）；關閉時照常選字（含神經選字與已學到的），只是送出不寫進個人資料。重播需使用相同開關")
 	zhuyinErrorHint := flag.Bool("zhuyin-error-hint", true, "打錯注音時提示（#300）：按了聲調但讀音沒有字時不收聲調、畫面標示 [提示]，緊接著再按同一個聲調照舊原樣留下。重播需使用相同開關")
 	shiftSymbolHalfwidth := flag.Bool("shift-symbol-halfwidth", false, "注音模式的 Shift＋符號鍵打半形（#258），全形改用 Ctrl＋符號或 ↓。重播需使用相同開關")
-	allSymbolsHalfwidth := flag.Bool("all-symbols-halfwidth", false, "注音模式所有符號鍵打按鍵上的半形字元（#282，同設定 shift-symbol-halfwidth all），Ctrl＋標點固定開，漢語拼音和小鶴雙拼仍可使用聲調選填。重播需使用相同開關")
+	allSymbolsHalfwidth := flag.Bool("all-symbols-halfwidth", false, "注音模式所有符號鍵打按鍵上的半形字元（#282，同設定 shift-symbol-halfwidth all），Ctrl＋標點固定開，倚天 41 鍵、漢語拼音和小鶴雙拼仍可使用聲調選填。重播需使用相同開關")
 	advanceAfterSelect := flag.Bool("advance-after-select", false, "選字後游標移到所選詞後面（前方模式往後移一個字）。重播需使用相同開關")
 	chineseCompletion := flag.Bool("chinese-completion", true, "顯示中文補全提示。重播需使用相同開關")
 	rightAcceptsRewrite := flag.Bool("right-accepts-rewrite", false, "游標在組字最後時 → 也接受會改已打文字的建議（同音替換、次佳提示、拼字修正），同 Tab。重播需使用相同開關")
@@ -113,7 +113,7 @@ func run() (err error) {
 		return fmt.Errorf("未知鍵盤排列 %q（standard、eten、hsu、pinyin、xiaohe）", *keyboardLayout)
 	}
 	opts.Layout = kb.Name()
-	opts.Toneless = *toneless && (!opts.AllSymbolsHalfwidth || layout.PinyinFamily(kb))
+	opts.Toneless = *toneless && (!opts.AllSymbolsHalfwidth || kb == layout.ETen || layout.PinyinFamily(kb))
 	var config fuzzy.Config
 	for _, id := range strings.FieldsFunc(*fuzzyPairs, func(r rune) bool { return r == ',' }) {
 		id, mode, _ := strings.Cut(strings.TrimSpace(id), "=")
