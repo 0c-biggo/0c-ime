@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/product"
+	"github.com/0c-biggo/0c-ime/internal/zigen"
 )
 
 // kv／ordered：依加入順序寫出的 JSON 物件（收據與 transaction.json 的欄位順序與舊版 install.py 相同）。
@@ -226,6 +227,10 @@ func Install(bundle, home string, r *Release) (string, error) {
 		}
 	}
 
+	if product.Zigen {
+		base := filepath.Join(home, managedDir)
+		zigen.PreserveDayi(base, filepath.Join(base, "data"), filepath.Join(bundle, "data"))
+	}
 	backups := filepath.Join(home, backupsDir)
 	if _, err = destination(home, backupsDir+"/placeholder"); err != nil {
 		return "", err

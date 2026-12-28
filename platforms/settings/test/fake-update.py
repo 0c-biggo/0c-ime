@@ -584,7 +584,7 @@ def models(args):
 INPUT_METHODS = os.environ.get('FAKE_INPUT_METHODS', '')
 INPUT_METHOD_NAMES = {'cangjie': '靈犀倉頡', 'quick': '靈犀速成'}
 TABLE_METHOD_NAMES = {'lingmi': '靈米', 'table': '靈犀自訂碼表'}
-BUILTIN_METHOD_NAMES = {'array': '靈犀行列', 'dayi': '靈犀大易'}  # 碼表隨資料包出貨
+BUILTIN_METHOD_NAMES = {'array': '靈犀行列', 'dayi': '靈犀大易'}
 
 
 def methods_state():
@@ -641,6 +641,14 @@ def tables(args):
     log({'op': 'tables', 'args': args})
     state = methods_state()
     extra = {}
+    if args == ['download', 'dayi'] and 'dayi' in state['tables']:
+        state['tables']['dayi'] = {'state': 'ready', 'title': '大易四碼'}
+        save_methods(state)
+        extra['apply'] = {'state': 'applied'}
+        extra['note'], error = add_method(state, 'dayi')
+        extra['input_methods'] = method_list(state)
+        if error:
+            extra['add_error'] = error
     if args[:1] == ['import']:
         kind, how, value = args[1], args[2], (args[3:] or [''])[0]
         if state.get('import') == 'slow':
@@ -663,10 +671,15 @@ def tables(args):
     if args[:1] == ['delete']:
         if state.get('delete') == 'fail':
             return contract_error('刪不掉碼表檔，請稍後再試。')
-        state['tables'].pop(args[1], None)
+        if args[1] == 'dayi':
+            state['tables']['dayi'] = {'state': 'none'}
+        else:
+            state['tables'].pop(args[1], None)
         state['added'] = [kind for kind in state['added'] if kind != args[1]]
         save_methods(state)
     found = [dict({'kind': kind, 'state': 'none'}, **state['tables'].get(kind, {})) for kind in TABLE_METHOD_NAMES]
+    if 'dayi' in state['tables']:
+        found.append(dict(state['tables']['dayi'], kind='dayi'))
     print(json.dumps({'schema': 1, 'ok': True, 'tables': found, 'installed': state.get('installed', {'supported': False}), **extra}, ensure_ascii=False))
     return 0
 

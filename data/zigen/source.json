@@ -43,21 +43,5 @@
       "LICENSE-array30.txt": "6ee1fc431fda6ab3aea0fb4b0134f9ec68bcdeacc7452da4387d1ce8548a0ac0"
     },
     "license": "LICENSE-array30.txt"
-  },
-  {
-    "source": {
-      "name": "大易輸入法四碼表（OpenVanilla dayi3.cin）",
-      "version": "de51cce58f7b38dc4d13a063ac6223856d0db219",
-      "url": "https://github.com/openvanilla/openvanilla",
-      "sha256": "45f56c2c9bab15fb4c9a35ea98670ea654a4d3bbe2daf03dc20d0fffd0078ff3",
-      "license": "見下方聲明",
-      "attribution": "太易資訊股份有限公司"
-    },
-    "files": {
-      "dayi4.tsv": "afedc2c5b8d14fc2e41fd91d9472d933b6f18afd585d0de9e26d6a0bafbb5a54",
-      "dayi-symbols.tsv": "91f897140abe4aca3ea1d3af19f307205c1fbeab372a43169f5a670f6429b4c3",
-      "LICENSE-dayi.txt": "80f1e865311dc18814bf0563b7f3f038084f4f71bd5fbcaabda26903bdd85abb"
-    },
-    "license": "LICENSE-dayi.txt"
   }
 ]

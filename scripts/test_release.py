@@ -1604,6 +1604,65 @@ Successfully verified: 0c-update.exe
 
         return install, installed, stage
 
+    def test_system_install_zigen_and_zhuyin_are_independent(self):
+        _, _, stage = self.system_install_fixture()
+        root = Path(__file__).resolve().parents[1]
+        build, data = self.root / "build", self.root / "data"
+        (data / "manifest.json").write_text("{}")
+        for name in ("0c-ibus", "0c-settings", "fcitx5/lib0c-zigen.so"):
+            shutil.copy(build / "0c-server", build / name)
+
+        def run(target, product, *args, ok=True):
+            result = subprocess.run(["make", "-s", "-C", str(root), target, *args, "PREFIX=/usr", "VERSION=9.8.7",
+                                     f"PRODUCT={product}", f"DESTDIR={stage}", f"SYSBUILD={build}", f"DATA={data}",
+                                     "PAIRING_LOCK=/nonexistent", "FCITX5=1", "FCITX5_ADDONDIR=/usr/lib/fcitx5",
+                                     "IBUS=1", "IBUS_COMPONENTDIR=/usr/share/ibus/component", "SETTINGS=1",
+                                     f"SETTINGS_BIN={build}/0c-settings"], capture_output=True, text=True)
+            if ok:
+                self.assertEqual(result.returncode, 0, result.stderr)
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("go run ./cmd/0c-zigen", result.stderr)
+
+        run("install", "zigen", ok=False)
+        self.assertFalse((stage / "usr").exists())
+        shared = stage / "usr/share/0c-zigen/data/manifest.json"
+        shared.parent.mkdir(parents=True)
+        shared.write_text("data package")
+        run("install", "zigen", "INSTALL_DATA=0")
+        run("uninstall", "zigen", "INSTALL_DATA=0")
+        self.assertEqual(shared.read_text(), "data package")
+        shared.unlink()
+        (data / "zigen").mkdir()
+        for name in ("manifest.json", "quick.bin", "cangjie.bin", "array.bin"):
+            run("install", "zigen", ok=False)
+            (data / "zigen" / name).write_text(name)
+
+        for first, second in (("", "zigen"), ("zigen", "")):
+            run("install", first)
+            if first == "zigen":
+                run("install-dayi-download", first)
+            before = self.data_snapshot(stage)
+            run("install", second)
+            if second == "zigen":
+                run("install-dayi-download", second)
+            usr = stage / "usr"
+            for name in ("0c", "0c-zigen"):
+                self.assertTrue((usr / f"bin/{name}-update").samefile(usr / f"libexec/{name}/{name}-update"))
+                self.assertTrue((usr / f"bin/{name}-settings").is_file())
+                self.assertTrue((usr / f"lib/fcitx5/lib{name}.so").is_file())
+                self.assertIn(f"/usr/libexec/{name}/{name}-ibus --ibus",
+                              (usr / f"share/ibus/component/{name}.xml").read_text())
+            self.assertEqual({p.stem for p in (usr / "share/fcitx5/inputmethod").glob("*.conf")},
+                             {"zuin", "0c-cangjie", "0c-quick", "0c-array", "0c-dayi", "0c-lingmi", "0c-table"})
+            helper = usr / "libexec/0c-zigen/0c-zigen-dayi"
+            desktop = usr / "share/applications/0c-zigen-dayi.desktop"
+            self.assertTrue(helper.is_file() and desktop.is_file())
+            run("uninstall", second)
+            self.assertEqual(self.data_snapshot(stage), before)
+            run("uninstall", first)
+            self.assertFalse([p for p in stage.rglob("*") if p.is_file() or p.is_symlink()])
+
     def test_system_install_replaces_mapped_files_without_touching_the_old_inode(self):
         # 第二頁在新版結尾之外。先確認 inode 已換，再讀舊映射，以免就地截短時測試本身收到 SIGBUS。
         import mmap

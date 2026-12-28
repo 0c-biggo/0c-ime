@@ -10,8 +10,10 @@ name = "0c-settings"
 path = "src/main.rs"
 
 # zigen：靈犀字根的設定程式（#433，名稱與路徑見 src/product.rs）。執行檔編出來仍叫 0c-settings，建置腳本再改名。
+# shared：兩套共用一個執行檔與視窗，兩套都裝了可以切換；給兩套版本相同的 Linux 系統套件用，官網的安裝檔不用。不和 zigen 一起開。
 [features]
 zigen = []
+shared = []
 
 [build-dependencies]
 serde_json = "1"

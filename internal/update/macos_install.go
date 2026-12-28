@@ -17,6 +17,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/userlock"
+	"github.com/0c-biggo/0c-ime/internal/zigen"
 )
 
 // MacApp 是套件內與安裝後的 App 名稱；LegacyMacApp 是 0.1.0-dev.21 以前的名稱，只用於升級與回復，靈犀字根沒有（空字串）。
@@ -440,6 +441,10 @@ func InstallMac(bundle, arch string, p MacPaths) (app string, changed error, err
 	}
 	if err = verifyTree(staged, files); err != nil {
 		return "", nil, err
+	}
+	if product.Zigen && current != nil && current.Active {
+		old := filepath.Join(p.appNamed(current.appName()), "Contents", "Resources", "data")
+		zigen.PreserveDayi(p.Support, old, filepath.Join(staged, "Contents", "Resources", "data"))
 	}
 	dir, previous, err := newMacBackup(p, current)
 	if err != nil {

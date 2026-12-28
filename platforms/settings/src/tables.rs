@@ -1,5 +1,6 @@
 //! 匯入碼表（#463，只有靈犀字根）：系統的檔案對話框，以及可以取消的匯入。碼表的下載、檢查與儲存都在 0c-update。
 
+use crate::product::{self, Product};
 use crate::updater;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -21,18 +22,35 @@ impl Import {
         self.cancel.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn run(&self, updater: &Path, args: &[String], timeout: Duration) -> Result<Value, String> {
+    /// source 是送出匯入的畫面。切換與開始匯入用同一把鎖：已經切換就不開始，不會在另一套的畫面背後匯入。
+    pub fn run(&self, source: &Product, updater: &Path, args: &[String], timeout: Duration) -> Result<Value, String> {
         let cancel = Arc::new(AtomicBool::new(false));
         {
             let mut slot = self.slot();
             if slot.is_some() {
                 return Err("還在匯入另一份碼表。".to_string());
             }
+            if source.id != product::get().id {
+                return Err(format!("已經切換到{}，沒有匯入。", product::get().name));
+            }
             *slot = Some(cancel.clone());
         }
         let result = updater::run_cancellable(updater, args, timeout, &cancel);
         *self.slot() = None;
         result
+    }
+
+    pub fn running(&self) -> bool {
+        self.slot().is_some()
+    }
+
+    /// 沒有匯入時執行 action；匯入中不執行，回傳 false。
+    pub fn when_idle(&self, action: impl FnOnce()) -> bool {
+        let slot = self.slot();
+        if slot.is_none() {
+            action();
+        }
+        slot.is_none()
     }
 
     pub fn cancel(&self) {
@@ -115,7 +133,7 @@ mod tests {
     // 剛寫好的腳本偶爾因別的測試正在 fork 而回 ETXTBSY，重試即可（同 updater.rs 的測試）。
     fn run(import: &Import, updater: &Path) -> Result<Value, String> {
         loop {
-            match import.run(updater, &[], Duration::from_secs(20)) {
+            match import.run(product::get(), updater, &[], Duration::from_secs(20)) {
                 Err(e) if e.contains("Text file busy") => thread::sleep(Duration::from_millis(25)),
                 other => return other,
             }
@@ -134,7 +152,7 @@ mod tests {
         while import.slot().is_none() {
             thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(import.run(&quick, &[], Duration::from_secs(5)).unwrap_err(), "還在匯入另一份碼表。");
+        assert_eq!(import.run(product::get(), &quick, &[], Duration::from_secs(5)).unwrap_err(), "還在匯入另一份碼表。");
         import.stop();
         assert!(import.slot().is_none(), "stop 要等到子行程結束");
         assert_eq!(running.join().unwrap().unwrap_err(), updater::CANCELLED);

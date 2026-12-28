@@ -109,10 +109,6 @@ func TestTableRules(t *testing.T) {
 }
 
 func TestCompile(t *testing.T) {
-	// 發行版的原始碼套件可能不含大易碼表（例如 Debian），少了它編不出整份字根資料。
-	if _, err := os.Stat(filepath.Join(source, "dayi4.tsv")); os.IsNotExist(err) {
-		t.Skip("沒有大易碼表")
-	}
 	lex, err := lexicon.Build([]lexicon.Entry{
 		{Surface: "明", Reading: zhuyin.ParseReading("ㄇㄧㄥˊ"), PRW: 1},
 		{Surface: "明日", Reading: zhuyin.ParseReading("ㄇㄧㄥˊ ㄖˋ"), PRW: 1},
@@ -121,7 +117,8 @@ func TestCompile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), Dir)
-	m, err := Compile(source, out, lex.Encode(), func(string) float64 { return 0.1 })
+	uni := func(string) float64 { return 0.1 }
+	m, err := Compile(source, out, lex.Encode(), uni)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,10 +152,34 @@ func TestCompile(t *testing.T) {
 	if err := os.CopyFS(changed, os.DirFS(source)); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"dayi4.tsv", "dayi-symbols.tsv", "LICENSE-dayi.txt"} {
+		if err := os.Remove(filepath.Join(changed, name)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(out, "dayi.bin"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Compile(changed, out, lex.Encode(), uni); err == nil {
+		t.Fatal("沒有拒絕舊的 dayi.bin")
+	}
+	stripped := t.TempDir()
+	optional, err := Compile(changed, stripped, lex.Encode(), uni)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if optional.DayiDownload != DayiSHA256 || optional.Files["dayi.bin"].Size != 0 || optional.Files["array.bin"].Size == 0 {
+		t.Fatal(optional)
+	}
+	for _, name := range []string{"manifest.json", "NOTICE.txt"} {
+		if b, err := os.ReadFile(filepath.Join(stripped, name)); err != nil || strings.Contains(string(b), "大易") {
+			t.Fatalf("%s 仍列出大易，或讀取失敗：%v", name, err)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(changed, "cangjie3.tsv"), []byte("a\t日\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Compile(changed, out, lex.Encode(), nil); err == nil {
+	if _, err := Compile(changed, stripped, lex.Encode(), nil); err == nil {
 		t.Error("碼表與記錄的雜湊不符時應停止")
 	}
 }

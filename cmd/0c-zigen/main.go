@@ -1,4 +1,4 @@
-// 0c-zigen 用資料包的詞庫與詞頻編出倉頡、速成的詞庫，並附上行列、大易的碼表（資料包的 zigen 子目錄）。
+// 0c-zigen 用資料包的詞庫與詞頻編出倉頡、速成的詞庫，並附上行列碼表（資料包的 zigen 子目錄）。
 package main
 
 import (
@@ -53,7 +53,9 @@ func run(src, data, out string) error {
 	}
 	fmt.Printf("字根資料包：%s", out)
 	for _, name := range zigen.Files {
-		fmt.Printf("，%s %d bytes", name, m.Files[name].Size)
+		if file, ok := m.Files[name]; ok {
+			fmt.Printf("，%s %d bytes", name, file.Size)
+		}
 	}
 	fmt.Println()
 	return nil

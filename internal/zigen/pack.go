@@ -18,17 +18,22 @@ import (
 // Dir 是資料包裡放字根詞庫的子目錄。它有自己的清單，主字典的 manifest.json 不變，神經模型不必重新配對。
 const Dir = "zigen"
 
-// Files 是引擎要讀的四份資料。
-var Files = []string{"quick.bin", "cangjie.bin", "array.bin", "dayi.bin"}
+// Files 是隨資料包安裝的字根資料。
+var Files = []string{"quick.bin", "cangjie.bin", "array.bin"}
+
+// DayiSHA256 是可下載的大易四碼與符號表編成 dayi.bin 後的 SHA-256。
+// 更新工具和引擎都依資料包的這個值驗證個人目錄中的檔案。
+const DayiSHA256 = "fb28d3eb4d4c0d88490c7e2bf4c826e27b377c55194696ec69116e08801abf2c"
 
 const maxCode = 5 // 倉頡一個字最多的碼數
 
-// Manifest 是子包的清單。引擎只讀 files。
+// Manifest 是子包的清單。DayiDownload 只在大易可另行下載時寫入。
 type Manifest struct {
-	Format     int                         `json:"format"`
-	Dictionary string                      `json:"dictionary_sha256"` // 編譯時用的主字典 lexicon.bin，換字典要重編
-	Sources    []englishpack.Source        `json:"sources"`
-	Files      map[string]englishpack.File `json:"files"`
+	DayiDownload string                      `json:"dayi_download_sha256,omitempty"`
+	Format       int                         `json:"format"`
+	Dictionary   string                      `json:"dictionary_sha256"` // 編譯時用的主字典 lexicon.bin，換字典要重編
+	Sources      []englishpack.Source        `json:"sources"`
+	Files        map[string]englishpack.File `json:"files"`
 }
 
 // sourceTable 是 source.json 的一項。License 是附進 NOTICE.txt 的聲明檔。
@@ -48,6 +53,7 @@ func readSources(dir string) ([]sourceTable, map[string][]byte, error) {
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return nil, nil, fmt.Errorf("source.json：%w", err)
 	}
+	required := []string{"cangjie3.tsv", "cangjie5.tsv", "array30.tsv"}
 	files := map[string][]byte{}
 	for _, t := range list {
 		for name, sum := range t.Files {
@@ -61,7 +67,7 @@ func readSources(dir string) ([]sourceTable, map[string][]byte, error) {
 			files[name] = b
 		}
 	}
-	for _, name := range []string{"cangjie3.tsv", "cangjie5.tsv", "array30.tsv", "dayi4.tsv", "dayi-symbols.tsv"} {
+	for _, name := range required {
 		if files[name] == nil {
 			return nil, nil, fmt.Errorf("source.json 沒有列出 %s", name)
 		}
@@ -127,6 +133,10 @@ func QuickCodes(codes map[rune][]string) map[rune][]string {
 
 // Compile 用主字典的詞庫（lexicon.bin 的內容）與詞機率編出子包，寫到 out。source 是 data/zigen。
 func Compile(source, out string, dictionary []byte, uni func(string) float64) (*Manifest, error) {
+	// 引擎優先讀內附檔，不能讓前次建置的檔案混進來。
+	if _, err := os.Lstat(filepath.Join(out, "dayi.bin")); !os.IsNotExist(err) {
+		return nil, fmt.Errorf("請使用不含 dayi.bin 的輸出目錄：%s", out)
+	}
 	sources, files, err := readSources(source)
 	if err != nil {
 		return nil, err
@@ -158,16 +168,10 @@ func Compile(source, out string, dictionary []byte, uni func(string) float64) (*
 	if err != nil {
 		return nil, err
 	}
-	dayi, err := Dayi(files["dayi4.tsv"], files["dayi-symbols.tsv"])
-	if err != nil {
+	if packed["array.bin"], err = array.Encode(); err != nil {
 		return nil, err
 	}
-	for _, t := range []*tables.Builtin{array, dayi} {
-		if packed[t.Kind+".bin"], err = t.Encode(); err != nil {
-			return nil, err
-		}
-	}
-	m := &Manifest{Format: 1, Dictionary: englishpack.Sum(dictionary)}
+	m := &Manifest{Format: 1, Dictionary: englishpack.Sum(dictionary), DayiDownload: DayiSHA256}
 	notice := "靈犀字根的碼表使用下列來源。\n"
 	for _, t := range sources {
 		s := t.Source

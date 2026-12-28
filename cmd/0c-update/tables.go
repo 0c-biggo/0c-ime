@@ -37,7 +37,7 @@ type installedTable struct {
 	Path      string `json:"path,omitempty"`
 }
 
-// tablesDoc 是三種寫法共用的成功輸出；後四欄只在 import、delete 時有。
+// tablesDoc 是碼表命令共用的成功輸出。
 type tablesDoc struct {
 	Schema       int             `json:"schema"`
 	OK           bool            `json:"ok"`
@@ -61,15 +61,25 @@ func tableKinds() []string {
 
 func tablesUsage() error {
 	kinds := strings.Join(tableKinds(), "|")
-	return usageError("用法：" + product.ID + "-update tables [import " + kinds + " --file <路徑>|--url <https 網址>|--installed（只有 " + tables.KindLingmi + "）]、tables delete " + kinds)
+	msg := "用法：" + product.ID + "-update tables [import " + kinds + " --file <路徑>|--url <https 網址>|--installed（只有 " + tables.KindLingmi + "）]、tables delete " + kinds
+	if dayiDownloadEnabled() {
+		msg += "|dayi、tables download dayi"
+	}
+	return usageError(msg)
 }
 
-// tablesCommand 是 0c-zigen-update tables [import|delete …]，輸出一律是 JSON。
+// tablesCommand 是 0c-zigen-update tables [import|delete|download …]，輸出一律是 JSON。
 func tablesCommand(args []string, w io.Writer) error {
 	base := basePath()
 	doc := tablesDoc{Schema: contractSchema, OK: true}
-	if len(args) > 0 {
-		if len(args) < 2 || !slices.Contains(tableKinds(), args[1]) {
+	optionalDayi := dayiDownloadEnabled()
+	if optionalDayi && len(args) == 2 && args[0] == "download" && args[1] == "dayi" {
+		if err := downloadDayi(&doc, base); err != nil {
+			return failJSON(w, err)
+		}
+	} else if len(args) > 0 {
+		deleteDayi := optionalDayi && len(args) == 2 && args[0] == "delete" && args[1] == "dayi"
+		if len(args) < 2 || (!deleteDayi && !slices.Contains(tableKinds(), args[1])) {
 			return failJSON(w, tablesUsage())
 		}
 		var err error
@@ -87,6 +97,9 @@ func tablesCommand(args []string, w io.Writer) error {
 	}
 	for _, kind := range tableKinds() {
 		doc.Tables = append(doc.Tables, tables.Read(base, kind))
+	}
+	if optionalDayi {
+		doc.Tables = append(doc.Tables, dayiStatus(base))
 	}
 	doc.Installed = installedTableFn()
 	return emitJSON(w, doc)
@@ -169,11 +182,11 @@ func deleteTable(doc *tablesDoc, base, kind string) error {
 	if note != "" {
 		doc.Note = &note
 	}
-	had := tables.Read(base, kind).State != tables.StateNone
+	_, statErr := os.Lstat(tables.Path(base, kind))
 	if err := tables.Delete(base, kind); err != nil {
 		return err
 	}
-	if had { // 引擎記憶體裡還有一份
+	if !os.IsNotExist(statErr) { // 引擎記憶體裡還有一份
 		apply := applyTablesFn(base)
 		doc.Apply = &apply
 	}

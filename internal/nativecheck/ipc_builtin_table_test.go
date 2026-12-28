@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/internal/englishpack"
 	"github.com/0c-biggo/0c-ime/internal/tables"
 	"github.com/0c-biggo/0c-ime/internal/zigen"
 )
@@ -29,6 +31,9 @@ func builtinWordsSession(t *testing.T, kind, preset string, flags int, words map
 	data := quickPack(t, words)
 	read := func(name string) []byte {
 		b, err := os.ReadFile(filepath.Join("../../data/zigen", name))
+		if name == "dayi4.tsv" && os.IsNotExist(err) {
+			t.Skip("這份原始碼不含大易")
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -582,4 +587,48 @@ func TestImportedTableKeepsItsBehavior(t *testing.T) {
 		t.Errorf("候選 %+v", snap.Candidates)
 	}
 	s.wantCommit(" ", "明")
+}
+
+// 先用可解析但內容不符的個人碼表，再換成清單指定的版本。同一個引擎不用重啟。
+func TestDayiDownloaded(t *testing.T) {
+	data := quickPack(t, quickWords())
+	base := t.TempDir()
+	e := connectEngine(t, startUserIPC(t, data, 0, filepath.Join(base, "user.json")))
+	refuse := func() {
+		t.Helper()
+		if r := exchange(t, e.conn, ipc.Envelope{Op: ipc.OpOpen, Kind: "dayi"}); r.OK {
+			t.Fatalf("不應開啟大易：%+v", r)
+		}
+	}
+	encode := func(words string) []byte {
+		tab, err := zigen.Dayi([]byte("cc\t"+words+"\n"), []byte("=a\t，\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := tab.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	valid := encode("比 麀")
+	if err := tables.Save(base, "dayi", valid); err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+	if err := tables.Save(base, "dayi", encode("比 庀")); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"format":1,"dayi_download_sha256":"` + englishpack.Sum(valid) + `"}`
+	if err := os.WriteFile(filepath.Join(data, "zigen", "manifest.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+	if err := tables.Save(base, "dayi", valid); err != nil {
+		t.Fatal(err)
+	}
+	s := &sessionBox{engine: e, id: e.openKind("dayi").Session}
+	s.typeKeys("cc ")
+	s.wantMenu("鹿鹿", "比麀", "␣'", 0)
+	s.wantCommit("'", "麀")
 }

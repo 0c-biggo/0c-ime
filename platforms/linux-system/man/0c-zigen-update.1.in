@@ -1,0 +1,41 @@
+.TH 0C-ZIGEN-UPDATE 1 "@DATE@" "0c-zigen @VERSION@" "User Commands"
+.SH NAME
+0c-zigen-update \- manage the Lingxi Zigen input methods, settings and tables
+.SH SYNOPSIS
+.B 0c-zigen-update
+.I command
+.RI [ arguments ]
+.SH DESCRIPTION
+The system package is updated by the package manager.
+The following commands act on the current user's input methods and data.
+.TP
+.B status
+Show the installed version and the running engine.
+.TP
+.B settings
+Show the current settings.
+.TP
+.B open-settings
+Open the graphical settings application if it is installed.
+.TP
+.B input-methods
+List the input methods and show which are enabled.
+.TP
+.BI "input-methods add " method
+Enable cangjie, quick, array, dayi, lingmi or table.
+Use remove instead of add to disable a method.
+.TP
+.B tables
+Show the available input tables.
+.TP
+.B tables download dayi
+Download and verify the Dayi table.
+.TP
+.B tables delete dayi
+Disable Dayi and delete its downloaded table. Bundled tables cannot be deleted.
+.TP
+.BI "tables import table \-\-file " file
+Import a custom CIN file.
+Use lingmi instead of table to import a Lingmi table.
+.SH SEE ALSO
+.BR 0c-zigen-settings (1)

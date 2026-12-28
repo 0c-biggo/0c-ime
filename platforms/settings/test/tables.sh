@@ -42,6 +42,24 @@ X.XSendEvent(display,ctypes.c_ulong(window),0,ctypes.c_long(0),ctypes.byref(even
 PY
 }
 
+# ---- 新版大易下載後直接加入，移除後再加入不再下載 ----
+tb_scene tbdayi '{"added":["cangjie"],"tables":{"dayi":{"state":"none"}}}' tb-dayi-download
+tabs $((NAV + 4)); xdotool key space
+check "大易按「下載並加入」" wait_for 10 im_added tbdayi dayi
+check "使用固定來源下載大易" tb_called tbdayi 'download dayi'
+sleep 1; window_shot tb-dayi-ready
+xdotool key space
+check "下載後可以移除" wait_for 10 im_called tbdayi '"remove", "dayi"' 1
+sleep 1; xdotool key space
+check "再次加入使用已下載的碼表" wait_for 10 im_called tbdayi '"add", "dayi"' 1
+check "只下載一次" test "$(tb_calls tbdayi 'download dayi')" = 1
+sleep 1; xdotool key shift+Tab space # 管理碼表
+sleep .5; xdotool key Tab space # 刪除碼表
+check "刪除大易碼表" wait_for 10 tb_called tbdayi "delete dayi"
+sleep 1; xdotool key space
+check "刪除後可重新下載" wait_for 10 tb_called tbdayi "download dayi" 2
+stop_app
+
 # ---- 行列、大易內建碼表：按一下就加入，再按一次移除 ----
 tb_scene tbbuiltin '{"added":["cangjie"],"tables":{}}' tb-builtin
 tabs $((NAV + 3)); xdotool key space
@@ -90,7 +108,9 @@ if window_up; then
   xdotool windowfocus "$(app_window)"; sleep .5; xdotool key space
   check "焦點還在「選擇檔案…」：可以再開一次" wait_for 10 dialog_up
   xdotool windowfocus "$(dialog_window)"; sleep .3
-  xdotool type --delay 40 "$(home_of tbfile)/my tables/array 30.cin"; sleep .5; xdotool key Return
+  # 打「/」時對話框才換成路徑輸入欄，緊接著的下一個字會漏掉（/tmp 變成 /mp）。先打「/」，等輸入欄好了再打其餘的。
+  path="$(home_of tbfile)/my tables/array 30.cin"
+  xdotool type /; sleep .5; xdotool type --delay 40 "${path#/}"; sleep .5; xdotool key Return
   check "選的檔案匯入成自訂碼表" wait_for 10 tb_is tbfile table 'ready array 30.cin'
   check "匯入後自訂碼表已加入" wait_for 10 im_added tbfile table
   sleep 1; window_shot tb-file-imported

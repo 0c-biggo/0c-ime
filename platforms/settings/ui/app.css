@@ -73,6 +73,22 @@ body {
   padding: 20px 12px; background: var(--panel); border-right: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 12px; font-weight: 650; font-size: 17px; }
+.brand[hidden], .products[hidden] { display: none; }
+/* 兩套輸入法都裝了、共用這個設定程式時，品牌那一列換成切換（README 的「兩套共用一個設定程式」）。 */
+.products {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; flex: none; margin: 0 0 12px; padding: 4px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+}
+.product {
+  display: flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 8px;
+  border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted);
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+.product img { opacity: .55; }
+.product:hover { color: var(--text); }
+.product:hover img { opacity: .85; }
+.product[aria-pressed="true"] { background: var(--panel); border-color: var(--line-strong); color: var(--accent); }
+.product[aria-pressed="true"] img { opacity: 1; }
 .navlist { display: flex; flex-direction: column; gap: 4px; }
 .nav {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -177,6 +193,7 @@ pre.cmd { background: var(--accent-soft); padding: 10px 14px; border-radius: 8px
   .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .side { flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px; }
   .brand { padding: 4px 10px; }
+  .products { margin: 0; }
   .navlist { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; }
   main { padding: 20px 16px 40px; }
   .toast { left: 16px; right: 16px; }

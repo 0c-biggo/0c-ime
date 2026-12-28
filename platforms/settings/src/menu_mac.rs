@@ -2,12 +2,13 @@
 use tauri::menu::{AboutMetadata, Menu, PredefinedMenuItem as Item, Submenu, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Runtime};
 
-use crate::{product::SETTINGS, VERSION};
+use crate::{product, VERSION};
 
 pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let settings = product::get().settings;
     // short_version 是版本後面括號裡的編號；留空就不顯示，不給的話系統會放 CFBundleVersion 那串內部編號。
     let about = AboutMetadata {
-        name: Some(SETTINGS.into()),
+        name: Some(settings.into()),
         version: Some(VERSION.into()),
         short_version: Some(String::new()),
         ..Default::default()
@@ -17,18 +18,18 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[
             &Submenu::with_items(
                 app,
-                SETTINGS,
+                settings,
                 true,
                 &[
-                    &Item::about(app, Some(&format!("關於{SETTINGS}")), Some(about))?,
+                    &Item::about(app, Some(&format!("關於{settings}")), Some(about))?,
                     &Item::separator(app)?,
                     &Item::services(app, Some("服務"))?,
                     &Item::separator(app)?,
-                    &Item::hide(app, Some(&format!("隱藏{SETTINGS}")))?,
+                    &Item::hide(app, Some(&format!("隱藏{settings}")))?,
                     &Item::hide_others(app, Some("隱藏其他"))?,
                     &Item::show_all(app, Some("顯示全部"))?,
                     &Item::separator(app)?,
-                    &Item::quit(app, Some(&format!("結束{SETTINGS}")))?,
+                    &Item::quit(app, Some(&format!("結束{settings}")))?,
                 ],
             )?,
             &Submenu::with_items(

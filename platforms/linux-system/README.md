@@ -2,6 +2,10 @@
 
 給發行版維護者（例如 Debian）：以 `make install PREFIX=/usr` 把靈犀注音裝到系統目錄，更新交給套件管理員（#181）。官網的一行安裝與完整套件照舊裝在家目錄、自己更新，跟這裡無關；同一個帳號兩種都裝時，以官網安裝優先。
 
+## 字根與注音共裝
+
+建置、安裝或移除靈犀字根時都加上 `PRODUCT=zigen`，預設輸出在 `build/system-zigen`。先用 `go run ./cmd/0c-zigen -data <字典目錄>` 產生字根子包，然後以 `DATA=<字典目錄>` 安裝。缺少字根子包時安裝會停止。發行版若由獨立資料套件提供字典，安裝與移除程式時都要加 `INSTALL_DATA=0`。兩套輸入法有各自的執行檔、設定程式、Fcitx5 外掛、IBus 元件與資料目錄。字根使用 `0c-zigen-update`、`libexec/0c-zigen` 和 `share/0c-zigen`。系統套件可共用主字典的檔案，`english/` 及其檔案必須是實體目錄與檔案。字根沒有神經推論程式與 MCP 工具。
+
 ## 建置與安裝
 
 在 repo（或原始碼 tarball）根目錄：
@@ -50,6 +54,20 @@ make install PREFIX=/usr VERSION=0.2.3 DESTDIR=$PWD/debian/tmp
 | 輸入法框架（擇一或兩者） | `fcitx5`，或 `ibus` |
 | 設定程式 | `libwebkit2gtk-4.1-0` |
 | 神經選字、補標點（選用，見[神經模型](#神經模型180)） | 不需要額外套件（推論程式 `0c-neural` 隨套件安裝）；模型由使用者在設定程式下載。沒有模型時自動退回統計選字 |
+
+## 靈犀字根的大易下載鍵
+
+字根資料套件用 `0c-zigen -source data/zigen -data <主字典目錄>` 建置。編譯時不讀大易來源檔，輸出目錄若有上次建置的 `dayi.bin` 會停止。
+
+系統版需將以 `-tags zigen` 編譯的 `0c-zigen-update` 裝在 `/usr/libexec/0c-zigen/`，以 `-ldflags` 指定 `internal/installs` 的 `LibexecDir` 和 `DataDir` 為 `/usr/libexec/0c-zigen`、`/usr/share/0c-zigen`。後者需有 `distribution.json`（`updates` 為 `package-manager`）與 `data/zigen/manifest.json`。
+
+有圖形設定程式時，在總覽的「大易」列按「下載並加入」。沒打包設定程式時，用下列目標加裝獨立視窗和應用程式選單入口，套件執行相依加上 `python3`、`python3-gi`、`gir1.2-gtk-3.0`。這個目標只安裝下載入口，字根引擎、工具、資料和輸入法外殼由各自的套件提供。
+
+```sh
+make install-dayi-download PRODUCT=zigen PREFIX=/usr DESTDIR="$PWD/debian/tmp"
+```
+
+從應用程式選單開啟「下載大易碼表」只查本機。按「下載並加入」或執行 `/usr/libexec/0c-zigen/0c-zigen-update tables download dayi` 才從 GitHub 下載，存入個人目錄。從清單移除後可以離線再加入。
 
 ## 放到哪裡
 

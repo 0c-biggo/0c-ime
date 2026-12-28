@@ -3,7 +3,7 @@
 //! 設定邏輯與更新驗證全在 Go；這裡只負責用絕對路徑啟動它、處理逾時，並把 stdout 的 JSON 原樣交給前端。
 //! 前端可以送來的只有固定的幾個動作與經過檢查的鍵值，Go 端另外再驗證一次。
 
-use crate::product;
+use crate::product::{self, Product};
 use serde_json::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ pub fn page_from_args(args: &[String]) -> &'static str {
 /// NavigateNotification 一致。
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn navigate_notification(uid: u32, page: &str) -> String {
-    format!("user.uid.{uid}.{}.page.{page}", product::SETTINGS_ID)
+    format!("user.uid.{uid}.{}.page.{page}", product::get().settings_id)
 }
 
 /// notify_register_file_descriptor 每收到一則通知就在檔案描述子寫入 4 位元組的登記代號（網路位元組順序）。
@@ -41,19 +41,20 @@ pub fn page_for_token(tokens: &[(i32, &'static str)], bytes: [u8; 4]) -> Option<
     tokens.iter().find(|(token, _)| *token == wanted).map(|(_, page)| *page)
 }
 
-fn updater_name() -> String {
-    format!("{}{}", product::program("update"), std::env::consts::EXE_SUFFIX)
+fn updater_name(product: &Product) -> String {
+    format!("{}{}", product.program("update"), std::env::consts::EXE_SUFFIX)
 }
 
 fn usable(path: &Path) -> bool {
     path.is_absolute() && path.is_file()
 }
 
-/// 找出要呼叫的 0c-update。優先用啟動這個程式的那一個（環境變數 ZC_UPDATER）：設定程式與它讀同一份契約，
+/// 找出 product 這一套要呼叫的 0c-update。優先用啟動這個程式的那一個（環境變數 ZC_UPDATER）：設定程式與它讀同一份契約，
 /// 版本必定一致；其次是同一個資料夾裡的（Windows 核心版本目錄與完整安裝的版本目錄都把 0c-update.exe 放在設定程式旁邊）；macOS 上設定程式是 0c.app 內的巢狀 App，往上找外層 App 的
 /// Contents/MacOS/0c-update（LaunchServices 的 open 不帶環境變數）；再來是穩定的安裝位置。Linux 的系統套件（#181）
 /// 把 0c-update 放在 libexec/0c，排在官網安裝（家目錄）之後，與外殼找工具的規則相同（internal/installs）。
 pub fn find_updater(
+    product: &Product,
     env_updater: Option<&str>,
     current_exe: Option<&Path>,
     home: Option<&Path>,
@@ -65,24 +66,24 @@ pub fn find_updater(
         candidates.push(PathBuf::from(p));
     }
     if let Some(dir) = current_exe.and_then(|exe| exe.parent()) {
-        candidates.push(dir.join(updater_name()));
+        candidates.push(dir.join(updater_name(product)));
     }
     if let Some(exe) = current_exe {
         for contents in exe.ancestors().filter(|a| a.file_name().is_some_and(|n| n == "Contents")) {
-            candidates.push(contents.join("MacOS").join(updater_name()));
+            candidates.push(contents.join("MacOS").join(updater_name(product)));
         }
     }
     if let Some(base) = local_app_data {
-        candidates.push(base.join(product::WINDOWS_DATA).join("bin").join(updater_name())); // Windows 的穩定副本
+        candidates.push(base.join(product.windows_data).join("bin").join(updater_name(product))); // Windows 的穩定副本
     }
     if let Some(home) = home {
-        candidates.push(home.join(product::LINUX_DATA).join("bin").join(updater_name()));
-        candidates.push(home.join(".local/bin").join(updater_name()));
+        candidates.push(home.join(product.linux_data).join("bin").join(updater_name(product)));
+        candidates.push(home.join(".local/bin").join(updater_name(product)));
     }
     if let Some(dir) = system_libexec {
-        candidates.push(dir.join(updater_name()));
+        candidates.push(dir.join(updater_name(product)));
     }
-    candidates.into_iter().find(|p| usable(p)).ok_or_else(|| format!("找不到 {}；請重新安裝{}", product::program("update"), product::NAME))
+    candidates.into_iter().find(|p| usable(p)).ok_or_else(|| format!("找不到 {}；請重新安裝{}", product.program("update"), product.name))
 }
 
 fn valid_key(key: &str) -> bool {
@@ -255,7 +256,8 @@ pub fn tables_args(delete: Option<&str>) -> Result<(Vec<String>, u64), String> {
     match delete {
         None => Ok((out, 20)),
         Some(kind) => {
-            out.extend(["delete".to_string(), table_kind(kind)?]);
+            let name = if kind == "dayi" { kind.to_string() } else { table_kind(kind)? };
+            out.extend(["delete".to_string(), name]);
             Ok((out, 120))
         }
     }
@@ -264,6 +266,10 @@ pub fn tables_args(delete: Option<&str>) -> Result<(Vec<String>, u64), String> {
 /// 匯入碼表。source 是 file（value 為系統檔案對話框選的路徑）、url（value 為使用者貼的網址）或 installed（只有靈米，不帶 value）。
 /// 逾時要蓋過 0c-update 自己的上限：下載 2 分鐘、交接 40 秒，macOS 加入時再等兩次詢問。
 pub fn table_import_args(kind: &str, source: &str, value: Option<&str>) -> Result<(Vec<String>, u64), String> {
+    // 大易只接受固定來源。兩份檔案各最多兩分鐘，另留時間給交接與 macOS 的兩次詢問。
+    if (kind, source, value) == ("dayi", "download", None) {
+        return Ok((vec!["tables".to_string(), "download".to_string(), "dayi".to_string()], 420));
+    }
     let mut out = vec!["tables".to_string(), "import".to_string(), table_kind(kind)?];
     match (source, value) {
         ("installed", None) if kind == "lingmi" => out.push("--installed".to_string()),
@@ -340,7 +346,7 @@ pub fn browser_url(url: &str) -> Result<&str, String> {
                 None => path_ok(rest),
             }
         } else {
-            return Err(format!("只能開啟 Hugging Face、{}說明文件或更新紀錄的網址", product::NAME));
+            return Err(format!("只能開啟 Hugging Face、{}說明文件或更新紀錄的網址", product::get().name));
         };
     if ok {
         Ok(url)
@@ -360,11 +366,11 @@ pub fn planned_mcp_path(
     system_bin: Option<&Path>,
 ) -> Option<PathBuf> {
     match os {
-        "windows" => local_app_data.map(|base| base.join(product::WINDOWS_DATA).join("bin").join("0c-mcp.exe")),
+        "windows" => local_app_data.map(|base| base.join(product::get().windows_data).join("bin").join("0c-mcp.exe")),
         "macos" => current_exe
             .and_then(|exe| exe.ancestors().filter(|a| a.file_name().is_some_and(|n| n == "Contents")).last())
             .map(|contents| contents.join("MacOS").join("0c-mcp"))
-            .or_else(|| home.map(|h| h.join("Library/Input Methods").join(product::MAC_APP).join("Contents/MacOS/0c-mcp"))),
+            .or_else(|| home.map(|h| h.join("Library/Input Methods").join(product::get().mac_app).join("Contents/MacOS/0c-mcp"))),
         _ => {
             let personal = home.map(|h| h.join(".local/bin/0c-mcp"));
             let system = system_bin.map(|b| b.join("0c-mcp")).filter(|s| s.is_file());
@@ -383,14 +389,19 @@ fn tail(bytes: &[u8], max: usize) -> String {
     text[start..].to_string()
 }
 
+/// 訊息裡的程式名：0c-update、0c-zigen-update。
+fn program_name(updater: &Path) -> String {
+    updater.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 /// 0c-update 的契約輸出是一份 JSON 物件（成功或 ok:false 的錯誤文件）；不論結束碼都原樣交給前端。
 /// 不是 JSON 時才算失敗，並附上 stderr 的尾端說明原因。
-pub fn parse_output(stdout: &[u8], stderr: &[u8], code: Option<i32>) -> Result<Value, String> {
+pub fn parse_output(updater: &Path, stdout: &[u8], stderr: &[u8], code: Option<i32>) -> Result<Value, String> {
     match serde_json::from_slice::<Value>(stdout) {
         Ok(value) if value.is_object() => Ok(value),
         _ => Err(format!(
             "{} 沒有回傳可解析的結果（結束碼 {}）：{}",
-            product::program("update"),
+            program_name(updater),
             code.map(|c| c.to_string()).unwrap_or_else(|| "無".to_string()),
             tail(stderr, 300)
         )),
@@ -424,7 +435,7 @@ fn run(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duratio
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW：不閃出主控台視窗
     }
-    let mut child = command.spawn().map_err(|e| format!("無法啟動 {}：{e}", product::program("update")))?;
+    let mut child = command.spawn().map_err(|e| format!("無法啟動 {}：{e}", program_name(updater)))?;
     let writer = match (input, child.stdin.take()) {
         (Some(bytes), Some(mut pipe)) => Some(thread::spawn(move || {
             use std::io::Write;
@@ -432,8 +443,8 @@ fn run(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duratio
         })),
         _ => None,
     };
-    let mut out = child.stdout.take().ok_or_else(|| format!("無法讀取 {} 的輸出", product::program("update")))?;
-    let mut err = child.stderr.take().ok_or_else(|| format!("無法讀取 {} 的錯誤輸出", product::program("update")))?;
+    let mut out = child.stdout.take().ok_or_else(|| format!("無法讀取 {} 的輸出", program_name(updater)))?;
+    let mut err = child.stderr.take().ok_or_else(|| format!("無法讀取 {} 的錯誤輸出", program_name(updater)))?;
     let read_out = thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = out.read_to_end(&mut buf);
@@ -455,7 +466,7 @@ fn run(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duratio
                 break None;
             }
             Ok(None) => thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Err(format!("等待 {} 失敗：{e}", product::program("update"))),
+            Err(e) => return Err(format!("等待 {} 失敗：{e}", program_name(updater))),
         }
     };
     let stdout = read_out.join().unwrap_or_default();
@@ -465,8 +476,8 @@ fn run(updater: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duratio
     }
     match status {
         None if cancelled() => Err(CANCELLED.to_string()),
-        None => Err(format!("{} 執行逾時（超過 {} 秒）", product::program("update"), timeout.as_secs())),
-        Some(status) => parse_output(&stdout, &stderr, status.code()),
+        None => Err(format!("{} 執行逾時（超過 {} 秒）", program_name(updater), timeout.as_secs())),
+        Some(status) => parse_output(updater, &stdout, &stderr, status.code()),
     }
 }
 
@@ -618,7 +629,7 @@ mod tests {
     #[test]
     fn navigate_notification_matches_the_go_side() {
         // 與 internal/settingsapp 的 TestNavigateNotificationNamesAreScopedToTheUser 是同一個字串。
-        assert_eq!(navigate_notification(501, "vocab"), format!("user.uid.501.{}.page.vocab", product::SETTINGS_ID));
+        assert_eq!(navigate_notification(501, "vocab"), format!("user.uid.501.{}.page.vocab", product::get().settings_id));
         let tokens = [(3, "overview"), (4, "vocab")];
         assert_eq!(page_for_token(&tokens, 4i32.to_be_bytes()), Some("vocab"));
         assert_eq!(page_for_token(&tokens, 3i32.to_be_bytes()), Some("overview"));
@@ -647,14 +658,14 @@ mod tests {
         let launcher = script(&dir, "launcher-update", "exit 0");
         let sibling_dir = dir.join("app");
         fs::create_dir_all(&sibling_dir).unwrap();
-        let sibling = script(&sibling_dir, &updater_name(), "exit 0");
+        let sibling = script(&sibling_dir, &updater_name(product::get()), "exit 0");
         let exe = sibling_dir.join("0c-settings");
         let home = dir.join("home");
-        let stable = home.join(product::LINUX_DATA).join("bin");
+        let stable = home.join(product::get().linux_data).join("bin");
         fs::create_dir_all(&stable).unwrap();
-        let stable_updater = script(&stable, &updater_name(), "exit 0");
+        let stable_updater = script(&stable, &updater_name(product::get()), "exit 0");
 
-        let found = |env: Option<&str>, exe: Option<&Path>, home: Option<&Path>| find_updater(env, exe, home, None, None);
+        let found = |env: Option<&str>, exe: Option<&Path>, home: Option<&Path>| find_updater(product::get(), env, exe, home, None, None);
         assert_eq!(found(launcher.to_str(), Some(&exe), Some(&home)).unwrap(), launcher);
         assert_eq!(found(None, Some(&exe), Some(&home)).unwrap(), sibling);
         assert_eq!(found(Some(""), Some(&exe), Some(&home)).unwrap(), sibling);
@@ -668,14 +679,14 @@ mod tests {
         let dir = temp("system");
         let libexec = dir.join("usr/libexec/0c");
         fs::create_dir_all(&libexec).unwrap();
-        let system = script(&libexec, &updater_name(), "exit 0");
+        let system = script(&libexec, &updater_name(product::get()), "exit 0");
         let exe = dir.join("usr/bin/0c-settings"); // 旁邊沒有 0c-update
         let home = dir.join("home");
-        assert_eq!(find_updater(None, Some(&exe), Some(&home), None, Some(&libexec)).unwrap(), system);
+        assert_eq!(find_updater(product::get(), None, Some(&exe), Some(&home), None, Some(&libexec)).unwrap(), system);
         let bin = home.join(".local/bin");
         fs::create_dir_all(&bin).unwrap();
-        let personal = script(&bin, &updater_name(), "exit 0");
-        assert_eq!(find_updater(None, Some(&exe), Some(&home), None, Some(&libexec)).unwrap(), personal);
+        let personal = script(&bin, &updater_name(product::get()), "exit 0");
+        assert_eq!(find_updater(product::get(), None, Some(&exe), Some(&home), None, Some(&libexec)).unwrap(), personal);
         // 0c-mcp：官網安裝有就用它，沒有時是系統的；兩邊都沒有時照舊顯示官網安裝的位置（畫面註明沒有附）。
         let sys_bin = dir.join("usr/bin");
         fs::create_dir_all(&sys_bin).unwrap();
@@ -689,12 +700,12 @@ mod tests {
     #[test]
     fn windows_falls_back_to_the_stable_copy_in_local_app_data() {
         let dir = temp("winstable");
-        let stable_dir = dir.join("Local").join(product::WINDOWS_DATA).join("bin");
+        let stable_dir = dir.join("Local").join(product::get().windows_data).join("bin");
         fs::create_dir_all(&stable_dir).unwrap();
-        let stable = script(&stable_dir, &updater_name(), "exit 0");
+        let stable = script(&stable_dir, &updater_name(product::get()), "exit 0");
         let lonely = dir.join("versions/x/0c-settings.exe"); // 旁邊沒有 0c-update
-        assert_eq!(find_updater(None, Some(&lonely), None, Some(&dir.join("Local")), None).unwrap(), stable);
-        assert!(find_updater(None, Some(&lonely), None, Some(&dir.join("elsewhere")), None).is_err());
+        assert_eq!(find_updater(product::get(), None, Some(&lonely), None, Some(&dir.join("Local")), None).unwrap(), stable);
+        assert!(find_updater(product::get(), None, Some(&lonely), None, Some(&dir.join("elsewhere")), None).is_err());
     }
 
     #[test]
@@ -703,17 +714,17 @@ mod tests {
         let outer = dir.join("0c.app/Contents");
         let outer_macos = outer.join("MacOS");
         fs::create_dir_all(&outer_macos).unwrap();
-        let updater = script(&outer_macos, &updater_name(), "exit 0");
+        let updater = script(&outer_macos, &updater_name(product::get()), "exit 0");
         let inner_macos = outer.join("Helpers/0c-settings.app/Contents/MacOS");
         fs::create_dir_all(&inner_macos).unwrap();
         let exe = inner_macos.join("0c-settings");
-        assert_eq!(find_updater(None, Some(&exe), None, None, None).unwrap(), updater);
+        assert_eq!(find_updater(product::get(), None, Some(&exe), None, None, None).unwrap(), updater);
         // 內層 App 自己的 MacOS 資料夾若有同名檔案，優先用它旁邊的（與 Linux 同一個規則）。
-        let own = script(&inner_macos, &updater_name(), "exit 0");
-        assert_eq!(find_updater(None, Some(&exe), None, None, None).unwrap(), own);
+        let own = script(&inner_macos, &updater_name(product::get()), "exit 0");
+        assert_eq!(find_updater(product::get(), None, Some(&exe), None, None, None).unwrap(), own);
         // 不在 Contents 底下的路徑不會被往上猜。
         let elsewhere = dir.join("tools/0c-settings");
-        assert!(find_updater(None, Some(&elsewhere), Some(&dir.join("empty")), None, None).is_err());
+        assert!(find_updater(product::get(), None, Some(&elsewhere), Some(&dir.join("empty")), None, None).is_err());
     }
 
     #[test]
@@ -744,13 +755,13 @@ mod tests {
     #[test]
     fn contract_documents_pass_through_whatever_the_exit_code() {
         let error_doc = br#"{"schema":1,"ok":false,"error":{"code":"unknown_key","message":"x"}}"#;
-        let value = parse_output(error_doc, b"", Some(1)).unwrap();
+        let value = parse_output(Path::new("/x/0c-update"), error_doc, b"", Some(1)).unwrap();
         assert_eq!(value["error"]["code"], "unknown_key");
-        assert_eq!(parse_output(br#"{"ok":true}"#, b"", Some(0)).unwrap()["ok"], true);
-        let failed = parse_output(b"not json", "error while loading shared libraries".as_bytes(), Some(127)).unwrap_err();
+        assert_eq!(parse_output(Path::new("/x/0c-update"), br#"{"ok":true}"#, b"", Some(0)).unwrap()["ok"], true);
+        let failed = parse_output(Path::new("/x/0c-update"), b"not json", "error while loading shared libraries".as_bytes(), Some(127)).unwrap_err();
         assert!(failed.contains("127") && failed.contains("shared libraries"), "{failed}");
-        assert!(parse_output(b"[1,2]", b"", Some(0)).is_err(), "契約輸出一定是物件");
-        assert!(parse_output(b"", b"", None).unwrap_err().contains("無"));
+        assert!(parse_output(Path::new("/x/0c-update"), b"[1,2]", b"", Some(0)).is_err(), "契約輸出一定是物件");
+        assert!(parse_output(Path::new("/x/0c-update"), b"", b"", None).unwrap_err().contains("無"));
     }
 
     #[cfg(unix)]
@@ -935,12 +946,12 @@ mod tests {
         let home = Path::new("/home/alice");
         assert_eq!(planned_mcp_path("linux", None, Some(home), None, None).unwrap(), PathBuf::from("/home/alice/.local/bin/0c-mcp"));
         let local = Path::new("/c/Users/alice/AppData/Local");
-        assert_eq!(planned_mcp_path("windows", None, None, Some(local), None).unwrap(), local.join(product::WINDOWS_DATA).join("bin").join("0c-mcp.exe"));
+        assert_eq!(planned_mcp_path("windows", None, None, Some(local), None).unwrap(), local.join(product::get().windows_data).join("bin").join("0c-mcp.exe"));
         let exe = Path::new("/Users/alice/Library/Input Methods/0c.app/Contents/Helpers/0c-settings.app/Contents/MacOS/0c-settings");
         assert_eq!(planned_mcp_path("macos", Some(exe), Some(home), None, None).unwrap(),
                    PathBuf::from("/Users/alice/Library/Input Methods/0c.app/Contents/MacOS/0c-mcp"));
         assert_eq!(planned_mcp_path("macos", Some(Path::new("/tmp/0c-settings")), Some(home), None, None).unwrap(),
-                   home.join("Library/Input Methods").join(product::MAC_APP).join("Contents/MacOS/0c-mcp"));
+                   home.join("Library/Input Methods").join(product::get().mac_app).join("Contents/MacOS/0c-mcp"));
     }
 
     #[cfg(unix)]
@@ -998,7 +1009,10 @@ mod tests {
         assert_eq!(tables_args(None).unwrap(), (strings(&["tables"]), 20));
         assert_eq!(tables_args(Some("lingmi")).unwrap(), (strings(&["tables", "delete", "lingmi"]), 120));
         assert_eq!(tables_args(Some("table")).unwrap().0, strings(&["tables", "delete", "table"]));
-        for bad in ["", "cangjie", "array", "dayi", "../lingmi", "-h", "lingmi table"] {
+        assert_eq!(tables_args(Some("dayi")).unwrap().0, strings(&["tables", "delete", "dayi"]));
+        assert!(table_import_args("dayi", "file", Some("dayi.cin")).is_err());
+        assert!(table_import_args("dayi", "url", Some("https://example.com/a.cin")).is_err());
+        for bad in ["", "cangjie", "array", "../lingmi", "-h", "lingmi table"] {
             assert!(tables_args(Some(bad)).is_err(), "{bad:?}");
             assert!(table_import_args(bad, "url", Some("https://example.com/a.cin")).is_err(), "{bad:?}");
         }
@@ -1006,6 +1020,9 @@ mod tests {
 
     #[test]
     fn table_import_takes_one_checked_source() {
+        assert_eq!(table_import_args("dayi", "download", None).unwrap().0, strings(&["tables", "download", "dayi"]));
+        assert!(table_import_args("dayi", "download", Some("https://example.com/")).is_err());
+        assert!(table_import_args("lingmi", "download", None).is_err());
         assert_eq!(table_import_args("lingmi", "installed", None).unwrap().0, strings(&["tables", "import", "lingmi", "--installed"]));
         assert!(table_import_args("table", "installed", None).is_err());
         for (source, value) in [("installed", Some("x")), ("file", None), ("url", None), ("", None), ("--url", Some("https://a/b"))] {

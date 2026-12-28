@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=下載大易碼表
+Comment=下載大易四碼和符號表，並將靈犀大易加入輸入法清單
+Exec=@LIBEXECDIR@/0c-zigen-dayi
+Icon=preferences-desktop-keyboard
+Terminal=false
+Categories=Settings;Utility;
+Keywords=靈犀字根;大易;Dayi;

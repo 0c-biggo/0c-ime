@@ -212,19 +212,23 @@ function mountTables(state, { platform = 'windows/x86_64', on = {} } = {}) {
     },
   };
   const methods = () => ({ ok: true, note: '', input_methods: (state.kinds || Object.keys(METHODS)).map((kind) => ({ kind, name: METHODS[kind], added: state.added.includes(kind) })) });
-  const tables = () => ({ ok: true, tables: ['lingmi', 'table'].map((kind) => ({ kind, state: 'none', ...(state.tables[kind] || {}) })), installed: state.installed || { supported: false } });
+  const tables = () => ({ ok: true, tables: ['lingmi', 'table', ...(state.tables.dayi ? ['dayi'] : [])].map((kind) => ({ kind, state: 'none', ...(state.tables[kind] || {}) })), installed: state.installed || { supported: false } });
   const commands = {
     input_methods: ({ action, kind }) => {
       state.added = state.added.filter((other) => other !== kind).concat(action === 'add' ? kind : []);
       return methods();
     },
     tables_command: ({ delete: kind }) => {
-      if (kind) { delete state.tables[kind]; state.added = state.added.filter((other) => other !== kind); }
+      if (kind) {
+        if (kind === 'dayi') state.tables.dayi = { state: 'none' };
+        else delete state.tables[kind];
+        state.added = state.added.filter((other) => other !== kind);
+      }
       return tables();
     },
     import_table: ({ kind, source, value }) => {
       const had = state.tables[kind]?.state === 'ready';
-      state.tables[kind] = ready(source === 'installed' ? 'liu-uni.tab' : value.split('/').pop(), calls.length);
+      state.tables[kind] = ready(source === 'download' ? 'dayi.bin' : source === 'installed' ? 'liu-uni.tab' : value.split('/').pop(), calls.length);
       if (had) return { ...tables(), apply: { state: 'applied' } };
       state.added.push(kind);
       return { ...tables(), ...methods(), apply: { state: 'applied' } };
@@ -558,4 +562,43 @@ test('回到沒有 features.tables 的舊版：變回倉頡與速成兩列', asy
 test('index.html 在 app.js 之前載入 input-methods.js', () => {
   const html = fs.readFileSync(path.join(__dirname, '../ui/index.html'), 'utf8');
   assert.ok(html.indexOf('src="input-methods.js"') > 0 && html.indexOf('src="input-methods.js"') < html.indexOf('src="app.js"'));
+});
+
+test('系統套件的大易只從固定來源下載，完成後直接加入，移除後可離線再加入', async () => {
+  const m = mountTables({ added: [], tables: { dayi: { state: 'none' } } }, { platform: 'linux/x86_64' });
+  await m.ui.refresh();
+  assert.strictEqual(m.find('input-method-dayi'), undefined);
+  assert.match(m.rows()[3], /GitHub.*下載並加入/);
+  assert.deepStrictEqual(m.calls, []);
+  const download = m.press('table-download-dayi');
+  assert.match(m.rows()[3], /下載中…取消/);
+  await download;
+  assert.match(m.rows()[3], /已下載.*已加入移除/);
+  await m.press('input-method-dayi', 100);
+  assert.deepStrictEqual(m.calls, [['import_table', 'dayi', 'download']]);
+  await m.press('input-method-dayi');
+  await m.press('input-method-dayi');
+  assert.deepStrictEqual(m.calls.slice(1), [['input_methods', 'remove', 'dayi'], ['input_methods', 'add', 'dayi']]);
+});
+
+test('大易損壞可重新下載，下載失敗保留重試按鈕', async () => {
+  const m = mountTables({ added: [], tables: { dayi: { state: 'broken' } } }, { on: { import_table: () => failed('下載失敗') } });
+  await m.ui.refresh();
+  assert.match(m.rows()[3], /重新下載/);
+  await m.press('table-download-dayi');
+  assert.deepStrictEqual(m.toasts, [['下載失敗', 'error']]);
+  assert.ok(m.find('table-download-dayi'));
+  assert.strictEqual(m.find('input-method-dayi'), undefined);
+});
+
+test('大易可刪除已下載碼表，管理頁不提供檔案或自訂網址', async () => {
+  const m = mountTables({ added: ['dayi'], tables: { dayi: { state: 'ready', title: '大易四碼' } } });
+  await m.ui.refresh();
+  await m.press('table-open-dayi');
+  assert.ok(m.find('table-delete'));
+  assert.strictEqual(m.find('table-file'), undefined);
+  assert.strictEqual(m.find('table-url'), undefined);
+  await m.press('table-delete');
+  assert.deepStrictEqual(m.calls, [['tables_command', 'dayi']]);
+  assert.ok(m.find('table-download-dayi'));
 });

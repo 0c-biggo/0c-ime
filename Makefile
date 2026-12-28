@@ -281,6 +281,8 @@ GOBUILDFLAGS ?= -trimpath
 VERSION      ?= $(shell git describe --tags --match 'v[0-9]*' 2>/dev/null | sed 's/^v//')
 # 字典：0c-ime 原始碼 tarball 的 assets/data（make assets）；也可指向套件或 0c-compile 的輸出。
 DATA         ?= assets/data
+# 發行版把字典獨立打包時使用 INSTALL_DATA=0。
+INSTALL_DATA ?= 1
 FCITX5       ?= 1
 IBUS         ?= 1
 SETTINGS     ?= 1
@@ -295,9 +297,23 @@ PAIRING_LOCK ?= models/pairing.lock.json
 MODEL_DOWNLOAD ?= 1
 comma := ,
 
-ZC_LIBEXEC   := $(LIBEXECDIR)/0c$(addprefix -,$(PRODUCT))
-ZC_SHARE     := $(DATAROOTDIR)/0c$(addprefix -,$(PRODUCT))
-SYSBUILD     := build/system
+SYS_ID       := 0c$(addprefix -,$(PRODUCT))
+ZC_LIBEXEC   := $(LIBEXECDIR)/$(SYS_ID)
+ZC_SHARE     := $(DATAROOTDIR)/$(SYS_ID)
+SYSBUILD     := build/system$(addprefix -,$(PRODUCT))
+SYS_ICONS    := 0c-zhuyin 0c-english
+SYS_METHODS  := zuin
+SYS_GO       := 0c-update 0c-mcp
+SYS_MAN      := 0c-update 0c-mcp
+ifeq ($(PRODUCT),zigen)
+SYS_METHODS  := $(addprefix 0c-,cangjie quick array dayi lingmi table)
+SYS_ICONS    := $(patsubst 0c-%,0c-zigen-%,$(SYS_METHODS)) 0c-zigen-english
+SYS_GO       := 0c-update
+SYS_MAN      := 0c-zigen-update
+NEURAL       := 0
+MODEL_DOWNLOAD := 0
+PAIRING_LOCK :=
+endif
 GO_MODULE    := $(shell $(GO) list -m 2>/dev/null)
 GO_LDFLAGS   := -X main.buildVersion=$(VERSION) -X $(GO_MODULE)/internal/installs.LibexecDir=$(ZC_LIBEXEC) \
                 -X $(GO_MODULE)/internal/installs.DataDir=$(ZC_SHARE) -X $(GO_MODULE)/internal/installs.BinDir=$(BINDIR)
@@ -305,7 +321,7 @@ GO_LDFLAGS   := -X main.buildVersion=$(VERSION) -X $(GO_MODULE)/internal/install
 # addon 設定寫相對的 Library；其他 PREFIX 裝到 $(LIBDIR)/fcitx5，Library 寫絕對路徑（Fcitx5 不必另外設定）。
 FCITX5_SYSTEM_ADDONDIR := $(shell pkg-config --variable=libdir Fcitx5Core 2>/dev/null)/fcitx5
 FCITX5_ADDONDIR ?= $(if $(filter /usr,$(PREFIX)),$(FCITX5_SYSTEM_ADDONDIR),$(LIBDIR)/fcitx5)
-FCITX5_LIBRARY  := $(if $(filter $(FCITX5_SYSTEM_ADDONDIR),$(FCITX5_ADDONDIR)),lib0c,$(FCITX5_ADDONDIR)/lib0c)
+FCITX5_LIBRARY  := $(if $(filter $(FCITX5_SYSTEM_ADDONDIR),$(FCITX5_ADDONDIR)),lib$(SYS_ID),$(FCITX5_ADDONDIR)/lib$(SYS_ID))
 # ibus-daemon 只讀它自己的元件目錄（編譯時的 datadir/ibus/component，Debian 是 /usr/share/ibus/component；
 # 設了 IBUS_COMPONENT_PATH 才讀別處），不看 PREFIX：PREFIX=/usr/local 時裝到 /usr/local/share 不會被讀到。
 # 所以預設一律裝到 ibus 的目錄（pkg-config ibus-1.0 的 datadir；沒有 libibus-1.0-dev 時是 /usr/share）。
@@ -316,8 +332,8 @@ SETTINGS_OUT := $(if $(SETTINGS_BIN),$(SETTINGS_BIN),$(SYSBUILD)/settings/releas
 MAN_DATE ?= $(shell date -u -d @$(or $(SOURCE_DATE_EPOCH),$(shell git log -1 --format=%ct 2>/dev/null),$(shell date +%s)) +%Y-%m-%d)
 # 0c-update 的命令列入口 $(BINDIR)/0c-update 是指向 libexec 的相對連結（同在 PREFIX 底下，DESTDIR 暫存樹裡也解得開）。
 # PREFIX=~/.local 時那裡是官網安裝的 0c-update：不是指向我們的就不蓋掉、uninstall 也不刪。
-ZC_UPDATE_LINK := $(DESTDIR)$(BINDIR)/0c-update
-ours_link = [ -L $(ZC_UPDATE_LINK) ] && [ "$$(readlink -m $(ZC_UPDATE_LINK))" = "$$(readlink -m $(DESTDIR)$(ZC_LIBEXEC)/0c-update)" ]
+ZC_UPDATE_LINK := $(DESTDIR)$(BINDIR)/$(SYS_ID)-update
+ours_link = [ -L $(ZC_UPDATE_LINK) ] && [ "$$(readlink -m $(ZC_UPDATE_LINK))" = "$$(readlink -m $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-update)" ]
 
 # 從 .in 範本換掉路徑、版本後裝成 644，直接寫到安裝位置：install 不寫建置目錄，sudo make install 才不會留下 root 擁有的檔案。$(1) 範本、$(2) 安裝位置、$(3) sed 參數。
 define install_template
@@ -344,7 +360,7 @@ build-server: check-version
 # 0c-update、0c-ibus、0c-mcp 不依賴 C 函式庫（同官網套件）。
 build-go: check-version
 	@mkdir -p $(SYSBUILD)
-	$(foreach b,0c-update 0c-mcp $(if $(filter 1,$(IBUS)),0c-ibus),CGO_ENABLED=0 $(GO) build $(GOBUILDFLAGS) -ldflags '$(GO_LDFLAGS)' -o $(SYSBUILD)/$(b) ./cmd/$(b) &&) true
+	$(foreach b,$(SYS_GO) $(if $(filter 1,$(IBUS)),0c-ibus),CGO_ENABLED=0 $(GO) build $(PRODUCT_GOFLAGS) $(GOBUILDFLAGS) -ldflags '$(GO_LDFLAGS)' -o $(SYSBUILD)/$(b) ./cmd/$(b) &&) true
 
 # 神經推論 worker（platforms/neural/qsel，C11＋pthreads）；0c-server 在自己旁邊（libexec）找到它。
 build-neural:
@@ -352,24 +368,45 @@ build-neural:
 
 build-fcitx5: check-version
 	$(MAKE) -C platforms/linux-fcitx5 BUILD=$(abspath $(SYSBUILD))/fcitx5 SHELL_VERSION=$(VERSION) \
-		ZC_SYSTEM_LIBEXECDIR=$(ZC_LIBEXEC) ZC_SYSTEM_DATADIR=$(ZC_SHARE) $(abspath $(SYSBUILD))/fcitx5/lib0c.so
+		ZC_SYSTEM_LIBEXECDIR=$(ZC_LIBEXEC) ZC_SYSTEM_DATADIR=$(ZC_SHARE) $(abspath $(SYSBUILD))/fcitx5/lib$(SYS_ID).so
 
 build-settings: check-version
 	cd platforms/settings && ZC_BUILD_VERSION=$(VERSION) ZC_SYSTEM_LIBEXECDIR=$(ZC_LIBEXEC) ZC_SYSTEM_BINDIR=$(BINDIR) \
-		CARGO_TARGET_DIR=$(abspath $(SYSBUILD))/settings $(CARGO) build --release --locked --features tauri/custom-protocol
+		CARGO_TARGET_DIR=$(abspath $(SYSBUILD))/settings $(CARGO) build --release --locked --features tauri/custom-protocol$(if $(PRODUCT),$(comma)$(PRODUCT))
+
+# 沒有打包 Tauri 設定程式的字根套件可單獨安裝這個入口。下載與驗證仍由 0c-zigen-update 負責。
+.PHONY: install-dayi-download
+install-dayi-download:
+	@test "$(PRODUCT)" = zigen || { echo "請指定 PRODUCT=zigen" >&2; exit 1; }
+	install -Dm755 platforms/linux-system/dayi.py $(DESTDIR)$(ZC_LIBEXEC)/0c-zigen-dayi
+	$(call install_template,platforms/linux-system/0c-zigen-dayi.desktop.in,$(DATAROOTDIR)/applications/0c-zigen-dayi.desktop,'s|@LIBEXECDIR@|$(ZC_LIBEXEC)|g')
 
 install: check-version
+ifneq ($(INSTALL_DATA),0)
 	@test -f '$(DATA)/manifest.json' || { echo '找不到字典 $(DATA)/manifest.json；以 DATA=<字典目錄> 指定（0c-ime 原始碼 tarball 在 assets/data）' >&2; exit 1; }
+ifeq ($(PRODUCT),zigen)
+	@for file in manifest.json quick.bin cangjie.bin array.bin; do \
+		test ! -L "$(DATA)/zigen" && test -f "$(DATA)/zigen/$$file" && \
+		test -s "$(DATA)/zigen/$$file" && test ! -L "$(DATA)/zigen/$$file" || { \
+			echo "缺少字根資料 $(DATA)/zigen/$$file，請先執行 go run ./cmd/0c-zigen -data '$(DATA)'" >&2; exit 1; }; \
+	done
+endif
+endif
 	@test -x $(SYSBUILD)/0c-server $(if $(filter 1,$(NEURAL)),-a -x $(SYSBUILD)/qsel/0c-neural) || { echo '請先執行 make build（以同樣的 PREFIX 與 VERSION）' >&2; exit 1; }
-	install -Dm755 $(SYSBUILD)/0c-server $(DESTDIR)$(ZC_LIBEXEC)/0c-server
-	install -Dm755 $(SYSBUILD)/0c-update $(DESTDIR)$(ZC_LIBEXEC)/0c-update
+	install -Dm755 $(SYSBUILD)/0c-server $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-server
+	install -Dm755 $(SYSBUILD)/0c-update $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-update
 	$(if $(filter 1,$(NEURAL)),install -Dm755 $(SYSBUILD)/qsel/0c-neural $(DESTDIR)$(ZC_LIBEXEC)/0c-neural)
+ifeq ($(PRODUCT),)
 	install -Dm755 $(SYSBUILD)/0c-mcp $(DESTDIR)$(BINDIR)/0c-mcp
+endif
 	@# 設定、詞彙、模型的命令列入口要打得到；程式本身留在 libexec，判斷系統安裝時會解開連結
 	@if [ -e $(ZC_UPDATE_LINK) -o -L $(ZC_UPDATE_LINK) ] && ! { $(ours_link); }; then \
-		echo '$(ZC_UPDATE_LINK) 已是別的 0c-update（例如官網安裝），不覆蓋；系統安裝的在 $(ZC_LIBEXEC)/0c-update' >&2; \
-	else install -d $(DESTDIR)$(BINDIR) && ln -sfr $(DESTDIR)$(ZC_LIBEXEC)/0c-update $(ZC_UPDATE_LINK); fi
-	$(foreach m,0c-update 0c-mcp,$(call install_template,platforms/linux-system/man/$(m).1.in,$(MANDIR)/man1/$(m).1,-e 's|@VERSION@|$(VERSION)|g' -e 's|@DATE@|$(MAN_DATE)|g') &&) true
+		echo '$(ZC_UPDATE_LINK) 已是別的 0c-update（例如官網安裝），不覆蓋；系統安裝的在 $(ZC_LIBEXEC)/$(SYS_ID)-update' >&2; \
+	else install -d $(DESTDIR)$(BINDIR) && ln -sfr $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-update $(ZC_UPDATE_LINK); fi
+	$(foreach m,$(SYS_MAN),$(call install_template,platforms/linux-system/man/$(m).1.in,$(MANDIR)/man1/$(m).1,-e 's|@VERSION@|$(VERSION)|g' -e 's|@DATE@|$(MAN_DATE)|g') &&) true
+ifeq ($(INSTALL_DATA),0)
+	install -d $(DESTDIR)$(ZC_SHARE)
+else
 	@# 完整列出字典才開始逐檔原子替換，避免管線吞掉 find 的錯誤。全部成功才換 manifest.json。
 	@set -e; src='$(DATA)'; dst='$(DESTDIR)$(ZC_SHARE)/data'; \
 	list=$$(mktemp); trap 'rm -f "$$list"' EXIT; \
@@ -380,40 +417,50 @@ install: check-version
 	done' sh "$$src" "$$dst" < "$$list"; \
 	$(call atomic_install,"$$src/manifest.json","$$dst/manifest.json",644)
 	find $(DESTDIR)$(ZC_SHARE)/data -type d -exec chmod 755 {} +
+endif
+ifeq ($(PRODUCT),)
 ifneq ($(wildcard $(PAIRING_LOCK)),)
 	install -Dm644 '$(PAIRING_LOCK)' $(DESTDIR)$(ZC_SHARE)/neural/pairing.lock.json
+ifneq ($(INSTALL_DATA),0)
 	@grep -q "$$(sha256sum '$(DATA)/manifest.json' | cut -d' ' -f1)" '$(PAIRING_LOCK)' || echo '注意：$(PAIRING_LOCK) 不是 $(DATA) 的配對清單，下載的模型不會啟用' >&2
+endif
 else
 	@echo '沒有 $(PAIRING_LOCK)，不提供下載模型（以 PAIRING_LOCK= 指定配對清單，見 scripts/pairing_lock.py）' >&2
 endif
+endif
 	printf '{"schema":1,"updates":"package-manager","version":"%s"$(if $(filter 0,$(MODEL_DOWNLOAD)),$(comma)"model_download":false)}\n' '$(VERSION)' > $(DESTDIR)$(ZC_SHARE)/distribution.json
 	chmod 644 $(DESTDIR)$(ZC_SHARE)/distribution.json
-	$(foreach i,0c-zhuyin 0c-english,install -Dm644 platforms/linux-fcitx5/icons/$(i).svg $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/scalable/status/$(i).svg &&) true
+	$(foreach i,$(SYS_ICONS),install -Dm644 platforms/linux-fcitx5/icons/$(i).svg $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/scalable/status/$(i).svg &&) true
 ifeq ($(FCITX5),1)
-	$(call atomic_install,$(SYSBUILD)/fcitx5/lib0c.so,$(DESTDIR)$(FCITX5_ADDONDIR)/lib0c.so,644)
-	$(call install_template,platforms/linux-fcitx5/0c-addon.conf,$(DATAROOTDIR)/fcitx5/addon/0c.conf,'s|^Library=lib0c$$|Library=$(FCITX5_LIBRARY)|')
-	install -Dm644 platforms/linux-fcitx5/0c-im.conf $(DESTDIR)$(DATAROOTDIR)/fcitx5/inputmethod/zuin.conf
+	$(call atomic_install,$(SYSBUILD)/fcitx5/lib$(SYS_ID).so,$(DESTDIR)$(FCITX5_ADDONDIR)/lib$(SYS_ID).so,644)
+	$(call install_template,platforms/linux-fcitx5/$(SYS_ID)-addon.conf,$(DATAROOTDIR)/fcitx5/addon/$(SYS_ID).conf,'s|^Library=lib$(SYS_ID)$$|Library=$(FCITX5_LIBRARY)|')
+	$(foreach m,$(SYS_METHODS),install -Dm644 platforms/linux-fcitx5/$(if $(filter zuin,$(m)),0c-im,$(m)).conf $(DESTDIR)$(DATAROOTDIR)/fcitx5/inputmethod/$(m).conf &&) true
 endif
 ifeq ($(IBUS),1)
-	install -Dm755 $(SYSBUILD)/0c-ibus $(DESTDIR)$(ZC_LIBEXEC)/0c-ibus
-	$(call install_template,platforms/linux-ibus/0c.xml.in,$(IBUS_COMPONENTDIR)/0c.xml,-e 's|@LIBEXECDIR@|$(ZC_LIBEXEC)|g' -e 's|@DATAROOTDIR@|$(DATAROOTDIR)|g')
+	install -Dm755 $(SYSBUILD)/0c-ibus $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-ibus
+	$(call install_template,platforms/linux-ibus/$(SYS_ID).xml.in,$(IBUS_COMPONENTDIR)/$(SYS_ID).xml,-e 's|@LIBEXECDIR@|$(ZC_LIBEXEC)|g' -e 's|@DATAROOTDIR@|$(DATAROOTDIR)|g')
 endif
 ifeq ($(SETTINGS),1)
-	install -Dm755 $(SETTINGS_OUT) $(DESTDIR)$(BINDIR)/0c-settings
-	install -Dm644 platforms/settings/icons/128x128.png $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/128x128/apps/0c-settings.png
-	$(call install_template,platforms/settings/0c-settings.desktop.in,$(DATAROOTDIR)/applications/0c-settings.desktop,'s|@BINDIR@|$(BINDIR)|g')
+	install -Dm755 $(SETTINGS_OUT) $(DESTDIR)$(BINDIR)/$(SYS_ID)-settings
+	install -Dm644 platforms/settings/icons/$(addsuffix /,$(PRODUCT))128x128.png $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/128x128/apps/$(SYS_ID)-settings.png
+	$(call install_template,platforms/settings/$(SYS_ID)-settings.desktop.in,$(DATAROOTDIR)/applications/$(SYS_ID)-settings.desktop,'s|@BINDIR@|$(BINDIR)|g')
 endif
 
 uninstall:
 	if $(ours_link); then rm -f $(ZC_UPDATE_LINK); fi
-	rm -f $(DESTDIR)$(ZC_LIBEXEC)/0c-server $(DESTDIR)$(ZC_LIBEXEC)/0c-update $(DESTDIR)$(ZC_LIBEXEC)/0c-ibus $(DESTDIR)$(ZC_LIBEXEC)/0c-neural \
-	      $(DESTDIR)$(BINDIR)/0c-mcp $(DESTDIR)$(BINDIR)/0c-settings $(DESTDIR)$(ZC_SHARE)/distribution.json \
-	      $(DESTDIR)$(MANDIR)/man1/0c-update.1 $(DESTDIR)$(MANDIR)/man1/0c-mcp.1 \
+	rm -f $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-server $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-update $(DESTDIR)$(ZC_LIBEXEC)/$(SYS_ID)-ibus $(DESTDIR)$(ZC_LIBEXEC)/0c-neural \
+	      $(if $(PRODUCT),,$(DESTDIR)$(BINDIR)/0c-mcp) $(DESTDIR)$(BINDIR)/$(SYS_ID)-settings $(DESTDIR)$(ZC_SHARE)/distribution.json \
+	      $(foreach m,$(SYS_MAN),$(DESTDIR)$(MANDIR)/man1/$(m).1) \
 	      $(DESTDIR)$(ZC_SHARE)/neural/pairing.lock.json \
-	      $(DESTDIR)$(FCITX5_ADDONDIR)/lib0c.so $(DESTDIR)$(DATAROOTDIR)/fcitx5/addon/0c.conf \
-	      $(DESTDIR)$(DATAROOTDIR)/fcitx5/inputmethod/zuin.conf $(DESTDIR)$(IBUS_COMPONENTDIR)/0c.xml \
-	      $(DESTDIR)$(DATAROOTDIR)/applications/0c-settings.desktop $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/128x128/apps/0c-settings.png \
-	      $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/scalable/status/0c-zhuyin.svg $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/scalable/status/0c-english.svg
+	      $(DESTDIR)$(FCITX5_ADDONDIR)/lib$(SYS_ID).so $(DESTDIR)$(DATAROOTDIR)/fcitx5/addon/$(SYS_ID).conf \
+	      $(foreach m,$(SYS_METHODS),$(DESTDIR)$(DATAROOTDIR)/fcitx5/inputmethod/$(m).conf) $(DESTDIR)$(IBUS_COMPONENTDIR)/$(SYS_ID).xml \
+	      $(DESTDIR)$(DATAROOTDIR)/applications/$(SYS_ID)-settings.desktop $(DESTDIR)$(DATAROOTDIR)/icons/hicolor/128x128/apps/$(SYS_ID)-settings.png \
+	      $(foreach i,$(SYS_ICONS),$(DESTDIR)$(DATAROOTDIR)/icons/hicolor/scalable/status/$(i).svg)
+ifeq ($(PRODUCT),zigen)
+	rm -f $(DESTDIR)$(ZC_LIBEXEC)/0c-zigen-dayi $(DESTDIR)$(DATAROOTDIR)/applications/0c-zigen-dayi.desktop
+endif
+ifneq ($(INSTALL_DATA),0)
 	rm -rf $(DESTDIR)$(ZC_SHARE)/data
+endif
 	-rmdir $(DESTDIR)$(ZC_SHARE)/neural $(DESTDIR)$(ZC_SHARE) $(DESTDIR)$(ZC_LIBEXEC) 2>/dev/null
 	-rmdir $(DESTDIR)$(DATAROOTDIR)/fcitx5/inputmethod $(DESTDIR)$(DATAROOTDIR)/fcitx5/addon 2>/dev/null # 只刪空的：install 時建了，別的套件的檔案還在就留著

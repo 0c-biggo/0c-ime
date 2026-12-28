@@ -65,6 +65,7 @@ func TestZigenNoTable(t *testing.T) {
 	noticeFor = 50 * time.Millisecond
 	defer func() { noticeFor = old }()
 	for engineName, want := range map[string]string{
+		"0c-dayi":   "靈犀大易沒有可用的碼表，請到「靈犀字根設定」下載",
 		"0c-lingmi": "靈米沒有可用的碼表，請到「靈犀字根設定」匯入",
 		"0c-table":  "靈犀自訂碼表沒有可用的碼表，請到「靈犀字根設定」匯入",
 	} {

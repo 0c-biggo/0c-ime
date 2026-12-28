@@ -20,6 +20,7 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 	"github.com/0c-biggo/0c-ime/internal/update"
+	"github.com/0c-biggo/0c-ime/internal/zigen"
 )
 
 // DefaultFeed 是正式發布的已簽章索引（S3 bucket 0c-releases，公開路徑 https://s3.biggo.com/0c-releases/<key>）。
@@ -102,6 +103,10 @@ func (p *system) Prepare(_ context.Context, archive string, t autoupdate.Target)
 	return autoupdate.PrepareCore(p.base, scratchRoot(), archive, t, goos, arch, layout)
 }
 func (p *system) SwitchCore(dir, version string) error {
+	if product.Zigen {
+		_, old := offlineEngine(p.base)
+		zigen.PreserveDayi(p.base, old, filepath.Join(p.base, filepath.FromSlash(dir), "data"))
+	}
 	return autoupdate.SwitchPointer(p.base, dir, version)
 }
 func (p *system) RevertCore(dir string) error { return autoupdate.RevertPointer(p.base, dir) }

@@ -277,7 +277,7 @@ def prepare_data_manifest(data, neural=None, *, go=None):
 
 
 def compile_zigen(data, go):
-    """用出貨副本的字典編出倉頡、速成、行列、大易的子包。每次重編，不沿用資料包裡可能配舊字典的那一份。"""
+    """用出貨副本的字典編出倉頡、速成、行列的子包。每次重編，不沿用資料包裡可能配舊字典的那一份。"""
     target = data / "zigen"
     if target.is_symlink() or target.exists() and not target.is_dir():
         raise ValueError("字根資料包必須是一般目錄")
@@ -359,7 +359,10 @@ def server_smoke(server, data, product, go):
         subprocess.run([go, "run", "./cmd/0c-cli", "-server", server, "-data", str(data)],
                        cwd=ROOT, input="", text=True, stdout=subprocess.DEVNULL, check=True)
         return
-    for kind, keys, want in (("cangjie", "hqi", "我"), ("quick", "hi", "的"), ("array", "t ", "的"), ("dayi", "dj ", "明")):
+    roots = json.loads((data / "zigen/manifest.json").read_bytes())
+    if (data / "zigen/dayi.bin").exists() or not roots.get("dayi_download_sha256"):
+        raise ValueError("大易必須由使用者下載，請檢查字根資料包")
+    for kind, keys, want in (("cangjie", "hqi", "我"), ("quick", "hi", "的"), ("array", "t ", "的")):
         lines = [{"Layout": "pinyin", "SelectionKeys": "1234567890", "Kind": kind, "NoLearning": True},
                  *({"type": "key", "key": key} for key in keys)]
         out = subprocess.run([server, "-stdio", str(data)], input="".join(json.dumps(line) + "\n" for line in lines),

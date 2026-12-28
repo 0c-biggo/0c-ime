@@ -17,6 +17,7 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
 	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/robustio"
+	"github.com/0c-biggo/0c-ime/internal/zigen"
 )
 
 type Registrar interface {
@@ -460,6 +461,13 @@ func installWindows(bundle, base, arch string, reg Registrar, keep *keepMode) (s
 		if bad := verifyReceipt(base, previous); bad != nil {
 			notePreviousChanged(previous, bad)
 		}
+	}
+	if product.Zigen && previous != nil && previous.Active {
+		old, err := receiptDirectory(base, previous)
+		if err != nil {
+			return "", nil, err
+		}
+		zigen.PreserveDayi(base, filepath.Join(old, "data"), filepath.Join(bundle, "data"))
 	}
 	next := &Receipt{Schema: 1, Product: product.ID, Version: release.Version, Directory: directory, Files: release.Files, Active: true}
 	destination := filepath.Join(base, filepath.FromSlash(directory))

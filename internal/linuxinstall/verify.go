@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/0c-biggo/0c-ime/internal/product"
+	"github.com/0c-biggo/0c-ime/internal/zigen"
 )
 
 // Release 是套件的 release.json（安裝工具用到的欄位）。
@@ -95,7 +96,15 @@ func Verify(bundle string) (*Release, error) {
 	if anyOf(legacyStatusIcons) && !allOf(legacyStatusIcons) {
 		return nil, fmt.Errorf("舊版單色狀態圖示缺少注音或英文檔案")
 	}
-	if anyOf(tableFiles) && !allOf(tableFiles) {
+	// 舊版的 dayi.bin 仍要納入安裝、備份和回復。新版只有清單明列下載時才能省略這一檔。
+	requiredTables := tableFiles
+	if product.Zigen && !has("data/zigen/dayi.bin") && zigen.DownloadsDayi(filepath.Join(bundle, "data")) {
+		if _, err := os.Lstat(filepath.Join(bundle, "data/zigen/dayi.bin")); !os.IsNotExist(err) {
+			return nil, fmt.Errorf("套件含未列入清單的大易碼表")
+		}
+		requiredTables = slices.DeleteFunc(slices.Clone(tableFiles), func(p pair) bool { return p.src == "data/zigen/dayi.bin" })
+	}
+	if anyOf(tableFiles) && !allOf(requiredTables) {
 		return nil, fmt.Errorf("行列、大易、靈米或自訂碼表缺少登記檔、碼表或圖示")
 	}
 	if has(kimpanelSpacing) && !allOf(statusIcons) {

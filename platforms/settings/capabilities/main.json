@@ -28,6 +28,7 @@
     "allow-import-table",
     "allow-cancel-import",
     "allow-pick-table-file",
+    "allow-select-product",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

@@ -267,8 +267,9 @@ static const zc_lexicon *root_lexicon(void *ctx, zc_input_kind kind) {
 static const zc_table *table(void *ctx, zc_input_kind kind) {
     zc_service *s=ctx;
     static const char *const names[ZC_KINDS]={[ZC_KIND_LINGMI]="lingmi",[ZC_KIND_TABLE]="table",[ZC_KIND_ARRAY]="array",[ZC_KIND_DAYI]="dayi"};
-    if (!s->tables[kind]) s->tables[kind]=kind>=ZC_KIND_ARRAY ? zc_table_builtin(s->data_dir,names[kind]) :
-                                                                 zc_table_open(s->user_path,names[kind]);
+    if (!s->tables[kind] && kind>=ZC_KIND_ARRAY) s->tables[kind]=zc_table_builtin(s->data_dir,names[kind]);
+    if (!s->tables[kind] && (kind<ZC_KIND_ARRAY || kind==ZC_KIND_DAYI))
+        s->tables[kind]=zc_table_open(s->user_path,names[kind],s->data_dir);
     return s->tables[kind] ? zc_table_get(s->tables[kind]) : NULL;
 }
 

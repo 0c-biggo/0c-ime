@@ -4,7 +4,12 @@
   'use strict';
 
   const tauri = window.__TAURI__;
-  const invoke = (command, args) => tauri.core.invoke(command, args);
+  // 兩套共用的設定程式（Rust 的 feature shared）網址帶 product：每個指令都帶上這個畫面是哪一套，Rust 照它選 0c-update，
+  // 切換前送出的指令不會改到另一套的設定。switch=1：兩套都裝了，可以切換。
+  const query = new URLSearchParams(window.location.search);
+  const source = query.get('product');
+  const switchable = query.get('switch') === '1';
+  const invoke = (command, args) => tauri.core.invoke(command, source ? { ...args, product: source } : args);
   const PAGES = ['overview', 'styles', 'mode', 'candidates', 'keyboard', 'output', 'vocab', 'models', 'update', 'troubleshoot', 'about'];
   // 0.2.5 以前的「輸入設定」（#207 拆成三頁）：舊的 0c-update、捷徑與說明寫的 --page input 導到側欄的第一頁「中英切換」。
   const PAGE_ALIAS = { input: 'mode' };
@@ -1405,10 +1410,34 @@
     document.querySelector('.brand span').textContent = product.name;
   }
 
+  // 切換輸入法：Rust 換好之後重新載入這個視窗，留在同一頁。鍵盤按的，載入後焦點留在切換上。
+  function initProducts() {
+    document.querySelector('.brand').hidden = switchable;
+    document.querySelector('.products').hidden = !switchable;
+    if (!switchable) return;
+    let switching = false;
+    document.querySelectorAll('.product').forEach((button) => {
+      const current = button.dataset.productId === product.id;
+      button.setAttribute('aria-pressed', String(current));
+      button.addEventListener('click', async (event) => {
+        if (current || switching) return;
+        switching = true;
+        try {
+          await invoke('select_product', { id: button.dataset.productId, page, focus: event.detail === 0 });
+        } catch (error) {
+          switching = false;
+          toast(String(error), 'error');
+        }
+      });
+      if (current && new URLSearchParams(window.location.search).get('focus') === '1') button.focus();
+    });
+  }
+
   const refreshInputMethods = () => { if (feature('input_methods')) inputMethods.refresh(); };
 
   async function init() {
     applyProduct(window.ZC_PRODUCT);
+    initProducts();
     // 「清除學習紀錄」（#301）在「我的詞彙」的「靈犀學到的」清單底下，由 vocab.js 決定何時顯示：
     // 0.2.12 起的 0c-update 才有（settings -json 的 features.personal_reset）。「我的詞彙」不顯示時（features.vocab 為假的舊版）就不出現。
     const personalReset = window.ZcPersonalReset({ h, clear, invoke, toast, rootWords: product.rootWords, onDone: () => vocab.afterReset() });
@@ -1460,6 +1489,7 @@
     page = pageName(new URLSearchParams(window.location.search).get('page'));
     if (tauri.event) {
       await tauri.event.listen('navigate', (event) => show(event.payload));
+      await tauri.event.listen('notice', (event) => toast(event.payload, 'error'));
       // 詞彙版本改變（AI 助手、組字中加詞、另一個視窗）：Rust 端的 0c-update vocab watch 轉來的事件。
       await tauri.event.listen('vocab-changed', (event) => vocab.onChanged(event.payload));
     }

@@ -14,6 +14,16 @@
 | `features` | 頁面有沒有：靈犀字根的「我的詞彙」可管理補全詞和清除學習紀錄，沒有「輸入習慣」「模型」，總覽最上面多一段「輸入法」（加入、移除與匯入碼表） |
 | `icons/zigen/`、`ui/icon-zigen.png` | `scripts/make_zigen_icons.py` 由靈犀注音的圖示換底色產生（深赭紅 `#8f3d22`），畫面的主色也換成同一色（`ui/app.css`） |
 
+### 兩套共用一個設定程式
+
+系統套件可以改用 cargo feature `shared`（Linux）：一個執行檔、一個視窗。兩套要一起建置、版本相同；官網的兩套各自更新，仍然分開建。
+
+- 一開始顯示哪一套看啟動時的檔名：`0c-zigen-settings` 是靈犀字根，`0c-settings` 是靈犀注音；那一套沒裝就顯示另一套。已經開著時以另一個檔名啟動，會在原來的視窗切過去。
+- 第二個檔名用硬連結，`0c-update open-settings` 不啟動符號連結。`ZC_SYSTEM_LIBEXECDIR` 給靈犀注音的位置，靈犀字根用旁邊的 `0c-zigen`。
+- 兩套的 `0c-update` 都找得到時，左上角的品牌換成「注音｜字根」；只裝一套時畫面跟分開建的一樣。切換留在同一頁，另一套沒有那一頁就開總覽。Rust 的 `select_product` 換好之後重新載入視窗（網址的 `product` 與 `switch=1`）。
+- 匯入碼表時不能切換，會顯示原因。每個指令帶上畫面載入時的 `product`，Rust 照它選 `0c-update`、不看現在顯示哪一套，所以切換前送出的指令不會改到另一套；沒帶的不執行。
+- identifier 是 `tauri.shared.conf.json` 的 `com.biggo.zc.settings.shared`：跟官網的靈犀注音同時開著時，各自是單一實例。
+
 官網的設定說明與更新紀錄都是靈犀注音的，所以靈犀字根不顯示「說明」與「完整更新紀錄」連結（`product.js` 的 `guide`）。
 
 不同產品的畫面由 `test/product_page_test.py` 驗證（Chromium 與 WebKit，資料來自兩套真的更新器）；真的 WebView 用 `python3 scripts/test_settings_ui.py --product zigen --settings <輸出>/0c-zigen-settings --out <目錄>`，跑 `test/zigen.sh`。
@@ -133,7 +143,7 @@ UI 測試：`python3 scripts/test_settings_ui.py --settings <輸出>/0c-settings
 
 只有靈犀字根。總覽最上面的「輸入法」一段：倉頡、速成、行列、大易、靈米、自訂碼表各一列，順序固定，名稱用短的（不加「靈犀」）；`0c-update` 沒有回報的種類不列。裝好之後第一件事就是加入其中一種，安裝完也直接打開這一頁。沒加入的有「加入」，已加入的旁邊有「移除」；加入後的提示寫怎麼切過去（Windows 的 Win＋空白、macOS 的 Control＋空白或選單列；Linux 的切換鍵依桌面與框架而不同，只寫從輸入法選單切換）。
 
-行列與大易的碼表隨資料包出貨，跟倉頡、速成一樣只有「加入」與「移除」。靈米（嘸蝦米碼表）與自訂碼表（任何 `.cin`）不附碼表，要先匯入：
+行列和倉頡、速成一樣只有「加入」與「移除」。大易第一次按「下載並加入」才從 GitHub 取得碼表，下載後或已沿用舊版碼表時可直接加入。從輸入法清單移除後仍保留碼表。要刪除已下載的碼表，可按「管理碼表」再按「刪除碼表」，也會一併移除清單中的大易。靈米（嘸蝦米碼表）與自訂碼表（任何 `.cin`）不附碼表，要先匯入：
 
 | 碼表 | 那一列 |
 |---|---|
@@ -157,14 +167,15 @@ Tauri 指令：
 | 指令 | 參數 | 說明 |
 |---|---|---|
 | `input_methods` | `action`：不給是查詢、`add`、`remove`；`kind`：`cangjie`／`quick`／`array`／`dayi`／`lingmi`／`table` | 對應 `0c-zigen-update input-methods [add\|remove <kind>]` |
-| `tables_command` | `delete`：不給是查詢、`lingmi`／`table` | 對應 `tables`、`tables delete <kind>` |
-| `import_table` | `kind`；`source`：`file`（`value` 是 `.cin`，靈米也收 `.tab` 的絕對路徑）、`url`（`value` 是 `https://`）、`installed`（只有靈米） | 對應 `tables import <kind> --file\|--url\|--installed`；逾時 180 秒，下載 300 秒。同一時間只有一個 |
+| `tables_command` | 省略 `delete` 時查詢，提供時可指定 `lingmi`、`table` 或 `dayi`（限支援下載大易的資料包） | 對應 `tables`、`tables delete <kind>` |
+| `import_table` | `kind` 為 `dayi`，`source` 為 `download`，不帶 `value` | `tables download dayi`，逾時 420 秒，可取消 |
+| `import_table` | `kind` 為 `lingmi` 或 `table`，`source` 可選 `file`（`value` 是 `.cin`，靈米也收 `.tab` 的絕對路徑）、`url`（`value` 是 `https://`）、`installed`（只有靈米） | 對應 `tables import <kind> --file\|--url\|--installed`；逾時 180 秒，下載 300 秒。同一時間只有一個 |
 | `cancel_import` | — | 結束正在匯入的子行程；關掉設定程式時也會 |
 | `pick_table_file` | `kind`（決定副檔名） | 系統的檔案對話框，回傳路徑；按取消是 `null` |
 
 檔案對話框要傳回路徑（碼表由 `0c-update` 讀），WebView 的 `<input type="file">` 只給內容，所以用系統的：Linux 直接用 Tauri 本來就帶著的 `gtk`，Windows 與 macOS 用 [rfd](https://github.com/PolyMeilex/rfd)（`src/tables.rs`）。不用 `tauri-plugin-dialog`：它另外帶進檔案系統外掛，還要開放前端直接呼叫；rfd 在 Linux 會另開執行緒跑 GTK 事件迴圈，和 Tauri 的互搶。
 
-UI 測試隨 `test_settings_ui.py --product zigen` 執行：`test/input-methods.sh` 是沒有 `features.tables` 的兩列（還沒加入、要按允許、加入失敗、查不到清單、系統套件安裝），`test/tables.sh` 是六列（加入與移除行列、大易，只認得四種的 `0c-update`，匯入找到的碼表、真的檔案對話框、取消下載後行程已結束、下載中關掉視窗、更換失敗、刪除、碼表壞了），都由 `fake-update.py` 依契約模擬。各種提示、焦點與重查的順序由 `test/input_methods_test.js` 驗證。
+UI 測試隨 `test_settings_ui.py --product zigen` 執行：`test/input-methods.sh` 是沒有 `features.tables` 的兩列（還沒加入、要按允許、加入失敗、查不到清單、系統套件安裝），`test/tables.sh` 是六列（大易下載後加入、移除與離線再加入，舊版直接加入行列、大易，只認得四種的 `0c-update`，匯入找到的碼表、真的檔案對話框、取消下載後行程已結束、下載中關掉視窗、更換失敗、刪除、碼表壞了），都由 `fake-update.py` 依契約模擬。各種提示、焦點與重查的順序由 `test/input_methods_test.js` 驗證。
 
 ### 設定項目對哪幾種輸入法有作用
 
