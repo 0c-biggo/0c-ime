@@ -78,6 +78,18 @@ $(BUILD)/locate_test: src/locate.cpp src/locate.h test/locate_test.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(ZC_CPPFLAGS) $(CPPFLAGS) $(ZC_CXXFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ src/locate.cpp test/locate_test.cpp
 
+$(BUILD)/flatpak_test: src/client.cpp src/locate.cpp src/menu.cpp test/flatpak_test.cpp test/flatpak_test_config.h src/*.h
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(ZC_CXXFLAGS) $(CXXFLAGS) -UNDEBUG -include test/flatpak_test_config.h -UZC_FLATPAK -DZC_FLATPAK=1 -DZC_SYSTEM_DATADIR=\"./addon/share/0c\" \
+		$(LDFLAGS) -Wl,--wrap=access,--wrap=connect -o $@ $(filter %.cpp,$^)
+
+.PHONY: test-flatpak
+test-flatpak: $(BUILD)/flatpak_test
+	@set -e; for scenario in host extension wrong-app no-runtime relative no-server bad-updater directory; do \
+		$(BUILD)/flatpak_test "$$scenario"; \
+	done
+	@echo "flatpak_test PASS"
+
 $(BUILD)/panel_test: test/panel_test.cpp src/panel.h src/session.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(ZC_CPPFLAGS) $(CPPFLAGS) $(ZC_CXXFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ test/panel_test.cpp
@@ -90,7 +102,7 @@ $(BUILD)/replay_guard_test: $(CLIENT_SRC) test/replay_guard_test.cpp src/*.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(ZC_CPPFLAGS) $(CPPFLAGS) $(ZC_CXXFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $(CLIENT_SRC) test/replay_guard_test.cpp
 
-test: toy-data $(BUILD)/session_test $(BUILD)/0c-server $(BUILD)/trace_test $(BUILD)/replay_guard_test $(BUILD)/legacy_socket_test $(BUILD)/menu_test $(BUILD)/locate_test $(BUILD)/panel_test $(BUILD)/keys_test
+test: toy-data test-flatpak $(BUILD)/session_test $(BUILD)/0c-server $(BUILD)/trace_test $(BUILD)/replay_guard_test $(BUILD)/legacy_socket_test $(BUILD)/menu_test $(BUILD)/locate_test $(BUILD)/panel_test $(BUILD)/keys_test
 	$(BUILD)/menu_test
 	$(BUILD)/locate_test
 	$(BUILD)/panel_test

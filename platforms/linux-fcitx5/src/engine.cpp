@@ -35,6 +35,9 @@
 #include "panel.h"
 #include "update_guard.h"
 #include "session.h"
+#if defined(ZC_FLATPAK) && ZC_FLATPAK
+#include "tray-icons.h"
+#endif
 #include "shift.h"
 #include "context.h"
 #include "product.h"
@@ -396,7 +399,12 @@ public:
     }
 
     std::string subModeIconImpl(const fcitx::InputMethodEntry &entry, fcitx::InputContext &ic) override {
-        return state(&ic)->session.english() ? ZC_PRODUCT_ENGLISH_ICON : iconOf(entry);
+        auto icon = state(&ic)->session.english() ? ZC_PRODUCT_ENGLISH_ICON : iconOf(entry);
+#if defined(ZC_FLATPAK) && ZC_FLATPAK
+        return trayIcons_.resolve(icon);
+#else
+        return icon;
+#endif
     }
 
     // GNOME Kimpanel always prefers a nonempty label= hint over the supplied icon.
@@ -462,6 +470,9 @@ public:
     }
 
 private:
+#if defined(ZC_FLATPAK) && ZC_FLATPAK
+    ZeroCTrayIcons trayIcons_;
+#endif
     static int64_t nowMs() {
         return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }

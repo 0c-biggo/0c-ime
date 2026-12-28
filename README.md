@@ -107,6 +107,10 @@ flowchart TD
 | 🍎 macOS | macOS 13 以上，Apple Silicon 或 Intel；Apple Silicon 建議 macOS 14 以上 |
 | 🐧 Linux | x86-64 或 ARM64，IBus 或 Fcitx5 5.0.14 以上；Ubuntu 22.04 起可用 |
 
+**Flatpak（社群維護）**
+
+如果你使用 Flatpak 版 Fcitx5，可以參考 [@bruce30262](https://github.com/bruce30262) 維護的[靈犀注音 Flatpak 擴充套件](https://github.com/bruce30262/0c-ime-flatpak)。安裝與更新方式請參閱該專案說明。
+
 發行版打包請用 [Releases](https://github.com/0c-biggo/0c-ime/releases/latest) 的 `0c-ime-<版本>.tar.xz`：內附現成字典，符合 DFSG，解壓即可建置；已配對的神經模型在另附的 `0c-ime-models-<版本>.tar.xz`。見 [打包與發佈](PACKAGING.md)。
 
 ## 🛠️ 從原始碼建置
