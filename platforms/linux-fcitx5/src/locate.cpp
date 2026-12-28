@@ -23,8 +23,9 @@ bool executable(const std::string &path) {
 
 InstallDirs defaultInstallDirs() {
 #if defined(ZC_FLATPAK) && ZC_FLATPAK
-    if (flatpakMode() == FlatpakMode::Extension) return {"", ZC_FLATPAK_BIN, ZC_SYSTEM_DATADIR};
-    if (flatpakMode() == FlatpakMode::Invalid) return {};
+    const auto mode = flatpakEnv().mode;
+    if (mode == FlatpakMode::Extension) { return {"", ZC_FLATPAK_BIN, ZC_SYSTEM_DATADIR}; }
+    if (mode == FlatpakMode::Invalid) { return {}; }
 #endif
     const char *home = std::getenv("HOME");
     return {home ? home : "", ZC_SYSTEM_LIBEXECDIR, ZC_SYSTEM_DATADIR};
@@ -32,10 +33,12 @@ InstallDirs defaultInstallDirs() {
 
 ServerCommand locateServer(const InstallDirs &dirs) {
 #if defined(ZC_FLATPAK) && ZC_FLATPAK
-    // Never fall through to a user installation or PATH inside the sandbox.
-    if (flatpakMode() == FlatpakMode::Extension)
+    // 沙盒內只執行擴充套件的啟動腳本，不往家目錄或 PATH 找。
+    const auto mode = flatpakEnv().mode;
+    if (mode == FlatpakMode::Extension) {
         return {ZC_FLATPAK_BIN "/0c-server", {"-data", ZC_SYSTEM_DATADIR "/data"}};
-    if (flatpakMode() == FlatpakMode::Invalid) return {};
+    }
+    if (mode == FlatpakMode::Invalid) { return {}; }
 #endif
     if (!dirs.home.empty()) {
         std::string personal = dirs.home + "/.local/bin/" ZC_PRODUCT_ID "-server";
@@ -50,8 +53,9 @@ ServerCommand locateServer(const InstallDirs &dirs) {
 
 std::string locateUpdater(const InstallDirs &dirs) {
 #if defined(ZC_FLATPAK) && ZC_FLATPAK
-    if (flatpakMode() == FlatpakMode::Extension) return ZC_FLATPAK_BIN "/0c-update";
-    if (flatpakMode() == FlatpakMode::Invalid) return {};
+    const auto mode = flatpakEnv().mode;
+    if (mode == FlatpakMode::Extension) { return ZC_FLATPAK_BIN "/0c-update"; }
+    if (mode == FlatpakMode::Invalid) { return {}; }
 #endif
     const std::string stable = dirs.home + "/" ZC_PRODUCT_LINUX_DATA "/bin/" ZC_PRODUCT_ID "-update";
     for (const auto &p : {stable, dirs.home + "/.local/bin/" ZC_PRODUCT_ID "-update"}) {

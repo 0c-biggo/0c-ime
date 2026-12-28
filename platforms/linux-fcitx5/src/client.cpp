@@ -26,11 +26,11 @@ constexpr uint32_t kMaxFrame = 1u << 20;
 constexpr int kTimeoutMs = 2000; // 單次請求的上限；超過就放棄，不得卡住宿主
 
 std::string runtimeDir() {
-    const char *rt = std::getenv("XDG_RUNTIME_DIR");
 #if defined(ZC_FLATPAK) && ZC_FLATPAK
-    if (flatpakMode() == FlatpakMode::Extension) return std::string(rt) + ZC_FLATPAK_RUNTIME;
-    if (flatpakMode() == FlatpakMode::Invalid) return {};
+    const auto &env = flatpakEnv();
+    if (env.mode != FlatpakMode::Host) { return env.runtime; }
 #endif
+    const char *rt = std::getenv("XDG_RUNTIME_DIR");
     return rt && *rt ? rt : "/tmp";
 }
 
@@ -129,8 +129,8 @@ void Client::spawnServer() {
 
 bool Client::ensureConnected() {
 #if defined(ZC_FLATPAK) && ZC_FLATPAK
-    if (flatpakMode() == FlatpakMode::Invalid) {
-        error_ = "Invalid Flatpak input method environment";
+    if (flatpakEnv().mode == FlatpakMode::Invalid) {
+        error_ = "Flatpak 輸入法環境不完整";
         return false;
     }
 #endif

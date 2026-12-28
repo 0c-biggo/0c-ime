@@ -25,7 +25,8 @@ struct InstallDirs {
     std::string data;    // 系統安裝的 share/0c（字典在 data/ 底下）
 };
 
-// 目前使用者（$HOME）與建置時設定的系統目錄（-DZC_SYSTEM_LIBEXECDIR、-DZC_SYSTEM_DATADIR）。
+// 原生版用 $HOME 和建置時的系統目錄。Flatpak 沙盒內只用擴充套件的 bin 和資料目錄，
+// 環境不完整時兩種命令都回傳空路徑，不使用原生版的搜尋規則。
 InstallDirs defaultInstallDirs();
 
 struct ServerCommand {

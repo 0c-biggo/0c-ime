@@ -109,6 +109,7 @@ std::string updaterPath() { return locateUpdater(defaultInstallDirs()); }
 
 bool runUpdater(const std::vector<std::string> &args, std::string *output, int timeoutSeconds) {
     std::string exe = updaterPath();
+    if (exe.empty()) { return false; }
     std::vector<char *> argv{const_cast<char *>(exe.c_str())};
     for (auto &a : args) { argv.push_back(const_cast<char *>(a.c_str())); }
     argv.push_back(nullptr);

@@ -399,10 +399,11 @@ public:
     }
 
     std::string subModeIconImpl(const fcitx::InputMethodEntry &entry, fcitx::InputContext &ic) override {
+        auto icon = state(&ic)->session.english() ? ZC_PRODUCT_ENGLISH_ICON : iconOf(entry);
 #if defined(ZC_FLATPAK) && ZC_FLATPAK
-        return trayIcons_.resolve(state(&ic)->session.english() ? ZC_PRODUCT_ENGLISH_ICON : iconOf(entry));
+        return trayIcons_.resolve(icon);
 #else
-        return state(&ic)->session.english() ? ZC_PRODUCT_ENGLISH_ICON : iconOf(entry);
+        return icon;
 #endif
     }
 

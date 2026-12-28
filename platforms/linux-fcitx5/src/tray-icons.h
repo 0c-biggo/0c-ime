@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 #include "flatpak_env.h"
+#include "locate.h"
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -11,10 +12,9 @@ class ZeroCTrayIcons {
     std::string directory;
 public:
     ZeroCTrayIcons() {
-        if (zuin::flatpakMode() != zuin::FlatpakMode::Extension) return;
-        const char *rt = std::getenv("XDG_RUNTIME_DIR");
-        if (!rt || *rt != '/') return;
-        std::string name = std::string(rt) + ZC_FLATPAK_RUNTIME "/zeroc-icons-XXXXXX";
+        const auto &env = zuin::flatpakEnv();
+        if (env.mode != zuin::FlatpakMode::Extension) { return; }
+        std::string name = env.runtime + "/zeroc-icons-XXXXXX";
         if (!mkdtemp(name.data())) return;
         directory = name;
         const auto source = std::filesystem::path(ZC_SYSTEM_DATADIR).parent_path()

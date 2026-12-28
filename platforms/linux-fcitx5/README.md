@@ -108,6 +108,22 @@ gdbus call --session --dest org.fcitx.Fcitx5 --object-path /controller --method 
 
 開發版的 `make install` 和 `make upgrade` 把 `cmd/0c-update` 另建為 `~/.local/bin/0c-vocab-api`，開啟本機詞庫 API 時才由引擎啟動。這樣開發版不會覆寫正式套件的更新工具。完整套件和系統安裝直接使用引擎旁的 `0c-update`。
 
+## Flatpak 版 Fcitx5 的擴充套件
+
+[社群維護的靈犀注音擴充套件](https://github.com/bruce30262/0c-ime-flatpak)提供安裝與更新說明。官網的一行安裝仍適用於原生 Fcitx5。擴充套件由社群自行建置、測試與發布。
+
+打包者可在專案根目錄單獨建置外殼，使用獨立輸出目錄避免沿用原生版的 `lib0c.so`。
+
+```sh
+make build-fcitx5 VERSION=development SYSBUILD=build/flatpak \
+    PREFIX=/app/addons/ZeroC CPPFLAGS=-DZC_FLATPAK=1
+```
+
+- 外殼已整合 [bruce30262 的路徑與圖示補丁](https://github.com/bruce30262/0c-ime-flatpak/tree/682e94f2ec43bdbdd156ad166ddb8093728c5438/patches)。打包時可移除套用 `sandbox.patch`、`tray-icons.patch` 與複製 `tray-icons.h` 的步驟。仍可透過 `flatpak-config.h` 提供 `ZC_FLATPAK_APP`、`ZC_FLATPAK_BIN`、`ZC_FLATPAK_RUNTIME` 三個字串，自訂目錄時要同步調整 `PREFIX`。
+- 擴充套件仍需提供 `bin/0c-server` 和 `bin/0c-update` 啟動腳本，為子行程設定獨立的家目錄和 `XDG_RUNTIME_DIR`，處理設定視窗與更新交接。預設 socket 是 `$XDG_RUNTIME_DIR/app/org.fcitx.Fcitx5/0c/0c.sock`。外殼不會改動 Fcitx5 的環境變數。
+- 未開啟編譯選項或沒有 `/.flatpak-info` 時，外殼沿用原生版路徑。啟用後在沙盒內會檢查 App ID、執行期目錄與兩支啟動腳本。檢查失敗時不連線，也不搜尋原生安裝。
+- `make -C platforms/linux-fcitx5 test-flatpak` 可在未安裝 Flatpak 的 Linux 上模擬上述環境，涵蓋啟動路徑、新舊 socket、選單及系統匣圖示。完整套件與桌面操作由打包端驗證。
+
 ## 隔離桌面驗收
 
 已有完整預覽包時，在 repo 根目錄執行：
