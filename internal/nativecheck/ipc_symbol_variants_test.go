@@ -244,3 +244,42 @@ func TestMicrosoftFullWidthIdleSymbolStaysInComposition(t *testing.T) {
 		t.Fatalf("新酷音參考的全形模式照舊直接送出：%+v", snap)
 	}
 }
+
+// #472：微軟全形英文的標點也能留在組字區，移回標點再按 ↓ 換同組符號。
+func TestMicrosoftFullWidthEnglishPunctuation(t *testing.T) {
+	s := styleBox(t, "microsoft", 0)
+	s.send(proto.Request{Type: proto.Mode, On: true})
+	if a := s.key(","); a.Handled || a.Commit != "" {
+		t.Fatalf("半形英文逗號應交給應用程式：%+v", a)
+	}
+	s.key(proto.KeyShiftSpace)
+	for _, c := range []struct{ k, wide, pick string }{{",", "，", "、"}, {".", "．", "。"}} {
+		if a := s.key(c.k); a.Text() != c.wide || a.Commit != "" {
+			t.Fatalf("全形英文 %q 應可編輯：%+v", c.k, a)
+		}
+		if a := s.press(proto.KeyLeft, proto.KeyDown); a.Candidates == nil || len(a.Candidates.Items) < 2 || a.Candidates.Items[1].Text != c.pick {
+			t.Fatalf("← ↓ 應可選 %q：%+v", c.pick, a.Candidates)
+		}
+		if a := s.key("2"); a.Text() != c.pick || a.Commit != "" || a.Candidates != nil {
+			t.Fatalf("選 %q：%+v", c.pick, a)
+		}
+		if a := s.key(proto.KeyEnter); a.Commit != c.pick || a.Text() != "" {
+			t.Fatalf("送出 %q：%+v", c.pick, a)
+		}
+	}
+	if a := s.press(",", proto.KeyEscape); a.Text() != "" || a.Commit != "" {
+		t.Fatalf("Esc 應取消標點：%+v", a)
+	}
+	if a := s.key("KP."); a.Text() != "" || a.Commit != "．" {
+		t.Fatalf("數字鍵盤小數點仍直接送出：%+v", a)
+	}
+	s.press(",", "a")
+	if a := s.send(proto.Request{Type: proto.Commit}); a.Commit != "，ａ" || a.Text() != "" {
+		t.Fatalf("失焦時照順序提交：%+v", a)
+	}
+	s = styleBox(t, "chewing", 0)
+	s.send(proto.Request{Type: proto.Mode, On: true})
+	if a := s.press(proto.KeyShiftSpace, ","); a.Text() != "" || a.Commit != "，" {
+		t.Fatalf("新酷音參考仍直接送出：%+v", a)
+	}
+}

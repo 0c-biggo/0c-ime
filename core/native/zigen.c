@@ -7,6 +7,7 @@ void zc_root_options(zc_options *o) {
     o->layout=ZC_PINYIN;
     // 字根碼沒有聲調與近音。
     o->toneless=o->abbreviation=o->mixed_input=o->mixed_with_toneless=o->nine_segment=false;
+    o->auto_candidates=false;
     o->fuzzy_select=o->fuzzy_auto=0;
     o->spatial=(zc_spatial_options){0};
     o->rerank=NULL;

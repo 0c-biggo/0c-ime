@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix="caps-", dir="/private/tmp") as temporar
     native.mkdir()
     (native / "settings.json").write_text(json.dumps({"schema": 1, "selection": "statistical", "punctuation": False,
         "english_autocomplete": False, "mixed_input": False, "mode_memory": "native", "start_mode": "zhuyin",
-        "toggle_key": "right"}))
+        "toggle_key": "right", "auto_candidates": True}))
     native_target = str(native / "engine.sock")
     native_server = subprocess.Popen([sys.argv[1], "-socket", native_target, "-data", sys.argv[2], "-user", str(native / "user.json")],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

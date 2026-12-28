@@ -69,6 +69,7 @@ class ZuinState : public fcitx::InputContextProperty {
 public:
     ZuinState(zuin::Client &client, zuin::Trace &trace, bool contextEnabled) : session(client, &trace, contextEnabled) {}
     zuin::Session session;
+    zuin::PreviewKeys previewKeys;
     zuin::ShiftTap rightShift, leftShift;
     bool leftShiftOwned = false; // 這次左 Shift 按下時設定為開啟，由外殼處理到放開為止
     int leftShiftTapMs = 300;    // 這次左 Shift 按下時引擎回報的單按門檻
@@ -331,7 +332,12 @@ public:
             }
         }
         std::string key = toKey(typed);
-        if (key.empty()) {
+        const bool shiftOnly = raw.test(fcitx::KeyState::Shift) &&
+            !raw.testAny(fcitx::KeyStates{fcitx::KeyState::Ctrl, fcitx::KeyState::Alt, fcitx::KeyState::Super,
+                                          fcitx::KeyState::Hyper, fcitx::KeyState::Mod5, fcitx::KeyState::Super2,
+                                          fcitx::KeyState::Hyper2, fcitx::KeyState::Meta});
+        const int previewId = s->previewKeys.match(event.rawKey().code(), shiftOnly);
+        if (key.empty() && previewId < 0) {
             session.bypassed();
             std::string boundary;
             switch (event.key().sym()) {
@@ -368,7 +374,8 @@ public:
         key = zuin::styleKey(key, event.rawKey().states().test(fcitx::KeyState::Shift), [&] { return session.styleShiftSpace(); });
         key = zuin::vocabKey(key, event.rawKey().states().test(fcitx::KeyState::Shift), [&] { return session.vocabKeys(); });
         syncContext(ic);
-        zuin::Snapshot snap = session.key(key);
+        zuin::Snapshot snap = previewId >= 0 ? session.handle({{"type", "select"}, {"index", previewId}})
+                                             : session.key(key);
         if (snap.reconnected || !snap.handled || !snap.ok) { s->context.clear(); }
         if (!snap.ok) { // server 不可用：放行按鍵，不得卡住應用程式
             if (session.kindUnavailable()) {
@@ -551,6 +558,7 @@ private:
     }
 
     void clear(fcitx::InputContext *ic) {
+        state(ic)->previewKeys.update({});
         ic->inputPanel().reset();
         ic->updatePreedit();
         ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
@@ -614,6 +622,7 @@ private:
         const auto aux = zuin::panelAux(snap, clientPreedit); // 通知、Tab 補全、候選標題與頁碼
         if (!aux.up.empty()) { panel.setAuxUp(fcitx::Text(aux.up)); }
         if (!aux.down.empty()) { panel.setAuxDown(fcitx::Text(aux.down)); }
+        state(ic)->previewKeys.update(snap);
         if (!snap.candidates.empty()) {
             auto list = std::make_unique<fcitx::CommonCandidateList>();
             const bool horizontal = snap.columns > 5;

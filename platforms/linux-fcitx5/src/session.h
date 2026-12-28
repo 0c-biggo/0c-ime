@@ -38,6 +38,7 @@ struct Snapshot {
     int columns = 1;
     int highlight = 0; // 反白的候選在 candidates 裡的索引
 	std::string candidateTitle;
+    bool preview = false;
     std::vector<std::string> notices;
     // 中英混打時照字面顯示、按空白會組成中文的數字按鍵的讀音（20 → ㄉㄢ，#162）；沒有時為空。
     std::string readingHint;
@@ -56,6 +57,25 @@ struct Snapshot {
     std::string text() const;
     // cursorByte 是游標在 text() 中的 UTF-8 位元組位置（Fcitx 的 Text 以位元組計）。
     int cursorByte() const;
+};
+
+// 只保留目前預覽頁的候選 ID，換頁或收起就更新。Fcitx5 用 XKB 鍵碼，數字列 1–0 是 10–19。
+class PreviewKeys {
+public:
+    void update(const Snapshot &snap) {
+        ids_.clear();
+        if (snap.preview) {
+            for (const auto &item : snap.candidates) { ids_.push_back(item.first); }
+        }
+    }
+
+    int match(unsigned int code, bool shiftOnly) const {
+        if (!shiftOnly || code < 10 || code > 19 || code - 10 >= ids_.size()) { return -1; }
+        return ids_[code - 10];
+    }
+
+private:
+    std::vector<int> ids_;
 };
 
 // 中英切換鍵（health 的 left_shift、right_shift、shift_tap_ms，#117）。引擎不可用或舊版引擎沒有某一項時：

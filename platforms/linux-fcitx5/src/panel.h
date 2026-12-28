@@ -95,7 +95,9 @@ inline PanelAux panelAux(const Snapshot &snap, bool clientPreedit) {
     }
     std::string page;
     if (!snap.candidates.empty()) {
-        if (snap.notices.empty() && !snap.candidateTitle.empty()) { hint = snap.candidateTitle; }
+        if (snap.notices.empty() && !snap.candidateTitle.empty()) {
+            hint = snap.preview && !hint.empty() ? hint + "　" + snap.candidateTitle : snap.candidateTitle;
+        }
         if (snap.pages > 1) { page = std::to_string(snap.page + 1) + "/" + std::to_string(snap.pages); }
     }
     if (clientPreedit) { return {hint, page}; }

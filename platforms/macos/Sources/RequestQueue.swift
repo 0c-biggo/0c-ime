@@ -7,6 +7,7 @@ final class RequestQueue {
     struct Item {
         let request: Request
         let characters: String?
+        let previewDigit: String?
     }
     private var items: [Item] = []
     private var generation = 0
@@ -84,8 +85,8 @@ final class RequestQueue {
         action()
     }
 
-    func append(_ request: Request, characters: String? = nil) {
-        items.append(Item(request: request, characters: characters))
+    func append(_ request: Request, characters: String? = nil, previewDigit: String? = nil) {
+        items.append(Item(request: request, characters: characters, previewDigit: previewDigit))
     }
 
     func clear() {

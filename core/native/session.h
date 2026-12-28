@@ -49,6 +49,7 @@ typedef struct {
     zc_layout layout;
     zc_input_style style;
     bool esc_keep_composition, space_inserts_space, advance_after_select;
+    bool auto_candidates; // 組字時預覽候選，Shift＋數字選字
     bool chinese_completion_off; // 停用中文續字，保留同音改寫及英文補字
     bool right_accepts_rewrite; // 句尾 → 也接受已顯示的改字建議，預設關閉
     bool error_hint, english_autocomplete, caps_lock_english, no_learning;
@@ -147,6 +148,7 @@ typedef struct {
     const char *title;
     unsigned columns;
     bool step_keys; // 可用 j／k 移到相鄰詞
+    bool preview; // 注音組字時預覽候選，保留原有注音鍵與補全操作
     bool auto_listed; // 速成打完字自動列出、還沒在選字：空白翻頁，方向鍵照舊移動游標
     const zc_range *corrected; // 自動修正區段，Unicode 字元位置 [begin,end)
     size_t corrected_count;

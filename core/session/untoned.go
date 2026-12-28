@@ -75,18 +75,29 @@ func (s *Session) finishSymbolPending() {
 // 一直更新，選字時才真的完成音節（這時由 Candidates 請求開啟的是同一份候選，ID 相同）。沒有未打完的注音、
 // 或注音還不能完成時回傳 nil。
 func (s *Session) PreviewPending() *proto.CandidateList {
+	t := s.pendingTrial()
+	if t == nil {
+		return nil
+	}
+	t.openCandidates(0)
+	return t.snapshot().Candidates
+}
+
+func (s *Session) pendingTrial() *Session {
 	nine := s.ninePending() && len(s.nineReadings(s.nineKeys, nineToneKey)) > 0 // 九宮格的鍵同未打完的注音
 	if !nine && (!s.toneless() || s.comp.Empty() || s.untonedSyllable(zhuyin.Syllable(s.comp.String())) == "") {
 		return nil
 	}
-	saved := *s
-	s.syls, s.locks = slices.Clone(s.syls), maps.Clone(s.locks)
-	s.literals, s.displayed = maps.Clone(s.literals), maps.Clone(s.displayed)
-	s.finishUntoned()
-	s.openCandidates(0)
-	out := s.snapshot().Candidates
-	*s = saved
-	return out
+	t := s.pendingCopy()
+	t.finishUntoned()
+	return t
+}
+
+func (s *Session) pendingCopy() *Session {
+	t := *s
+	t.syls, t.locks = slices.Clone(s.syls), maps.Clone(s.locks)
+	t.literals, t.displayed = maps.Clone(s.literals), maps.Clone(s.displayed)
+	return &t
 }
 
 // untonedSeparator 處理聲調選填時的 '（負責人 2026-10-22 決定，同 RIME 的分隔鍵）：組字中按 ' 只切音節、不出頓號——

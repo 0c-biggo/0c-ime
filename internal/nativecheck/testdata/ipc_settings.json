@@ -2,6 +2,7 @@
   "common": {
     "advance_after_select": "false",
     "api_state": "off",
+    "auto_candidates": "false",
     "chinese_completion": "true",
     "composing": "0",
     "connections": "1",

@@ -41,6 +41,7 @@ type candState struct {
 	raw           bool            // 一音節漢字候選的最後一項是原樣注音
 	matched       []string        // 與 items 等長（或 nil）：近音候選在詞庫中的讀音，原音為空字串
 	labels        []string        // 開啟候選時算一次的顯示原因；不隨反白或翻頁改變
+	preview       bool            // 組字時自動顯示，尚未進入一般選字
 	english       bool            // 英文模式的自動補字候選
 	mixed         bool            // 尚未定案的中英按鍵候選，保留原始按鍵
 	keyLiterals   map[int]string  // candidate index → original physical keys for a phonetic span
@@ -133,6 +134,7 @@ type Session struct {
 	EnglishContext        bool // 由宿主設定（APP#33，手機）：字面英文詞後面的中文不從句首算（english_context.go）；零值照舊
 	EmojiShortcut         string
 	EmojiEqualsFirst      bool
+	AutoCandidates        bool // 組字時預覽候選，Shift＋數字選字（#156）
 	CandidateColumns      int
 	CandidateBeforeCursor bool // 由宿主設定；零值維持游標後方選字
 	displayColumns        int
@@ -370,6 +372,10 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 		// 不能清掉下面這些只跟著按鍵的狀態（Shift 誤觸還原、Tab 修正的撤銷、加詞標示……）。
 		return s.View()
 	}
+	if s.cand != nil && s.cand.preview {
+		r = s.previewRequest(r)
+	}
+	preview := s.AutoCandidates && s.cand == nil && r.Type == proto.Key && (len(r.Key) == 1 || r.Key == proto.KeyBackspace)
 	s.paletteChanged = false
 	// 前文確認與欄數不是使用者操作；其他任何請求都表示切到英文後已有動作，不再還原注音。
 	stash := s.toggleStash
@@ -588,6 +594,9 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 	}
 	s.rev++
 	s.refreshEnglishCandidates()
+	if preview && handled {
+		s.previewCandidates()
+	}
 	snap := s.snapshot()
 	if hint := s.markHint(); hint != "" {
 		s.notices = append(s.notices, hint) // 標示中每個快照都附說明（#123；三平台調查都沒有，最容易拉開差距）
@@ -1429,7 +1438,7 @@ func (s *Session) refreshSuggestion(force bool) {
 	if !force && s.NineSegment && len(s.nineSeg) > 0 || force && s.sug != nil {
 		return
 	}
-	if !s.english && s.mixed.raw == "" && s.cursor == len(s.syls) && s.comp.Empty() && s.cand == nil && !s.autoFuzzed() {
+	if !s.english && s.mixed.raw == "" && s.cursor == len(s.syls) && s.comp.Empty() && (s.cand == nil || s.cand.preview) && !s.autoFuzzed() {
 		// refresh 每鍵最多跑三次；輸入沒變就沿用上次的建議。
 		key := s.sugKey()
 		if key == s.sugPrevKey && !s.noCaches {
@@ -1533,6 +1542,10 @@ func (s *Session) openCandidates(length int) {
 		s.openSymbols(s.literalKeyAlternatives(alternatives, start, end-start), start, end-start, false)
 		return
 	}
+	s.openWordCandidates(length, pos, before)
+}
+
+func (s *Session) openWordCandidates(length, pos int, before bool) {
 	anchor := pos
 	if before {
 		anchor = pos + 1
@@ -1852,6 +1865,16 @@ func (s *Session) selectCandidate(id int) bool {
 	}
 	if s.cand == nil || id < 0 || id >= len(s.cand.items) {
 		return false
+	}
+	if s.cand.preview && (s.pinyinPending() || !s.comp.Empty()) {
+		// 選取時才完成沒打聲調的音節，保留畫面上的候選順序。
+		c := s.cand
+		s.cand = nil
+		start, length := c.span(id)
+		if !s.finishUntoned() || start+length > len(s.syls) {
+			return false
+		}
+		s.cand = c
 	}
 	if s.cand.english {
 		s.mixed.accepted = s.cand.items[id].Entry.Surface
@@ -2319,7 +2342,7 @@ func (s *Session) snapshot() proto.Snapshot {
 			snap.Suggestion = s.sug.Replace + " → " + s.sug.Word
 			snap.SuggestionEdit = &proto.SuggestionEdit{Start: start, Length: len([]rune(s.sug.Replace)), Text: s.sug.Word}
 		}
-	} else if h := s.hint; h != nil && s.mixed.raw == "" && s.cursor == len(s.syls) && s.comp.Empty() && s.cand == nil {
+	} else if h := s.hint; h != nil && s.mixed.raw == "" && s.cursor == len(s.syls) && s.comp.Empty() && (s.cand == nil || s.cand.preview) {
 		// 神經次佳候選：與既有同音替換提示相同的呈現，按 Tab 才接受。
 		start := len([]rune(snap.Text())) - len([]rune(h.replace))
 		snap.Suggestion = h.replace + " → " + h.text
@@ -2341,7 +2364,10 @@ func (s *Session) snapshot() proto.Snapshot {
 		if s.cand.symbols != "" {
 			cl.Title = s.symbolTitle()
 		}
-		if !s.cand.literal && !s.cand.mixed && cl.Length > 0 {
+		if s.cand.preview {
+			cl.Preview, cl.Highlight = true, -1
+			cl.Title = "Shift＋數字選字 · Esc 收起"
+		} else if !s.cand.literal && !s.cand.mixed && cl.Length > 0 {
 			cl.Title = "修改「" + s.candidateText() + "」"
 			if s.InputStyle.CandidateTab != "grid" {
 				cl.Title += " · Tab 切換詞長"
@@ -2350,7 +2376,7 @@ func (s *Session) snapshot() proto.Snapshot {
 			}
 		}
 		// 選字鍵含 j、k（asdfghjkl;）時它們是選字，不是換字。
-		cl.StepKeys = s.canStepCandidate() && s.selectionIndex("j") < 0 && s.selectionIndex("k") < 0
+		cl.StepKeys = !cl.Preview && s.canStepCandidate() && s.selectionIndex("j") < 0 && s.selectionIndex("k") < 0
 		lo := s.candidatePage() * s.pageSize()
 		for id := lo; id < min(lo+s.pageSize(), len(s.cand.items)); id++ {
 			item := proto.CandidateItem{ID: s.candidateID(id), Text: s.cand.items[id].Entry.Surface}

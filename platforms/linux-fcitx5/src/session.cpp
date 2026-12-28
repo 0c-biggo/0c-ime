@@ -446,6 +446,7 @@ Snapshot Session::parse(const nlohmann::json &reply) {
         s.page = c.value("page", 0);
         s.pages = c.value("pages", 0);
         s.highlight = c.value("highlight", 0);
+        s.preview = c.value("preview", false);
 		s.candidateTitle = c.value("title", "");
         for (const auto &it : c["items"]) {
             s.candidateKeys.push_back(candidateKey(it, s.candidates.size(), s.english));

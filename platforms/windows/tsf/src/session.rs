@@ -34,6 +34,7 @@ pub struct Snapshot {
     pub candidate_keys: Vec<String>,
     pub columns: usize,
     pub auto_listed: bool,
+    pub preview: bool,
     pub candidate_kind: String,
     pub candidate_title: String,
     pub page: i64,
@@ -911,6 +912,7 @@ fn parse(reply: &Value) -> Snapshot {
     if let Some(c) = j.get("candidates") {
         s.columns = c["columns"].as_u64().unwrap_or(0).min(10) as usize;
         s.auto_listed = c["auto_listed"].as_bool().unwrap_or(false);
+        s.preview = c["preview"].as_bool().unwrap_or(false);
         s.candidate_kind = c["kind"].as_str().unwrap_or("").to_string();
         s.candidate_title = c["title"].as_str().unwrap_or("").to_string();
         s.page = c["page"].as_i64().unwrap_or(0);
@@ -1081,11 +1083,16 @@ mod parse_tests {
     // #112：鍵標照核心給的選字鍵；舊核心依位置 1–0（第 10 項是 0），英文模式的補字候選不畫。
     #[test]
     fn candidate_keys_follow_the_engine() {
+        let preview = parse(&json!({"snapshot": {"mode": "zhuyin", "candidates": {"preview": true, "highlight": -1,
+            "items": [{"id": 0, "text": "景", "key": "1"}]}}}));
+        assert!(preview.preview && !preview.auto_listed);
+        assert_eq!((preview.highlight, preview.candidate_keys), (-1, vec!["1".to_string()]));
         let s = parse(&json!({"snapshot": {"mode": "zhuyin", "candidates": {"items": [
             {"id": 0, "text": "是", "key": "1"}, {"id": 1, "text": "式", "key": "q"}, {"id": 2, "text": "示", "key": ";"}]}}}));
         assert_eq!(s.candidate_keys, vec!["1", "q", ";"]);
         let items: Vec<Value> = (0..10).map(|i| json!({"id": i, "text": "字"})).collect();
         let old = parse(&json!({"snapshot": {"mode": "zhuyin", "candidates": {"items": items}}}));
+        assert!(!old.preview);
         assert_eq!(old.candidate_keys, vec!["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]);
         let english = parse(&json!({"snapshot": {"mode": "english", "candidates": {"items": [{"id": 0, "text": "hello"}]}}}));
         assert_eq!(english.candidate_keys, vec![""]);

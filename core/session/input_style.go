@@ -36,7 +36,7 @@ func (s *Session) fullWidthText(k string) string {
 	return fullWidthASCII(k)
 }
 
-// fullWidthSymbolComposes（#406）：微軟標點操作的全形模式下，有同組寫法的符號鍵（= + @ # $ % * |）沒在組字時也留在組字區，
+// fullWidthSymbolComposes：微軟全形模式下，有同組寫法的符號鍵在中英文都留在組字區，
 // 跟微軟注音一樣（2026-12-09 在 Windows 11 25H2 實測：全形符號帶底線，↓ 換同組符號，Enter 或接著打字才送出）。
 // 直接送出的話，送出後沒有東西可以按 ↓，這個模式下就換不到 ≠ ±。沒有同組寫法的全形數字、字母照舊直接送出；
 // 新酷音參考的全形模式也照舊。\ ' " < > ? 本來就留在組字區（microsoftRawPunctuation）。
@@ -251,7 +251,7 @@ func (s *Session) styleKey(k string) (handled bool, commit string, done bool) {
 			// typing ends as typed instead of staying marked (#233).
 			return true, s.commit() + s.fullWidthText(k), true
 		}
-		if !s.composing() {
+		if !s.composing() && !s.fullWidthSymbolComposes(k) {
 			return true, s.fullWidthText(k), true
 		}
 		s.insertStyleLiteral(s.fullWidthText(k))

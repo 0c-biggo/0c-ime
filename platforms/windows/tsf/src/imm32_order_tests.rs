@@ -1288,11 +1288,11 @@ fn imm32_keydown_without_testkeydown_never_reposts() {
     assert_eq!(h.app.text(), format!("前{word}"), "字只出現一次");
 }
 
-/// #328 的假引擎：一直是英文模式（自動補字開著）。打到兩個字母以上有一個補字候選 hello，當成學到的詞：反悔鍵
-/// （ShiftDelete／ShiftBackspace）在有候選時忘記它（候選收起、組字不動、handled，提示「不再推薦：hello」）；沒有候選時
-/// 同真的引擎照原本的鍵處理。Backspace 刪一個字母；Delete、← 等其他鍵送出單字、交給程式（handled false）。
-/// 記下收到的每一個按鍵。`vocab_keys`：open 回覆的 info 有沒有 vocab_keys（舊引擎沒有）。
-fn forget_engine(vocab_keys: bool) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+/// 在本測試的管道上回覆開啟與按鍵請求，讓宿主測試可核對實際的協定內容。
+fn candidate_engine(
+    info: serde_json::Value,
+    mut respond: impl FnMut(&serde_json::Value) -> serde_json::Value + Send + 'static,
+) -> String {
     use serde_json::Value;
     use std::io::{Read, Write};
     use std::os::windows::io::FromRawHandle;
@@ -1300,12 +1300,10 @@ fn forget_engine(vocab_keys: bool) -> (String, std::sync::Arc<std::sync::Mutex<V
     use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT};
     use windows_core::PCWSTR;
     let name = format!(
-        r"\\.\pipe\0c-tsf-forget-{}-{}",
+        r"\\.\pipe\0c-tsf-candidates-{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     );
-    let keys = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let seen = keys.clone();
     let pipe_name = zuin_win_common::wide(&name);
     let (ready, wait) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -1324,7 +1322,6 @@ fn forget_engine(vocab_keys: bool) -> (String, std::sync::Arc<std::sync::Mutex<V
         let mut file = unsafe { std::fs::File::from_raw_handle(handle.0) };
         ready.send(()).unwrap();
         let _ = unsafe { ConnectNamedPipe(handle, None) };
-        let (mut word, mut forgot) = (String::new(), false);
         loop {
             let mut header = [0; 4];
             if file.read_exact(&mut header).is_err() {
@@ -1334,50 +1331,9 @@ fn forget_engine(vocab_keys: bool) -> (String, std::sync::Arc<std::sync::Mutex<V
             file.read_exact(&mut body).unwrap();
             let request: Value = serde_json::from_slice(&body).unwrap();
             let reply = if request["op"] == "open" {
-                let info = if vocab_keys { json!({"vocab_keys": "true"}) } else { json!({}) };
                 json!({"ok": true, "session": 7, "info": info})
             } else if request["op"] == "handle" {
-                let req = &request["req"];
-                let suggesting = word.len() >= 2 && !forgot;
-                let (mut handled, mut commit, mut notices) = (true, String::new(), Vec::<&str>::new());
-                match req["type"].as_str().unwrap_or("") {
-                    "key" => {
-                        let key = req["key"].as_str().unwrap_or("").to_string();
-                        seen.lock().unwrap().push(key.clone());
-                        match key.as_str() {
-                            k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphabetic() => {
-                                word.push_str(k);
-                                forgot = false;
-                            }
-                            "ShiftDelete" | "ShiftBackspace" if suggesting => {
-                                forgot = true;
-                                notices.push("不再推薦：hello");
-                            }
-                            "Backspace" | "ShiftBackspace" if !word.is_empty() => {
-                                word.pop();
-                            }
-                            _ => {
-                                commit = std::mem::take(&mut word);
-                                handled = false;
-                            }
-                        }
-                    }
-                    "commit" => commit = std::mem::take(&mut word),
-                    "cancel" => word.clear(),
-                    _ => {}
-                }
-                let mut snapshot = json!({"handled": handled, "mode": "english", "english_autocomplete": true,
-                    "english_can_start": true, "commit": commit, "notices": notices});
-                if !word.is_empty() {
-                    let n = word.chars().count();
-                    snapshot["english_pending"] = Value::from(true);
-                    snapshot["preedit"] = json!([{"text": word, "style": "normal"}]);
-                    snapshot["cursor"] = json!({"rune": n, "utf16": n});
-                    if word.len() >= 2 && !forgot {
-                        snapshot["candidates"] =
-                            json!({"items": [{"id": 0, "text": "hello"}], "page": 0, "pages": 1, "highlight": 0});
-                    }
-                }
+                let snapshot = respond(&request["req"]);
                 json!({"ok": true, "snapshot": snapshot})
             } else {
                 json!({"ok": true})
@@ -1388,6 +1344,62 @@ fn forget_engine(vocab_keys: bool) -> (String, std::sync::Arc<std::sync::Mutex<V
         }
     });
     wait.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+    name
+}
+
+/// #328 的假引擎：一直是英文模式（自動補字開著）。打到兩個字母以上有一個補字候選 hello，當成學到的詞：反悔鍵
+/// （ShiftDelete／ShiftBackspace）在有候選時忘記它（候選收起、組字不動、handled，提示「不再推薦：hello」）；沒有候選時
+/// 同真的引擎照原本的鍵處理。Backspace 刪一個字母；Delete、← 等其他鍵送出單字、交給程式（handled false）。
+/// 記下收到的每一個按鍵。`vocab_keys`：open 回覆的 info 有沒有 vocab_keys（舊引擎沒有）。
+fn forget_engine(vocab_keys: bool) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use serde_json::Value;
+    let keys = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = keys.clone();
+    let (mut word, mut forgot) = (String::new(), false);
+    let info = if vocab_keys { json!({"vocab_keys": "true"}) } else { json!({}) };
+    let name = candidate_engine(info, move |req| {
+        let suggesting = word.len() >= 2 && !forgot;
+        let (mut handled, mut commit, mut notices) = (true, String::new(), Vec::<&str>::new());
+        match req["type"].as_str().unwrap_or("") {
+            "key" => {
+                let key = req["key"].as_str().unwrap_or("").to_string();
+                seen.lock().unwrap().push(key.clone());
+                match key.as_str() {
+                    k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphabetic() => {
+                        word.push_str(k);
+                        forgot = false;
+                    }
+                    "ShiftDelete" | "ShiftBackspace" if suggesting => {
+                        forgot = true;
+                        notices.push("不再推薦：hello");
+                    }
+                    "Backspace" | "ShiftBackspace" if !word.is_empty() => {
+                        word.pop();
+                    }
+                    _ => {
+                        commit = std::mem::take(&mut word);
+                        handled = false;
+                    }
+                }
+            }
+            "commit" => commit = std::mem::take(&mut word),
+            "cancel" => word.clear(),
+            _ => {}
+        }
+        let mut snapshot = json!({"handled": handled, "mode": "english", "english_autocomplete": true,
+            "english_can_start": true, "commit": commit, "notices": notices});
+        if !word.is_empty() {
+            let n = word.chars().count();
+            snapshot["english_pending"] = Value::from(true);
+            snapshot["preedit"] = json!([{"text": word, "style": "normal"}]);
+            snapshot["cursor"] = json!({"rune": n, "utf16": n});
+            if word.len() >= 2 && !forgot {
+                snapshot["candidates"] =
+                    json!({"items": [{"id": 0, "text": "hello"}], "page": 0, "pages": 1, "highlight": 0});
+            }
+        }
+        snapshot
+    });
     (name, keys)
 }
 
@@ -1409,6 +1421,84 @@ impl Host {
     }
     fn shown(&self) -> String {
         self.service.state.borrow().session.english_state.text()
+    }
+}
+
+#[test]
+fn shifted_digits_select_visible_preview_ids_before_character_conversion() {
+    for flags in [0, TS_SS_TRANSITORY] {
+        plain_keyboard();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let pipe = candidate_engine(json!({}), move |req| {
+            if matches!(req["type"].as_str(), Some("key" | "select" | "commit" | "cancel")) {
+                tx.send(req.clone()).unwrap();
+            }
+            let text = if req["type"] == "select" && req["index"] == 9 { "自" } else { "字" };
+            let mut s = json!({"handled": true, "mode": "zhuyin", "preedit": [{"text": text}],
+                "cursor": {"rune": 1, "utf16": 1}});
+            if req["type"] != "select" {
+                s["candidates"] = json!({"preview": true, "highlight": -1, "page": 1, "pages": 2,
+                    "items": [{"id": 8, "key": "1", "text": "字"}, {"id": 9, "key": "2", "text": "自"}]});
+            }
+            s
+        });
+        let (doc, ctx) = host(Sync::Run);
+        doc.static_flags.set(flags);
+        let service = ComObject::new(TextService::new());
+        service.state.borrow_mut().session = Session::with_client(crate::ipc::Client::with_pipe(&pipe));
+        let mut h = new_host(service, doc, ctx, flags);
+        let begin = |h: &mut Host| {
+            let s = h.service.state.borrow_mut().session.handle(json!({"type": "key", "key": "u"}));
+            assert!(h.service.present(Some(&h.ctx), &s));
+            assert_eq!(rx.try_recv().unwrap()["key"], "u");
+            // 假文件沒有畫面座標，模擬已定位並顯示的候選窗。
+            h.service.state.borrow_mut().shown.as_mut().unwrap().message.show = true;
+        };
+        begin(&mut h);
+        // 非美式排列：數字列第二鍵可能轉不出 ASCII。TestKeyDown 不可先送出組字。
+        set_mods(false, false, false, true);
+        assert!(h.press_without_keydown(0xdf, 0x03, Act::Nothing));
+        assert!(rx.try_recv().is_err());
+        assert!(h.press_keydown_only(0xdf, 0x03, Act::Nothing));
+        set_mods(false, false, false, false);
+        assert_eq!(rx.try_recv().unwrap(), json!({"type": "select", "index": 9}));
+        assert!(rx.try_recv().is_err());
+        assert!(h.service.state.borrow().shown.is_none());
+        assert_eq!(h.doc.composing_text(), "自");
+
+        begin(&mut h);
+        assert!(h.shift_press((0x31, 0x02), Act::Nothing));
+        assert_eq!(rx.try_recv().unwrap(), json!({"type": "select", "index": 8}));
+
+        begin(&mut h);
+        assert!(h.shift_press((0x33, 0x04), Act::Nothing)); // 本頁沒有第三項
+        assert_eq!(rx.try_recv().unwrap()["type"], "key");
+        begin(&mut h);
+        assert!(h.press(0x32, 0x03, Act::Nothing)); // 未按 Shift，仍送原鍵
+        assert_eq!(rx.try_recv().unwrap()["type"], "key");
+        for (show, preview) in [(false, true), (true, false)] {
+            begin(&mut h);
+            {
+                let mut st = h.service.state.borrow_mut();
+                let m = &mut st.shown.as_mut().unwrap().message;
+                m.show = show;
+                m.preview = preview;
+            }
+            assert!(h.shift_press((0x31, 0x02), Act::Nothing));
+            assert_eq!(rx.try_recv().unwrap()["type"], "key", "尚未定位或一般候選");
+        }
+
+        begin(&mut h);
+        let mut st = h.service.state.borrow_mut();
+        for (ctrl, alt, win) in [(true, false, false), (false, true, false), (false, false, true)] {
+            set_mods(ctrl, alt, win, true);
+            assert_eq!(st.preview_selection(Some(&h.ctx), 0x31, 2 << 16), None);
+        }
+        set_mods(false, false, false, true);
+        assert_eq!(st.preview_selection(None, 0x31, 2 << 16), None);
+        assert_eq!(st.preview_selection(Some(&h.ctx), 0x61, 0x4f << 16), None);
+        assert_eq!(st.preview_selection(Some(&h.ctx), 0x32, 0), Some(9));
+        set_mods(false, false, false, false);
     }
 }
 

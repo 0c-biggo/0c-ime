@@ -162,6 +162,61 @@ for (steps, want) in nativeCases {
     nativeOK = nativeOK && capsOnHint && hints.last == want && (result["zhuyin_after"] as? Bool) == (want == "中")
 }
 
+// #156：主鍵盤的鍵碼不連續，左右 Shift 還會帶鍵盤裝置自己的旗標。
+let numberCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29]
+for (code, digit) in zip(numberCodes, "1234567890") {
+    precondition(KeyMapping.previewDigit(code: code, modifiers: [.shift]) == String(digit))
+    precondition(KeyMapping.previewDigit(code: code, modifiers: []) == nil)
+}
+precondition(KeyMapping.previewDigit(code: 19, modifiers: [.shift, NSEvent.ModifierFlags(rawValue: 0x02)]) == "2")
+for modifier: NSEvent.ModifierFlags in [.command, .control, .option, .function, .capsLock, .numericPad] {
+    precondition(KeyMapping.previewDigit(code: 19, modifiers: [.shift, modifier]) == nil)
+}
+for code in KeyMapping.keypadCodes {
+    precondition(KeyMapping.previewDigit(code: code, modifiers: [.shift]) == nil)
+}
+let secondPage = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"handled":true,"cursor":{"utf16":1},"mode":"zhuyin","candidates":{"items":[{"id":17,"text":"景","key":"1"},{"id":23,"text":"警","key":"2"}],"page":1,"pages":2,"highlight":-1,"preview":true}}"#.utf8))
+let selection = secondPage.previewSelection("2")
+precondition(selection?.type == "select" && selection?.index == 23 && selection?.key == nil)
+precondition(secondPage.previewSelection("3") == nil)
+
+// #156：實體 Shift＋2 要選第 2 項，事件的字元刻意給「!」。在 App 回呼裡連按「3」和 Shift＋2
+// 時，前者重播後才會出現預覽，後者要用那一頁選字。
+func previewSelection(reentrant: Bool) -> Bool {
+    let host = TextClient()
+    let input = LingxiInputController(client: host)
+    defer { input.inputControllerWillClose() }
+    func key(_ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                                    windowNumber: 0, context: nil, characters: text, charactersIgnoringModifiers: text,
+                                    isARepeat: false, keyCode: code)!
+        _ = input.handle(event, client: host)
+    }
+    key("r", 15)
+    key("u", 32)
+    if reentrant {
+        host.onNextMarked = {
+            key("3", 20)
+            key("!", 19, [.shift])
+        }
+    }
+    key("/", 44)
+    if reentrant {
+        let deadline = Date(timeIntervalSinceNow: 1)
+        while host.marked != "警" && Date() < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        }
+    } else {
+        key("3", 20)
+        guard let list = CandidatePanel.shown?.candidates, list.preview == true,
+              list.items.first(where: { $0.key == "2" })?.text == "警" else { return false }
+        key("!", 19, [.shift])
+    }
+    return host.marked == "警" && host.inserted.isEmpty && CandidatePanel.shown?.candidates == nil
+}
+let previewDirect = previewSelection(reentrant: false)
+let previewQueued = previewSelection(reentrant: true)
+
 // #84：模擬 Chrome 裡每次 input 事件把輸入框 blur／focus 的欄位。組字一交給它就被結束、留成文字（殘字），
 // App 隨即要求結束組字；插入文字後同樣再要求一次。真正的控制器與引擎，只有 App 是替身。
 final class PageClient: IMKTextInput {
@@ -375,6 +430,7 @@ office.controller = controller
 CandidatePanel.candidates = []
 office.key("`", code: 50)
 let menuMarked = office.marked
+precondition(CandidatePanel.shown?.previewSelection("2") == nil, "一般候選不攔 Shift＋數字")
 office.key(down, code: 125, named: true)
 office.key(down, code: 125, named: true)
 let highlightAfterDown = CandidatePanel.candidates.last?.highlight
@@ -617,19 +673,29 @@ ControllerTestHost.secureInput = true
 let ordinaryApp = secureKey() && !client.marked.isEmpty && CandidatePanel.hints.isEmpty && ShellStats.shared.secureNotices == 0
 secureScenario(nil)
 ControllerTestHost.secureInput = true
+let keysBeforeBypass = ShellStats.shared.keys
 let unknownClient = !secureKey() && client.marked.isEmpty && CandidatePanel.hints.isEmpty
-controller.inputControllerWillClose()
+// 同一次啟用期間，客戶端有可能到下一鍵才查得到。第一鍵不能耗掉提示機會。
+client.bundle = "com.apple.Terminal"
+let lateBundle = !secureKey() && CandidatePanel.hints == [notice] && CandidatePanel.hintShown == notice &&
+    !secureKey() && CandidatePanel.hints == [notice] && ShellStats.shared.secureNotices == 1 && client.marked.isEmpty
+let bypassNotCounted = ShellStats.shared.keys == keysBeforeBypass
 ControllerTestHost.secureInput = false
+let countedAfterRelease = secureKey() && ShellStats.shared.keys == keysBeforeBypass + 1
+controller.inputControllerWillClose()
 SecureInputPolicy.entryEnabled = entryEnabled
 let secureCases: [String: Bool] = ["composing": secureComposing, "shortcut_quiet": shortcutQuiet, "first_blocked": firstBlocked,
                                    "second_blocked": secondBlocked, "released": secureReleased, "blocked_again": blockedAgain,
                                    "hidden_on_leave": hiddenOnLeave, "once_per_activation": warnedPerActivation,
-                                   "own_entry_quiet": ownEntryQuiet, "ordinary_app": ordinaryApp, "unknown_client": unknownClient]
+                                   "own_entry_quiet": ownEntryQuiet, "ordinary_app": ordinaryApp, "unknown_client": unknownClient,
+                                   "late_bundle": lateBundle, "bypass_not_counted": bypassNotCounted,
+                                   "counted_after_release": countedAfterRelease]
 let secureOK = secureCases.values.allSatisfy { $0 }
 
-let passed = secureOK && capsOK && compositionOK && coldOK && englishHintOK && chineseHintOK && coldHintOK && nativeOK && floatingOK && officeOK &&
+let passed = previewDirect && previewQueued && secureOK && capsOK && compositionOK && coldOK && englishHintOK && chineseHintOK && coldHintOK && nativeOK && floatingOK && officeOK &&
     simplifiedSwitchOK && digitBeforeOK
-let output: [String: Any] = ["passed": passed, "secure_notice": secureOK, "secure_notice_cases": secureCases, "floating": floatingOK, "floating_cases": floatingResult,
+let output: [String: Any] = ["passed": passed, "preview_direct": previewDirect, "preview_queued": previewQueued,
+                          "secure_notice": secureOK, "secure_notice_cases": secureCases, "floating": floatingOK, "floating_cases": floatingResult,
                           "digit_before": digitBeforeOK, "digit_before_cases": digitCases,
                           "simplified_switch_composing": simplifiedSwitchOK, "simplified_switch_cases": simplifiedSwitchResult,
                           "symbol_menu_office": officeOK, "symbol_menu_cases": officeResult,

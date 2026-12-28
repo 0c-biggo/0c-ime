@@ -331,6 +331,18 @@ impl State {
         keys::simplified_hotkey(vk) && self.session.available() && self.session.simplified_hotkey()
     }
 
+    /// #156：鍵標屬於目前這頁，送給引擎的是該項目的 ID。未定位、換欄位或沒這個鍵標都照原鍵處理。
+    fn preview_selection(&mut self, ctx: Option<&ITfContext>, vk: u32, lparam: isize) -> Option<i64> {
+        let shown = self.shown.as_ref()?;
+        let m = &shown.message;
+        if !m.preview || !m.show || Some(&shown.ctx) != ctx || !keys::shift_down() || keys::modifier_down() {
+            return None;
+        }
+        let key = keys::number_row_key(vk, lparam)?;
+        let id = m.candidates.iter().find(|c| c.key.as_deref() == Some(key))?.id;
+        self.session.available().then_some(id)
+    }
+
     fn test_simplified_hotkey(&mut self, vk: u32) -> bool {
         let decision = self.simplified_hotkey(vk);
         self.hotkey_tested.record(vk, decision);
@@ -677,6 +689,7 @@ impl TextService_Impl {
             pages: snapshot.pages,
             columns: snapshot.columns,
             auto_listed: snapshot.auto_listed,
+            preview: snapshot.preview,
             kind: snapshot.candidate_kind.clone(),
             title: snapshot.candidate_title.clone(),
             suggestion: snapshot.suggestion.clone(),
@@ -1539,6 +1552,16 @@ impl TextService_Impl {
         toggle
     }
 
+    fn finish_key(&self, ctx: Option<&ITfContext>, vk: u32, lparam: isize, eaten: bool) -> BOOL {
+        if eaten {
+            click::key_eaten(vk, lparam);
+            self.state.borrow_mut().eaten.insert(vk);
+        } else {
+            self.pass_to_host(ctx, vk, lparam);
+        }
+        eaten.into()
+    }
+
     /// 按鍵交給程式之前要做的事。OnTestKeyDown 與 OnKeyDown 都要做：新版記事本不先問 OnTestKeyDown，其他宿主多半
     /// 只來 OnTestKeyDown；做過的第二次沒有作用。
     fn pass_to_host(&self, ctx: Option<&ITfContext>, vk: u32, lparam: isize) {
@@ -1849,6 +1872,10 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 zdebug!("OnTestKeyDown vk={} -> 切換簡體字", vk);
                 return Ok(true.into());
             }
+            // 非美式排列可能轉不成 ASCII，須在 commit_before_host_key 之前辨認，不能先送出組字。
+            if self.state.borrow_mut().preview_selection(pic.as_ref(), vk, lparam.0).is_some() {
+                return Ok(true.into());
+            }
             if self.commit_before_host_key(pic.as_ref(), vk, lparam.0, true) {
                 zdebug!("OnTestKeyDown vk={} -> 攔下重排", vk);
                 return Ok(true.into());
@@ -1933,6 +1960,13 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 self.state.borrow_mut().eaten.insert(vk);
                 return Ok(true.into());
             }
+            // 有些宿主直接送 OnKeyDown。兩個入口都依當前畫面的鍵標判斷，只在這裡選取一次。
+            let selection = self.state.borrow_mut().preview_selection(pic.as_ref(), vk, lparam.0);
+            if let Some(id) = selection {
+                let snapshot = self.state.borrow_mut().session.handle(json!({"type": "select", "index": id}));
+                let eaten = self.present(pic.as_ref(), &snapshot);
+                return Ok(self.finish_key(pic.as_ref(), vk, lparam.0, eaten));
+            }
             self.commit_before_host_key(pic.as_ref(), vk, lparam.0, false);
             self.learn_mode(vk);
             self.sync_caps(pic.as_ref(), vk);
@@ -1988,13 +2022,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 eaten = self.type_literal(pic.as_ref(), vk, lparam.0);
             }
             zdebug!("OnKeyDown vk={} handled={}", vk, eaten);
-            if eaten {
-                click::key_eaten(vk, lparam.0);
-                self.state.borrow_mut().eaten.insert(vk);
-            } else {
-                self.pass_to_host(pic.as_ref(), vk, lparam.0);
-            }
-            Ok(eaten.into())
+            Ok(self.finish_key(pic.as_ref(), vk, lparam.0, eaten))
         })
     }
 
