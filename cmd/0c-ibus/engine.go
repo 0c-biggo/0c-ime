@@ -276,6 +276,7 @@ type engine struct {
 	table     []string
 	tableAt   int
 	ids       []int // 目前候選頁的候選 ID
+	preview   bool
 	english   bool
 
 	unavailable bool // 頂列已經寫「無法使用」；下一次成功的快照改回來
@@ -316,6 +317,15 @@ func (e *engine) syncContext() {
 
 func (e *engine) emit(signal string, args ...interface{}) {
 	e.svc.signal(e.path, ifaceEngine+"."+signal, args...)
+}
+
+func (e *engine) previewID(keycode, state uint32) (int, bool) {
+	// IBus 用 evdev 鍵碼，數字列 1–0 是 2–11。只看實體鍵，避免把其他配置的 @ 當成 Shift＋2。
+	if !e.preview || state&(maskShift|modifiedMask|maskMod3|maskMod5|maskRelease) != maskShift ||
+		keycode < 2 || keycode > 11 || int(keycode-2) >= len(e.ids) {
+		return 0, false
+	}
+	return e.ids[keycode-2], true
 }
 
 func (e *engine) processKey(keyval, keycode, state uint32) bool {
@@ -383,7 +393,10 @@ func (e *engine) processKey(keyval, keycode, state uint32) bool {
 	key = styleKey(key, state&maskShift != 0, e.session.styleShiftSpace)
 	// 按著 Shift 的 ←→、Delete、Backspace：引擎回報支援時送 0.2.0 的新鍵名（#123）。
 	key = vocabKey(key, state&maskShift != 0, e.session.vocabKeys)
-	if key == "" {
+	req := proto.Request{Type: proto.Key, Key: key}
+	if id, ok := e.previewID(keycode, state); ok {
+		req = proto.Request{Type: proto.Select, Index: id}
+	} else if key == "" {
 		e.session.toggled = false // 交還應用程式的快捷鍵也算切換之後的操作（#90）
 		boundary := ""
 		switch {
@@ -409,7 +422,7 @@ func (e *engine) processKey(keyval, keycode, state uint32) bool {
 		return false
 	}
 	e.syncContext()
-	snap := e.session.key(key)
+	snap := e.session.handle(req)
 	if snap.reconnected || !snap.Handled || !snap.ok {
 		e.context.clear()
 	}
@@ -506,6 +519,7 @@ func (e *engine) finish(reason string) {
 	} else {
 		e.session.forgetDigit() // 失焦、點到別處：游標不一定還在剛打的數字後面（#337）
 	}
+	e.preview = false
 	e.preedit, e.preCursor, e.preSegs, e.preBell, e.ids = "", 0, nil, false, nil
 	e.clearPanel()
 	if reason == "disable" {
@@ -609,7 +623,11 @@ func (e *engine) render(snap snapshot) {
 	highlight := 0
 	if c := snap.candidates(); len(c) > 0 {
 		if snap.Candidates.Title != "" {
-			rest = snap.Candidates.Title
+			if snap.Candidates.Preview {
+				rest = joinAux(rest, snap.Candidates.Title)
+			} else {
+				rest = snap.Candidates.Title
+			}
 		}
 		if snap.Candidates.Pages > 1 {
 			page = strconv.Itoa(snap.Candidates.Page+1) + "/" + strconv.Itoa(snap.Candidates.Pages)
@@ -626,6 +644,7 @@ func (e *engine) render(snap snapshot) {
 		highlight = snap.Candidates.Highlight
 	}
 	e.ids = ids
+	e.preview = snap.Candidates != nil && snap.Candidates.Preview
 	e.auxRest = joinAux(rest, page)
 	aux := e.auxRest
 	if len(snap.Notices) > 0 {

@@ -142,6 +142,9 @@ pub struct UiMessage {
     /// 速成打完字自動列出的候選：空白鍵翻頁，方向鍵不選字。
     #[serde(default)]
     pub auto_listed: bool,
+    /// 注音組字預覽，方向鍵仍由組字區使用（#156）。
+    #[serde(default)]
+    pub preview: bool,
     #[serde(default)]
     pub kind: String,
     #[serde(default)]

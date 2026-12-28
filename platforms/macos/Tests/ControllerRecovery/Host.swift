@@ -64,7 +64,8 @@ final class ShellStats {
     static let shared = ShellStats()
     var floating: [(String?, Bool)] = []
     var secureNotices = 0
-    func noteKey() {}
+    var keys = 0
+    func noteKey() { keys += 1 }
     func noteActivate() {}
     func noteDeactivate() {}
     func noteFloating(bundle: String?, field: Bool) { floating.append((bundle, field)) }
@@ -106,6 +107,7 @@ enum ControllerTestHost {
 final class TextClient: IMKTextInput {
     var marked = ""
     var inserted: [String] = []
+    var onNextMarked: (() -> Void)?
     var markedLength: Int { marked.utf16.count }
     var insertedLength: Int { inserted.reduce(0) { $0 + $1.utf16.count } }
     func bundleIdentifier() -> String! { bundle }
@@ -125,5 +127,8 @@ final class TextClient: IMKTextInput {
     func windowLevel() -> Int32 { 0 }
     func setMarkedText(_ text: Any!, selectionRange: NSRange, replacementRange: NSRange) {
         marked = (text as? NSAttributedString)?.string ?? ""
+        let callback = onNextMarked
+        onNextMarked = nil
+        callback?()
     }
 }

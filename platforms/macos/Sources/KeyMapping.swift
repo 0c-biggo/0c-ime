@@ -4,6 +4,14 @@ enum KeyMapping {
     /// 數字鍵盤的數字與 . * + / - =（keyCode 與排列無關）；鍵盤 Enter（76）另外當 Enter。
     static let keypadCodes: Set<UInt16> = [65, 67, 69, 75, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
 
+    /// 主鍵盤 1 到 0 的實體鍵碼。輸入法看到的字元會隨鍵盤排列改變，不能拿標點判斷（#156）。
+    private static let numberRow: [UInt16: String] = [18: "1", 19: "2", 20: "3", 21: "4", 23: "5",
+                                                      22: "6", 26: "7", 28: "8", 25: "9", 29: "0"]
+    static func previewDigit(code: UInt16, modifiers: NSEvent.ModifierFlags) -> String? {
+        guard modifiers.intersection(.deviceIndependentFlagsMask) == .shift else { return nil }
+        return numberRow[code]
+    }
+
     /// 0.2.0 加詞與反悔鍵（#123）：只按著 Shift 時的 ←→、⌫、Fn＋⌫（鍵碼 117）。Mac 筆電沒有獨立的 Delete 鍵，
     /// 候選窗的反悔鍵是 Shift＋⌫。核心在沒有對應功能時把它們當成原本的鍵，外殼不必追蹤候選窗。
     static let vocabCodes: [UInt16: String] = [123: "ShiftLeft", 124: "ShiftRight", 51: "ShiftBackspace", 117: "ShiftDelete"]

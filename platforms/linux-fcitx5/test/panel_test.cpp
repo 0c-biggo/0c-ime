@@ -44,6 +44,27 @@ int main() {
     auto listPanel = zuin::panelAux(list, false);
     EXPECT(listPanel.up.empty() && listPanel.down == "修改「側刺」 · Tab 切換詞長　2/3");
 
+    auto preview = list;
+    preview.preview = true;
+    preview.candidateTitle = "Shift＋數字選字 · Esc 收起";
+    EXPECT(zuin::panelAux(preview, true).up == "[Tab] 側刺 → 冊次　Shift＋數字選字 · Esc 收起");
+    preview.suggestionRight = true;
+    EXPECT(zuin::panelAux(preview, false).down == "[→] 側刺 → 冊次　Shift＋數字選字 · Esc 收起　2/3");
+    preview.notices = {"已修改"};
+    EXPECT(zuin::panelAux(preview, false).down == "已修改　2/3");
+
+    zuin::PreviewKeys picks;
+    preview.candidates = {{12, "側"}, {17, "冊"}};
+    picks.update(preview);
+    EXPECT(picks.match(10, true) == 12 && picks.match(11, true) == 17);
+    EXPECT(picks.match(11, false) == -1 && picks.match(12, true) == -1 && picks.match(0, true) == -1);
+    preview.candidates.resize(10);
+    preview.candidates[9].first = 30;
+    picks.update(preview);
+    EXPECT(picks.match(19, true) == 30 && picks.match(20, true) == -1);
+    picks.update(list);
+    EXPECT(picks.match(10, true) == -1);
+
     // 沒有標題的候選照舊顯示提示；只有一頁時不顯示頁碼。
     auto plain = tab;
     plain.candidates = {{1, "側刺"}};

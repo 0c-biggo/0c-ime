@@ -255,6 +255,23 @@ def prefix_tests(lib, path, check):
     check(reused > rows // 4, f'typing reused only {reused} of {rows} rows')
     print(f'prefix cache: {calls} calls in {len(seqs)} sentences, same bits, {reused} of {rows} rows reused')
 
+    # 投影順序打亂且重複。不參與計分的最後一個投影改指向第 0 列，強制最後一層算完全部列作對照。
+    # 跨越注意力、矩陣乘法與 MLP 的分塊邊界，快取關閉、冷啟動及部分重用都要逐位元相同。
+    x = build_inputs([8] * 120, [(2, 1), (3, 2)], [[8, 10], [9, 11]])
+    L = x['ids'].shape[-1]
+    x['target_node'] = np.array([[0, 1], [2, 3]], np.int64)
+    for rows in (1, 7, 8, 9, 16, 17, 95, 96, 97):
+        x['proj_pos'] = np.array([L - 1, L - rows, L - 1, L - rows, L - 1], np.int64)
+        full = x['proj_pos'].copy()
+        full[-1] = 0
+        want = plain.score(dict(x, proj_pos=full)).view(np.uint32)
+        for q in [plain] + cached:
+            q.release_pages()
+            for _ in range(2):
+                got = q.score(x).view(np.uint32)
+                check(np.array_equal(got, want), f'last layer changed scores with {rows} output rows')
+        check(cached[1].prefix_info()[0] == 24, 'last layer did not preserve partial prefix reuse')
+
     # 輸入大多相同、但不能全部沿用的情況：沿用的話快取的列會算錯。
     base = typing(np.random.default_rng(5), 3)[-1]
     L = base['ids'].shape[-1]

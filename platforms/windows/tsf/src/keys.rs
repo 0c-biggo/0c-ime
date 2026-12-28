@@ -135,6 +135,22 @@ pub fn is_keypad(vk: u32) -> bool {
     (0x60..=0x6f).contains(&vk)
 }
 
+/// 主鍵盤數字列 1–0 的鍵標（#156）。依實體位置辨識，不依 Shift 後的字元。
+/// 只有宿主沒給掃描碼時才看數字虛擬鍵。保留 extended 位元以排除延伸鍵。
+pub fn number_row_key(vk: u32, lparam: isize) -> Option<&'static str> {
+    if is_keypad(vk) || vk == 0xe7 { // VK_PACKET 的掃描碼是 Unicode 字元
+        return None;
+    }
+    let scan = (lparam >> 16) & 0x1ff;
+    let index = match scan {
+        0x02..=0x0b => (scan - 0x02) as usize,
+        0 if (0x31..=0x39).contains(&vk) => (vk - 0x31) as usize,
+        0 if vk == 0x30 => 9,
+        _ => return None,
+    };
+    Some(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"][index])
+}
+
 /// 具名鍵加上 Shift：Shift+Tab 是獨立的 BackTab（組字中核心吃掉不動作，沒在組字時交還應用程式，#106）。
 /// `vocab` 為 true（引擎回報 vocab_keys；英文模式只有補字候選上的 Delete、Backspace，見 service 的 vocab_keys）時，Shift 加上
 /// ← → Delete Backspace 送 #123 的新鍵名：組字中標示要加入詞庫的範圍、候選窗的反悔鍵。
@@ -552,6 +568,19 @@ mod tests {
         assert!(!reposts_after_commit(VK_CONTROL.0 as u32, true, false, false), "Ctrl 本身");
         assert!(!reposts_after_commit(VK_LCONTROL.0 as u32, true, false, false), "左 Ctrl 本身");
         assert!(reposts_after_commit(VK_F5.0 as u32, true, false, false), "Ctrl+F5");
+    }
+
+    #[test]
+    fn number_row_uses_physical_keys_with_virtual_fallback() {
+        for (i, label) in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].iter().enumerate() {
+            let scan = (i as isize + 2) << 16;
+            assert_eq!(number_row_key(0x31, scan), Some(*label), "掃描碼優先");
+            assert_eq!(number_row_key(label.as_bytes()[0] as u32, 0), Some(*label));
+            assert_eq!(number_row_key(0x60 + i as u32, scan), None);
+        }
+        for (vk, scan) in [(0x61, 0x4f), (0x61, 0), (0x31, 0x4f), (0x31, 0x102), (0xe7, 2), (0x41, 0)] {
+            assert_eq!(number_row_key(vk, scan << 16), None);
+        }
     }
 
     #[test]

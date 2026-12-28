@@ -341,10 +341,11 @@ unsafe fn draw_prefix(hdc: HDC, x: i32, y: i32, font: HFONT, color: u32, prefix:
 
 /// 頁碼與按鍵說明。自動列出的候選（auto_listed）方向鍵不選字，只有空白鍵翻頁；只有一頁時空白照常打空白，不寫。
 fn page_line(m: &UiMessage, keys: &str) -> Vec<u16> {
-    let keys = match (m.auto_listed, m.pages > 1) {
-        (false, _) => keys,
-        (true, true) => "空白鍵翻頁",
-        (true, false) => "",
+    let keys = match (m.preview, m.auto_listed, m.pages > 1) {
+        (true, _, true) => "PgUp/PgDn 翻頁",
+        (_, true, true) => "空白鍵翻頁",
+        (false, false, _) => keys,
+        _ => "",
     };
     format!("{} / {}　{keys}", m.page, m.pages).trim_end().encode_utf16().collect()
 }
@@ -1247,6 +1248,14 @@ mod tests {
         assert_eq!(selected(&m), 0);
         m.auto_listed = false;
         assert_eq!(String::from_utf16(&lines(&m).last().unwrap().0).unwrap(), "1 / 3　← → 翻頁");
+    }
+
+    #[test]
+    fn preview_candidates_do_not_offer_arrow_navigation() {
+        let mut m = UiMessage { preview: true, page: 1, pages: 3, ..Default::default() };
+        assert_eq!(String::from_utf16(&page_line(&m, "方向鍵移動")).unwrap(), "1 / 3　PgUp/PgDn 翻頁");
+        m.pages = 1;
+        assert_eq!(String::from_utf16(&page_line(&m, "← → 翻頁")).unwrap(), "1 / 1");
     }
 
     #[test]

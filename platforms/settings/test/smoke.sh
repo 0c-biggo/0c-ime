@@ -94,10 +94,10 @@ launch() { # 場景 頁面 → 啟動設定程式（背景）；設定 APP_PID
 # 才陸續消失，正好跟下一個場景找視窗重疊。BadWindow 只代表這一輪沒查完，重查即可。其他錯誤（例如連不上畫面）
 # 回傳空的，由呼叫的人照常重試或判失敗。每次出錯都記在 $OUT/xdotool-errors.log，看得出實際多常發生、在哪個場景。
 # 給了行程編號就只找那個行程的視窗（_NET_WM_PID），不會把還沒消失的上一個視窗當成新的。
-app_windows() { # [行程編號]
-  local out i
+app_windows() { # [行程編號] [視窗標題規則，預設找設定主視窗]
+  local out i title=${2:-$TITLE}
   for i in $(seq 20); do
-    out=$(xdotool search --onlyvisible ${1:+--pid "$1"} --name "$TITLE" 2>/tmp/xdotool.err)
+    out=$(xdotool search --onlyvisible ${1:+--all --pid "$1"} --name "$title" 2>/tmp/xdotool.err)
     if [ -s /tmp/xdotool.err ]; then
       printf '%s %s %s\n' "$(date +%T.%N | cut -c1-12)" "$(ls -t /tmp/app-*.log 2>/dev/null | head -1)" "$(grep -m1 -E 'Major opcode|Error' /tmp/xdotool.err)" >> "$OUT/xdotool-errors.log"
     fi
@@ -220,6 +220,26 @@ printf '{"version":"0.1.0-dev.49","active":true}\n' > "$(base_of pending)/instal
 shoot pending overview
 shoot pending update
 
+# 輸入頁原生下拉選單（#163）：Esc 後視窗重新取得焦點，等背景重讀，再原地重開。
+# 舊版 WebKitGTK 即使選單已被重畫換掉，仍可能看見浮窗，要確認選取能真的存檔。
+new_home dropdown
+launch dropdown keyboard
+if window_up; then
+  ready
+  tabs $((NAV + 3))  # 標點寬度
+  xdotool key space; sleep 0.5
+  mark=$(calls_mark)
+  xdotool key Escape
+  calls_wait ready "$mark"
+  xdotool key space; sleep 0.5
+  import -window root "$OUT/dropdown-reopened.png"
+  # 選單消失時 ↓ 仍可直接改值，因此也確認 WebKitGTK 的彈出視窗還在。
+  check "Esc 後原地重開標點寬度，選單仍可見" test -n "$(app_windows "$APP_PID" "^$(basename "$SETTINGS_BIN")$")"
+  press Down Return
+  check "Esc 後重開標點寬度，選第二項可儲存" grep -q '"shift_symbol_halfwidth": true' "$(settings_of dropdown)"
+else bad "dropdown/keyboard 視窗沒有出現"; cat /tmp/app-dropdown-keyboard.log; fi
+stop_app
+
 # ---- 場景 F：真的引擎，補標點（Beta）預設關閉，鍵盤可開啟並再關閉 ----
 new_home live
 live_home=$(home_of live)
@@ -290,7 +310,7 @@ if window_up; then
   check "英文自動補字開關可改回 off" grep -q '"english_autocomplete": false' "$(settings_of live)"
 else bad "live/mode 視窗沒有出現"; cat /tmp/app-live-mode.log; fi
 stop_app
-# 「選字」：選字排列、整頁預覽、選字鍵、每頁候選數、選字方式、依前文選字 → 空白鍵選字、修改字詞的位置 → 選字後游標、中文補全、改字建議 → Esc。
+# 「選字」：選字排列、整頁預覽、選字鍵、每頁候選數、選字方式、依前文選字 → 空白鍵選字、修改字詞的位置 → 選字後游標、中文補全、改字建議 → Esc、自動候選。
 launch live candidates
 if window_up; then
   ready
@@ -327,6 +347,11 @@ if window_up; then
   import -window root "$OUT/esc-clear-off.png"
   press space
   check "Esc 清除整段組字開關可改回 on" grep -q '"esc_clear": true' "$(settings_of live)"
+  press Tab space
+  check "組字時自動顯示候選可開啟" grep -q '"auto_candidates": true' "$(settings_of live)"
+  import -window root "$OUT/auto-candidates-on.png"
+  press space
+  check "組字時自動顯示候選可關閉" grep -q '"auto_candidates": false' "$(settings_of live)"
 else bad "live/candidates 視窗沒有出現"; cat /tmp/app-live-candidates.log; fi
 # 單一實例：再啟動一次，不該多出視窗，也不該卡住。
 HOME=$live_home ZC_UPDATER=$UPDATE_BIN timeout 10 "$SETTINGS_BIN" --page update >/tmp/second.log 2>&1
@@ -503,13 +528,13 @@ if window_up; then
   check "Emoji 重新啟用後子選項可再次操作" toggle_value first_off
 else bad "toggles/keyboard 重新開啟失敗"; cat /tmp/app-toggles-keyboard.log; fi
 stop_app
-# 「打錯注音時提示」（#300，預設開）在「選字」的不打聲調後面（導覽後第 14 個）；空白鍵關閉、再開。
+# 「打錯注音時提示」（#300，預設開）在「選字」的不打聲調後面（導覽後第 15 個）；空白鍵關閉、再開。
 # 再下一項是「記住我選的字詞」（#297，預設開）；空白鍵關閉、再開。
-# 模糊音在「選字」最後：含整頁預覽在內，導覽後第 22 個。
+# 模糊音在「選字」最後：含整頁預覽在內，導覽後第 23 個。
 launch toggles candidates
 if window_up; then
   ready
-  tabs $((NAV + 14)); press space
+  tabs $((NAV + 15)); press space
   check "預設開啟的打錯注音時提示可以關閉，保留未知設定" toggle_value hint_off
   import -window root "$OUT/zhuyin-error-hint-off.png"
   press space
@@ -587,7 +612,7 @@ PY_ETEN
 launch eten candidates
 if window_up; then
   ready
-  tabs $((NAV + 13)); press space
+  tabs $((NAV + 14)); press space
   check "倚天 41 鍵可以開啟不打聲調，保留混打原值" bash -c "grep -q '\"toneless\": true' '$(settings_of eten)' && grep -q '\"keyboard_layout\": \"eten\"' '$(settings_of eten)' && grep -q '\"mixed_input\": true' '$(settings_of eten)'"
   import -window root "$OUT/eten-toneless-on.png"
   press space
@@ -754,12 +779,12 @@ sys.exit(0 if it.get('disabled') and it.get('disabled_reason')=='不打聲調時
 PY_TONELESS
 # 中英切換頁：混打反灰、寫「不打聲調時關閉」，附到「選字」改「不打聲調也能選字」的連結。
 shoot toneless mode
-# 「選字」頁：不打聲調排在其他選字項目之後、模糊音之前（導覽後第 13 個）；空白鍵關閉，混打的原值不動。
+# 「選字」頁：不打聲調排在其他選字項目之後、模糊音之前（導覽後第 14 個）；空白鍵關閉，混打的原值不動。
 launch toneless candidates
 if window_up; then
   ready
   import -window root "$OUT/toneless-candidates.png"
-  tabs $((NAV + 13)); press space
+  tabs $((NAV + 14)); press space
   check "不打聲調開關可關閉，保留混打原值" bash -c "grep -q '\"toneless\": false' '$(settings_of toneless)' && grep -q '\"mixed_input\": true' '$(settings_of toneless)'"
   import -window root "$OUT/toneless-off.png"
 else bad "toneless/candidates 視窗沒有出現"; cat /tmp/app-toneless-candidates.log; fi

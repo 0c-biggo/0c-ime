@@ -36,7 +36,7 @@ type phoneticUndo struct {
 // Cache negative results too: refresh runs multiple times per physical key.
 func (s *Session) refreshPhoneticHint() {
 	s.phonetic = nil
-	if s.english || s.private || s.paused || s.mixed.raw != "" || s.cursor != len(s.syls) || !s.comp.Empty() || s.cand != nil || len(s.syls) < 4 || len(s.path) == 0 {
+	if s.english || s.private || s.paused || s.mixed.raw != "" || s.cursor != len(s.syls) || !s.comp.Empty() || s.cand != nil && !s.cand.preview || len(s.syls) < 4 || len(s.path) == 0 {
 		return
 	}
 	var b strings.Builder

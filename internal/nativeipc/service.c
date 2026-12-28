@@ -163,6 +163,7 @@ static bool input_info(const zc_options *o, zc_ipc_info *out) {
         zc_ipc_info_set(out,"esc_clear",boolean(!o->esc_keep_composition)) &&
         zc_ipc_info_set(out,"space_selects",boolean(!o->space_inserts_space)) &&
         zc_ipc_info_set(out,"advance_after_select",boolean(o->advance_after_select)) &&
+        zc_ipc_info_set(out,"auto_candidates",boolean(o->auto_candidates)) &&
         zc_ipc_info_set(out,"chinese_completion",boolean(!o->chinese_completion_off)) &&
         zc_ipc_info_set(out,"right_accepts_rewrite",boolean(o->right_accepts_rewrite)) &&
         zc_ipc_info_set(out,"candidate_cursor",o->candidate_before_cursor ? "before" : "after") &&

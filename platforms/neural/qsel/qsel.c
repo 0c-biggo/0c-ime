@@ -1249,19 +1249,25 @@ static void dequant(const q4mat *w, int n0, int nr, float *panel) {
         for (int b = 0; b < kb; b += 2, q += 16, o += 32) {
             uint8x16_t v = vld1q_u8(q);
             uint8x16x2_t z = vzipq_u8(vandq_u8(v, vdupq_n_u8(15)), vshrq_n_u8(v, 4));
-            int8x16_t i0 = vsubq_s8(vreinterpretq_s8_u8(z.val[0]), vdupq_n_s8(8));
-            int8x16_t i1 = vsubq_s8(vreinterpretq_s8_u8(z.val[1]), vdupq_n_s8(8));
+            /* The upper bytes of binary16 {-8,...,7}. The low bytes are all zero.
+             * Widen exactly before applying the original fp32 scale. */
+            const uint8x16_t hi = {0xc8, 0xc7, 0xc6, 0xc5, 0xc4, 0xc2, 0xc0, 0xbc,
+                                    0x00, 0x3c, 0x40, 0x42, 0x44, 0x45, 0x46, 0x47};
+            uint8x16_t u0 = vqtbl1q_u8(hi, z.val[0]), u1 = vqtbl1q_u8(hi, z.val[1]);
+            uint8x16_t zero = vdupq_n_u8(0);
+            float16x8_t a0 = vreinterpretq_f16_u8(vzip1q_u8(zero, u0));
+            float16x8_t a1 = vreinterpretq_f16_u8(vzip2q_u8(zero, u0));
+            float16x8_t a2 = vreinterpretq_f16_u8(vzip1q_u8(zero, u1));
+            float16x8_t a3 = vreinterpretq_f16_u8(vzip2q_u8(zero, u1));
             float32x2_t sc = vld1_f32(s + b);
-            int16x8_t a0 = vmovl_s8(vget_low_s8(i0)), a1 = vmovl_high_s8(i0);
-            int16x8_t a2 = vmovl_s8(vget_low_s8(i1)), a3 = vmovl_high_s8(i1);
-            vst1q_f32(o + 0, vmulq_lane_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(a0))), sc, 0));
-            vst1q_f32(o + 4, vmulq_lane_f32(vcvtq_f32_s32(vmovl_high_s16(a0)), sc, 0));
-            vst1q_f32(o + 8, vmulq_lane_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(a1))), sc, 0));
-            vst1q_f32(o + 12, vmulq_lane_f32(vcvtq_f32_s32(vmovl_high_s16(a1)), sc, 0));
-            vst1q_f32(o + 16, vmulq_lane_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(a2))), sc, 1));
-            vst1q_f32(o + 20, vmulq_lane_f32(vcvtq_f32_s32(vmovl_high_s16(a2)), sc, 1));
-            vst1q_f32(o + 24, vmulq_lane_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(a3))), sc, 1));
-            vst1q_f32(o + 28, vmulq_lane_f32(vcvtq_f32_s32(vmovl_high_s16(a3)), sc, 1));
+            vst1q_f32(o + 0, vmulq_lane_f32(vcvt_f32_f16(vget_low_f16(a0)), sc, 0));
+            vst1q_f32(o + 4, vmulq_lane_f32(vcvt_f32_f16(vget_high_f16(a0)), sc, 0));
+            vst1q_f32(o + 8, vmulq_lane_f32(vcvt_f32_f16(vget_low_f16(a1)), sc, 0));
+            vst1q_f32(o + 12, vmulq_lane_f32(vcvt_f32_f16(vget_high_f16(a1)), sc, 0));
+            vst1q_f32(o + 16, vmulq_lane_f32(vcvt_f32_f16(vget_low_f16(a2)), sc, 1));
+            vst1q_f32(o + 20, vmulq_lane_f32(vcvt_f32_f16(vget_high_f16(a2)), sc, 1));
+            vst1q_f32(o + 24, vmulq_lane_f32(vcvt_f32_f16(vget_low_f16(a3)), sc, 1));
+            vst1q_f32(o + 28, vmulq_lane_f32(vcvt_f32_f16(vget_high_f16(a3)), sc, 1));
         }
 #else
         for (int b = 0; b < kb; b++, q += 8, o += 16) {
@@ -1302,7 +1308,7 @@ static void pack_x(const float *x, int ldx, int rows, int k, float *xt) {
 #if QSEL_NEON
 #define LANE(acc, x, v, l) acc = vfmaq_laneq_f32(acc, x, v, l)
 /* 8 weight rows x 8 activation rows: 16 accumulators, 8 weight vectors, 2 activation vectors */
-__attribute__((noinline)) static void kernel8(const float *w, int ldw, const float *xt, int k, float *c) {
+static inline __attribute__((always_inline)) void kernel8(const float *w, int ldw, const float *xt, int k, float *c) {
     float32x4_t z = vdupq_n_f32(0);
     float32x4_t a0 = z, a1 = z, a2 = z, a3 = z, a4 = z, a5 = z, a6 = z, a7 = z;
     float32x4_t b0 = z, b1 = z, b2 = z, b3 = z, b4 = z, b5 = z, b6 = z, b7 = z;
@@ -1331,7 +1337,7 @@ __attribute__((noinline)) static void kernel8(const float *w, int ldw, const flo
 }
 
 /* the same for the first 4 rows of a tile */
-__attribute__((noinline)) static void kernel4(const float *w, int ldw, const float *xt, int k, float *c) {
+static inline __attribute__((always_inline)) void kernel4(const float *w, int ldw, const float *xt, int k, float *c) {
     float32x4_t z = vdupq_n_f32(0);
     float32x4_t a0 = z, a1 = z, a2 = z, a3 = z, a4 = z, a5 = z, a6 = z, a7 = z;
     for (int p = 0; p < k; p += 4, w += 4) {
@@ -1835,6 +1841,16 @@ static void matmul(qsel_model *m, const scratch_t *s, int same, const float *x, 
     run(m, mm_task, &j, (n + ACC_NT - 1) / ACC_NT);
 }
 
+#if QSEL_NEON && !defined(QSEL_ACCELERATE)
+/* Share one dispatch across three independent projections of the same packed X.
+ * Model validation requires D % 32 == 0, so each has exactly D / NT tasks. */
+static void qkv_task(void *ctx, int t, int thread) {
+    mm_t *jobs = ctx;
+    int count = jobs[0].n / NT;
+    mm_task(jobs + t / count, t % count, thread);
+}
+#endif
+
 /* ---- attention ---- */
 
 typedef struct {
@@ -2226,17 +2242,17 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
         }
         rowptr[L] = n;
     }
+    /* 投影位置可能重複或未排序。前綴重用和最後一層的輸出都以最早的投影位置為界。 */
+    int first_proj = L;
+    for (int p = 0; p < P; p++)
+        if (in->proj_pos[p] < first_proj) first_proj = (int)in->proj_pos[p];
     /* [0, c) 列用上一次呼叫留下的 key、value（qsel_set_prefix_cache）；[0, keep) 列留給下一次。 */
     int c = 0, keep = 0;
     int64_t *ntok = NULL;
     uint8_t *nmask = NULL;
     int32_t *nreach = NULL;
     if (m->pc_max > 0) {
-        /* 從第一個投影位置開始就要重新算。候選樹的 KV 不必留到下一鍵。
-         * proj_pos 不保證排序，先找界線，再找遮罩允許的完整前綴。 */
-        int limit = m->pc_max;
-        for (int p = 0; p < P; p++)
-            if (in->proj_pos[p] < limit) limit = (int)in->proj_pos[p];
+        int limit = first_proj < m->pc_max ? first_proj : m->pc_max;
         keep = prefix_keep(limit, L, rowptr, cols);
         if (m->pc_rows > 0) {
             c = prefix_reuse(m, in, rowptr, cols);
@@ -2298,7 +2314,6 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
     /* 每一列的運算不因同一塊、同一段裡有哪些列而變，所以只算 [c, L) 列跟算全部 L 列，
      * 這些列得到的位元相同。 */
     att_t at = {m, q, k, v, hb, L, c, rowptr, cols, (float *)(ws + w.rowbuf)};
-    int att_tasks = m->heads * ((Lr + ATT_ROWS - 1) / ATT_ROWS);
     float *xc = x + (size_t)c * D, *hc = hb + (size_t)c * D;
     int half = hd / 2;
     for (int l = 0; l < m->layers; l++) {
@@ -2308,9 +2323,19 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
             for (int i = c; i < L; i++) layernorm(x + (size_t)i * D, ly->attn_norm, hb + (size_t)i * D, D, m->eps);
             ain = hc;
         }
+#if QSEL_NEON && !defined(QSEL_ACCELERATE)
+        pack_x(ain, D, Lr, D, s.xt);
+        mm_t jobs[3] = {
+            {ain, s.xt, Lr, D, &ly->wq, NULL, D, D, q + (size_t)c * D, D, 0, s.panels, s.kmax},
+            {ain, s.xt, Lr, D, &ly->wk, NULL, D, D, k + (size_t)c * D, D, 0, s.panels, s.kmax},
+            {ain, s.xt, Lr, D, &ly->wv, NULL, D, D, v + (size_t)c * D, D, 0, s.panels, s.kmax},
+        };
+        run(m, qkv_task, jobs, 3 * (D / NT));
+#else
         matmul(m, &s, REPACK, ain, D, Lr, &ly->wq, NULL, D, D, q + (size_t)c * D, D, 0);
         matmul(m, &s, SAME_X, ain, D, Lr, &ly->wk, NULL, D, D, k + (size_t)c * D, D, 0);
         matmul(m, &s, SAME_X, ain, D, Lr, &ly->wv, NULL, D, D, v + (size_t)c * D, D, 0);
+#endif
         rope(q + (size_t)c * D, Lr, D, hd, cs + (size_t)c * half, sn + (size_t)c * half);
         rope(k + (size_t)c * D, Lr, D, hd, cs + (size_t)c * half, sn + (size_t)c * half);
         for (int i = 0; i < c; i++) {
@@ -2323,13 +2348,21 @@ static int forward(qsel_model *m, const qsel_inputs *in, float *scores, float *p
             memcpy(r, k + (size_t)i * D, (size_t)D * 4);
             memcpy(r + D, v + (size_t)i * D, (size_t)D * 4);
         }
-        run(m, att_task, &at, att_tasks); /* 寫 hb 的 [c, L) 列 */
-        matmul(m, &s, REPACK, hc, D, Lr, &ly->wo, NULL, D, D, xc, D, 1);
-        for (int i = c; i < L; i++) layernorm(x + (size_t)i * D, ly->mlp_norm, hb + (size_t)i * D, D, m->eps);
+        /* 最後一層仍需要全部 K、V。算完並保存後，注意力輸出與 MLP 只影響各自的列，
+         * 投影不會讀取 [c, first_proj)，可以略過。前面的層仍要產生下一層用的全部列。 */
+        int first = l + 1 == m->layers ? first_proj : c;
+        int rows = L - first;
+        at.first = first;
+        int att_tasks = m->heads * ((rows + ATT_ROWS - 1) / ATT_ROWS);
+        run(m, att_task, &at, att_tasks); /* 寫 hb 的 [first, L) 列 */
+        matmul(m, &s, REPACK, hb + (size_t)first * D, D, rows, &ly->wo, NULL, D, D,
+               x + (size_t)first * D, D, 1);
+        for (int i = first; i < L; i++) layernorm(x + (size_t)i * D, ly->mlp_norm, hb + (size_t)i * D, D, m->eps);
         /* even chunks, so that no chunk of a few rows dequantizes the MLP once more */
-        int chunk = (Lr + (Lr + MLP_ROWS - 1) / MLP_ROWS - 1) / ((Lr + MLP_ROWS - 1) / MLP_ROWS);
+        int nchunks = (rows + MLP_ROWS - 1) / MLP_ROWS;
+        int chunk = (rows + nchunks - 1) / nchunks;
         chunk = (chunk + 7) / 8 * 8 < MLP_ROWS ? (chunk + 7) / 8 * 8 : MLP_ROWS;
-        for (int r0 = c; r0 < L; r0 += chunk) {
+        for (int r0 = first; r0 < L; r0 += chunk) {
             int nr = L - r0 < chunk ? L - r0 : chunk;
             matmul(m, &s, REPACK, hb + (size_t)r0 * D, D, nr, &ly->up, NULL, 2 * NI, D, up, 2 * NI, 0);
             for (int i = 0; i < nr; i++) {

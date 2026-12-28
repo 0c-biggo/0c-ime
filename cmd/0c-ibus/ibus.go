@@ -30,7 +30,9 @@ const (
 	maskLock    = 1 << 1 // Caps Lock
 	maskControl = 1 << 2
 	maskMod1    = 1 << 3 // Alt
+	maskMod3    = 1 << 5
 	maskMod4    = 1 << 6
+	maskMod5    = 1 << 7 // AltGr
 	maskSuper   = 1 << 26
 	maskHyper   = 1 << 27
 	maskMeta    = 1 << 28

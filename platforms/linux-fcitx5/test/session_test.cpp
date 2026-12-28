@@ -498,6 +498,25 @@ int main(int argc, char **argv) {
         CHECK(!s.key("Enter").commit.empty() && !s.digitPassed(), "送出組字後清掉");
     }
     {
+        // #156：Shift＋數字選當頁的候選，數字鍵仍能打聲調。
+        (void)!system((std::string("pkill -f '0c-server -socket ") + argv[1] + "'").c_str());
+        usleep(300 * 1000);
+        std::ofstream(home + "/settings.json") << R"({"auto_candidates":true,"selection":"statistical"})";
+        zuin::Session s(client, nullptr);
+        for (const auto *k : {"r", "u", "/"}) { s.key(k); }
+        auto snap = s.key("3");
+        CHECK(snap.ok && snap.candidates.size() >= 2 && snap.highlight == -1 && snap.candidateKeys.at(1) == "2" &&
+                  snap.candidateTitle.find("Shift") != std::string::npos, "預覽的鍵標、提示與反白");
+        const auto word = snap.candidates.at(1).second;
+        zuin::PreviewKeys picks;
+        picks.update(snap);
+        CHECK(picks.match(11, true) == snap.candidates.at(1).first, "Shift＋2 取得第二項 ID");
+        snap = s.handle({{"type", "select"}, {"index", picks.match(11, true)}});
+        CHECK(snap.text() == word && snap.candidates.empty() && snap.commit.empty(), "Shift＋2 選完收起候選");
+        for (const auto *k : {"j", "i", "3"}) { s.key(k); }
+        CHECK(s.key("Enter").commit == word + "我", "選取後可以繼續組句");
+    }
+    {
         // 模糊音 auto：設定只在 server 啟動時讀取，改成 auto 後重啟（設定檔 → server → 快照 → 外殼整條路）。
         // ㄘ 沒有精確的字、近音 ㄔ 讀得出來，auto 直接顯示「吃」並以已修正樣式標示；提交的文字等於畫面上的字。
         (void)!system((std::string("pkill -f '0c-server -socket ") + argv[1] + "'").c_str());

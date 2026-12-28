@@ -125,6 +125,7 @@ static bool input_options(console *c, field *obj, zc_options *out) {
         .space_inserts_space=enabled(obj,"SpaceInsertsSpace"),
         .advance_after_select=enabled(obj,"AdvanceAfterSelect"),
         .chinese_completion_off=enabled(obj,"ChineseCompletionOff"),
+        .auto_candidates=enabled(obj,"AutoCandidates"),
         .right_accepts_rewrite=enabled(obj,"RightAcceptsRewrite"),
         .ctrl_punct=enabled(obj,"CtrlPunct"),
         .shift_symbol_halfwidth=enabled(obj,"ShiftSymbolHalfwidth"),

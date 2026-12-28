@@ -46,8 +46,10 @@ struct Snapshot: Decodable {
         var stepKeys: Bool? = nil
         /// 速成打完字自動列出、還沒在選字：空白鍵翻頁，方向鍵照舊移動游標；highlight 是 -1 時不反白。
         var autoListed: Bool? = nil
+        /// 注音組字預覽，方向鍵仍由組字區使用（#156）。
+        var preview: Bool? = nil
         enum CodingKeys: String, CodingKey {
-            case items, page, pages, highlight, columns, kind, title
+            case items, page, pages, highlight, columns, kind, title, preview
             case stepKeys = "step_keys"
             case autoListed = "auto_listed"
         }
@@ -104,6 +106,12 @@ struct Snapshot: Decodable {
         guard let items = candidates?.items, index < items.count else { return "" }
         if let key = items[index].key { return key }
         return mode == "english" ? "" : String((index + 1) % 10)
+    }
+    /// 預覽的 Shift＋數字依面板鍵標選取，送引擎提供的 ID，翻頁後也一樣（#156）。
+    func previewSelection(_ digit: String) -> Request? {
+        guard let list = candidates, list.preview == true,
+              let index = list.items.indices.first(where: { candidateKey($0) == digit }) else { return nil }
+        return Request(type: "select", index: list.items[index].id)
     }
     /// 要顯示的提示文字（去掉空字串）。
     var visibleNotices: [String] { (notices ?? []).filter { !$0.isEmpty } }

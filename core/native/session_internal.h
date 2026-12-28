@@ -167,7 +167,7 @@ struct zc_session {
     bool root_choosing; // 按過空白，正在同碼的字裡選
     bool root_quick; // 列出的是行列的簡碼
     zc_syllable root_recalled; // 用 * 查到的字的碼，字送出後提示
-    bool passive_menu; // 收字後自動列出的候選，只接數字與翻頁鍵，其他鍵照常打字
+    bool passive_menu; // 組字時自動列出的候選，除選字與翻頁鍵外照常打字
     size_t split; // 多字詞後接單字清單的起點
     bool before;
     unsigned display_columns;

@@ -11,6 +11,10 @@ func TestAdvanceAfterSelectContractReportsPendingAndUnknownRuntime(t *testing.T)
 	testSelectionToggle(t, "advance-after-select", "advance_after_select", "選字後游標移到下一個字", "off")
 }
 
+func TestAutoCandidatesContractReportsPendingAndUnknownRuntime(t *testing.T) {
+	testSelectionToggle(t, "auto-candidates", "auto_candidates", "組字時自動顯示候選", "off")
+}
+
 func TestRightAcceptsRewriteContractReportsPendingAndUnknownRuntime(t *testing.T) {
 	testSelectionToggle(t, "right-accepts-rewrite", "right_accepts_rewrite", "→ 也接受改字建議", "off")
 }

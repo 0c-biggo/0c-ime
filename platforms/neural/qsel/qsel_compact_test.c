@@ -1,4 +1,5 @@
-/* 精簡檔（v3）的核心單元測試：把 qsel.c 整份編進來測內部函式。
+/* Q4 與精簡檔（v3）的核心單元測試：把 qsel.c 整份編進來測內部函式。
+ *   - Q4 解碼：所有高低半位元組組合、不同的區塊縮放與補零
  *   - binary16 解碼：65536 個位元型樣對照用 double 算的精確值（軟體版；有 F16C 時也測 F16C 版，兩者位元相同）
  *   - 活化量化：hi·256＋lo 還原為量化值，範圍與誤差
  *   - int16 點積（本機編譯的版本；AVX2 建置時是 AVX2 核）對 int64 參考逐位元相同：隨機、極端值、D 從 32 到 4096
@@ -66,6 +67,24 @@ static void check_half(void) {
            QSEL_NEON ? "NEON vcvt" : "software"
 #endif
     );
+}
+
+static void check_q4(void) {
+    enum { K = 64 };
+    uint8_t packed[NT * K / 2];
+    float scale[NT * K / 16], got[NT * K], want[NT * K];
+    q4mat w = {.q = packed, .s = scale, .n = NT, .k = K};
+    for (int i = 0; i < NT * K / 2; i++) packed[i] = (uint8_t)i;
+    for (int i = 0; i < NT * K / 16; i++) scale[i] = (float)i / 31;
+    for (int start = 0; start < NT; start++) {
+        memset(want, 0, sizeof want);
+        for (int i = start * K; i < NT * K; i++) {
+            int code = (packed[i / 2] >> (4 * (i % 2))) & 15;
+            want[i - start * K] = (float)(code - 8) * scale[i / 16];
+        }
+        dequant(&w, start, NT - start, got);
+        assert(memcmp(got, want, sizeof got) == 0);
+    }
 }
 
 static void check_quant(void) {
@@ -183,6 +202,7 @@ static void check_dot(void) {
 }
 
 int main(void) {
+    check_q4();
     check_half();
     check_quant();
     check_dot();

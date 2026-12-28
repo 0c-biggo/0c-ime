@@ -221,10 +221,7 @@
     }
     if (vocabEnabled() && page === 'overview') await vocab.refreshOverview();
     if (page === 'models') await models.refresh();
-    // 下拉選單展開、拖動時限或試按期間，背景更新不要換掉正在操作的節點。
-    if (!find.open && document.querySelector('.input-page:not([hidden]) .holding, .input-page:not([hidden]) select:focus')) {
-      inputRefreshPending = true;
-    } else render();
+    renderAfterRefresh();
     loadNotes(false);
   }
 
@@ -493,11 +490,20 @@
   // 被內建風格鎖住的項目的滑鼠提示（#318）。
   const LOCKED_TITLE = '修改時會自動複製成你自己的輸入習慣';
 
+  // WebKitGTK 彈出原生選單時會觸發 blur，select 仍是 activeElement，但不一定符合 :focus。
+  // 背景更新和 blur 後的補畫都要確認選單、拖動或試按操作已結束，才可換掉節點。
   let inputRefreshPending = false;
+  function renderAfterRefresh() {
+    if (!find.open && (document.activeElement?.matches('.input-page:not([hidden]) select') ||
+        document.querySelector('.input-page:not([hidden]) .holding'))) {
+      inputRefreshPending = true;
+    } else render();
+  }
+
   const inputControls = window.ZcInputControls({
     h, labels: VALUE, candidates: () => product.candidates,
     resume: () => {
-      if (inputRefreshPending) setTimeout(() => { if (inputRefreshPending) render(); });
+      if (inputRefreshPending) setTimeout(() => { if (inputRefreshPending) renderAfterRefresh(); });
     },
   });
 
@@ -627,7 +633,7 @@
     ]),
     candidates: inputPage('選字', product.candidateGroups || [
       { title: '候選窗', keys: ['candidate-layout', 'candidate-size', 'selection-keys', 'style-page-size'] },
-      { title: '選字與修改', keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'chinese-completion', 'right-accepts-rewrite', 'esc-clear'] },
+      { title: '選字與修改', keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'chinese-completion', 'right-accepts-rewrite', 'esc-clear', 'auto-candidates'] },
       { title: '聲調與學習', keys: ['toneless', 'zhuyin-error-hint', 'personal-learning'] },
       { title: '按鍵操作', keys: ['style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-candidate-navigation'] },
     ]),

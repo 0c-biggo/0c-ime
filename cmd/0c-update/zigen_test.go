@@ -221,7 +221,7 @@ func TestZigenContractDocuments(t *testing.T) {
 	if got := status["settings"].(map[string]any)["chinese_completion"]; got != true {
 		t.Errorf("中文補全預設值 = %v", got)
 	}
-	for _, key := range []string{"selection", "punctuation", "mixed_input", "toneless", "fuzzy", "right_accepts_rewrite"} {
+	for _, key := range []string{"selection", "punctuation", "mixed_input", "toneless", "fuzzy", "auto_candidates", "right_accepts_rewrite"} {
 		if _, has := status["settings"].(map[string]any)[key]; has {
 			t.Errorf("status 還有 %s", key)
 		}

@@ -72,7 +72,7 @@ final class ShellStats {
         changed()
     }
 
-    /// handle(_:client:) 收到的 keyDown（不含 Shift 等修飾鍵的 flagsChanged）。
+    /// handle(_:client:) 收到的 keyDown，排除安全輸入放行的按鍵與修飾鍵的 flagsChanged。
     func noteKey() {
         counts.keys += 1
         counts.keysSinceWake += 1
