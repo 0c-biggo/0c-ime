@@ -152,7 +152,14 @@ final class LingxiInputController: IMKInputController {
             floating.keyArrives(composing: snapshot?.composing == true)
         }
         Self.live.add(self)
-        guard !bypassSecureInput(client) else { return false }
+        guard !bypassSecureInput(client) else {
+            if event.type == .keyDown { explainSecureInput(client, modifiers: event.modifierFlags) }
+            return false
+        }
+        if secureWarned { // 安全輸入放掉了：提示還在畫面上就收掉
+            secureWarned = false
+            hint.orderOut(nil)
+        }
         if event.type == .flagsChanged { return handleFlags(event, client: client) }
         guard event.type == .keyDown else { return false }
         rightShift.otherKey()
@@ -296,6 +303,7 @@ final class LingxiInputController: IMKInputController {
     /// （macOS 27.2.1 實測），由 handle 補做一次。
     private func prepare(_ client: IMKTextInput?) {
         prepared = true
+        secureWarned = false
         floating.reset()
         compositionAnchor = nil
         dropQueued()
@@ -459,7 +467,7 @@ final class LingxiInputController: IMKInputController {
         pendingContext = nil
         lastCaret = nil
         panel.orderOut(nil)
-        hint.orderOut(nil)
+        if !secureWarned { hint.orderOut(nil) } // 接著打的鍵不能把安全輸入的提示收掉
         let text = snapshot?.text ?? ""
         snapshot = nil
         session.reset()
@@ -469,6 +477,21 @@ final class LingxiInputController: IMKInputController {
             rendering = false
         }
         return true
+    }
+
+    // 安全輸入的提示，每次切過來、或中間恢復過之後，只在第一個原樣交給 App 的鍵出現一次。
+    private var secureWarned = false
+
+    /// 終端機裡安全輸入開著，這個鍵原樣交給 App（bypassSecureInput）。不看是哪個鍵，也不讀 App 的文字，只問游標位置。
+    /// 只記提示出現的次數，不逐鍵計數：這時打的可能是密碼，次數會洩漏長度。
+    private func explainSecureInput(_ client: IMKTextInput, modifiers: NSEvent.ModifierFlags) {
+        guard modifiers.intersection([.command, .control, .option]).isEmpty else { return } // 快捷鍵本來就交給 App
+        guard !secureWarned else { return }
+        secureWarned = true
+        guard let bundle = client.bundleIdentifier(), !SecureInputPolicy.entryEnabled(bundle) else { return }
+        hint.level = panel.level
+        hint.showHint(SecureInputPolicy.notice, at: caretRect(client), for: 3)
+        ShellStats.shared.noteSecureInputNotice()
     }
 
     // 引擎啟動中：每 50ms 檢查一次，連上後依序重送；5 秒內都沒起來就放棄（按鍵遺失，記錄原因）。

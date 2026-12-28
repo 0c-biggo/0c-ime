@@ -46,8 +46,16 @@ func TestInputMethodStats(t *testing.T) {
 	if _, ok := secure["last_released_at"]; ok {
 		t.Fatal("missing release time stays missing")
 	}
+	if _, ok := secure["notices"]; ok {
+		t.Fatal("older shells have no notices")
+	}
 	if b, _ := json.Marshal(got); strings.Contains(string(b), "不該出現") {
 		t.Fatalf("only known secure input fields are copied: %s", b)
+	}
+	write(`{"schema":1,"keys":1,"secure_input":{"stuck":0,"warnings":0,"notices":3,"last_notice_at":"2026-12-01T10:00:00Z"}}`)
+	secure, _ = inputMethodStats(base)["secure_input"].(map[string]any)
+	if secure["notices"] != 3 || secure["last_notice_at"] != "2026-12-01T10:00:00Z" {
+		t.Fatalf("secure input notices: %#v", secure)
 	}
 	if _, ok := got["main_thread_stalls"]; ok {
 		t.Fatal("older shells have no main_thread_stalls")

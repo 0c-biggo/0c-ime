@@ -27,15 +27,23 @@ class IMKInputController: NSObject {
     func hidePalettes() {}
     func inputControllerWillClose() {}
 }
+/// 蓋過 Carbon 的同名函式：控制器測試不看這台電腦當下的安全輸入狀態，由測試自己開關。
+func IsSecureEventInputEnabled() -> Bool { ControllerTestHost.secureInput }
 final class CandidatePanel {
     static var hints: [String] = []
+    /// 游標旁還沒收掉的提示。
+    static var hintShown: String?
+    private var hinting = false
     var choose: ((Int) -> Void)?
     var level = NSWindow.Level.popUpMenu
     /// 目前畫著的快照；收起時是 nil。
     static var shown: Snapshot?
     /// 最近一次畫出的面板：測試用它的 choose 當作滑鼠點選。
     static weak var current: CandidatePanel?
-    func orderOut(_ sender: Any?) { Self.shown = nil }
+    func orderOut(_ sender: Any?) {
+        Self.shown = nil
+        if hinting { hinting = false; Self.hintShown = nil }
+    }
     static var compositions: [String] = []
     /// 每次畫出的候選頁與反白（#283）：看方向鍵有沒有真的進到候選窗。
     static var candidates: [(page: Int, highlight: Int)] = []
@@ -45,16 +53,22 @@ final class CandidatePanel {
         if composition { Self.compositions.append(snapshot.text) }
         if let list = snapshot.candidates { Self.candidates.append((list.page, list.highlight)) }
     }
-    func showHint(_ text: String, at: NSRect, for duration: TimeInterval = 1) { Self.hints.append(text) }
+    func showHint(_ text: String, at: NSRect, for duration: TimeInterval = 1) {
+        Self.hints.append(text)
+        Self.hintShown = text
+        hinting = true
+    }
 }
 final class RetireMonitor { static let shared = RetireMonitor(); func noteKey() {} }
 final class ShellStats {
     static let shared = ShellStats()
     var floating: [(String?, Bool)] = []
+    var secureNotices = 0
     func noteKey() {}
     func noteActivate() {}
     func noteDeactivate() {}
     func noteFloating(bundle: String?, field: Bool) { floating.append((bundle, field)) }
+    func noteSecureInputNotice() { secureNotices += 1 }
     func mark() -> TimeInterval { 0 }
     func noteStall(_ source: String, since: TimeInterval) {}
 }
@@ -84,6 +98,7 @@ final class UpdateAgentMonitor {
 }
 enum ControllerTestHost {
     static var socketPath = CommandLine.arguments[1]
+    static var secureInput = false
     static func session(inputAllowed: @escaping () -> Bool) -> EngineSession {
         EngineSession(connection: EngineConnection(path: socketPath), inputAllowed: inputAllowed)
     }
@@ -93,9 +108,10 @@ final class TextClient: IMKTextInput {
     var inserted: [String] = []
     var markedLength: Int { marked.utf16.count }
     var insertedLength: Int { inserted.reduce(0) { $0 + $1.utf16.count } }
-    func bundleIdentifier() -> String! { "test.controller" }
+    func bundleIdentifier() -> String! { bundle }
     /// 外殼要求固定的鍵盤排列。
     var layouts: [String] = []
+    var bundle: String? = "test.controller"
     func overrideKeyboard(withKeyboardNamed: String!) { layouts.append(withKeyboardNamed) }
     func insertText(_ text: Any!, replacementRange: NSRange) {
         inserted.append((text as? String) ?? (text as? NSAttributedString)?.string ?? "")

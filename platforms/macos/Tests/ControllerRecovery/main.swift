@@ -568,9 +568,68 @@ digitCases = ["after_digit": afterDigit, "composing": composingKey, "after_click
               "selection": withSelection, "unreadable": unreadable, "caps_english": capsEnglish, "caps_not_read": capsNotRead,
               "shift_not_read": shiftNotRead, "shift_back_read": shiftBackRead, "reads": caret.reads]
 
-let passed = capsOK && compositionOK && coldOK && englishHintOK && chineseHintOK && coldHintOK && nativeOK && floatingOK && officeOK &&
+// 終端機裡安全輸入開著時按鍵原樣交給 App（#30）。每次切過來的第一個被擋的鍵在游標旁說明原因，之後的鍵不重複、也不收掉它；
+// 放掉後照常組字並收掉提示。次數一次提示記一次，不逐鍵計數（可能是密碼）。使用者自己開著終端機的「安全鍵盤輸入」時不提示。
+ControllerTestHost.socketPath = CommandLine.arguments[1]
+let entryEnabled = SecureInputPolicy.entryEnabled
+SecureInputPolicy.entryEnabled = { _ in false }
+func secureKey(_ modifiers: NSEvent.ModifierFlags = []) -> Bool {
+    let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                                 context: nil, characters: "5", charactersIgnoringModifiers: "5", isARepeat: false, keyCode: 23)!
+    return controller.handle(event, client: client)
+}
+func secureScenario(_ bundle: String?) {
+    controller.inputControllerWillClose()
+    ControllerTestHost.secureInput = false
+    client = TextClient()
+    client.bundle = bundle
+    controller = LingxiInputController(client: client)
+    controller.activateServer(client)
+    CandidatePanel.hints = []
+    CandidatePanel.hintShown = nil
+    ShellStats.shared.secureNotices = 0
+}
+let notice = SecureInputPolicy.notice
+secureScenario("com.apple.Terminal")
+let secureComposing = secureKey() && !client.marked.isEmpty
+let secureVisible = client.marked
+ControllerTestHost.secureInput = true
+let shortcutQuiet = !secureKey(.command) && CandidatePanel.hints.isEmpty && ShellStats.shared.secureNotices == 0 &&
+    client.inserted == [secureVisible]
+let firstBlocked = !secureKey() && CandidatePanel.hints == [notice] && CandidatePanel.hintShown == notice
+let secondBlocked = !secureKey() && CandidatePanel.hints == [notice] && CandidatePanel.hintShown == notice &&
+    ShellStats.shared.secureNotices == 1 && client.inserted == [secureVisible] && client.marked.isEmpty
+ControllerTestHost.secureInput = false
+let secureReleased = secureKey() && !client.marked.isEmpty && CandidatePanel.hintShown == nil
+ControllerTestHost.secureInput = true
+let blockedAgain = !secureKey() && CandidatePanel.hints == [notice, notice]
+controller.deactivateServer(client)
+let hiddenOnLeave = CandidatePanel.hintShown == nil
+controller.activateServer(client)
+let warnedPerActivation = !secureKey() && CandidatePanel.hints == [notice, notice, notice]
+secureScenario("com.apple.Terminal")
+SecureInputPolicy.entryEnabled = { $0 == "com.apple.Terminal" }
+ControllerTestHost.secureInput = true
+let ownEntryQuiet = !secureKey() && CandidatePanel.hints.isEmpty && ShellStats.shared.secureNotices == 0
+SecureInputPolicy.entryEnabled = { _ in false }
+secureScenario("com.apple.TextEdit") // 一般 App 不受別的程式的安全輸入影響（#71）
+ControllerTestHost.secureInput = true
+let ordinaryApp = secureKey() && !client.marked.isEmpty && CandidatePanel.hints.isEmpty && ShellStats.shared.secureNotices == 0
+secureScenario(nil)
+ControllerTestHost.secureInput = true
+let unknownClient = !secureKey() && client.marked.isEmpty && CandidatePanel.hints.isEmpty
+controller.inputControllerWillClose()
+ControllerTestHost.secureInput = false
+SecureInputPolicy.entryEnabled = entryEnabled
+let secureCases: [String: Bool] = ["composing": secureComposing, "shortcut_quiet": shortcutQuiet, "first_blocked": firstBlocked,
+                                   "second_blocked": secondBlocked, "released": secureReleased, "blocked_again": blockedAgain,
+                                   "hidden_on_leave": hiddenOnLeave, "once_per_activation": warnedPerActivation,
+                                   "own_entry_quiet": ownEntryQuiet, "ordinary_app": ordinaryApp, "unknown_client": unknownClient]
+let secureOK = secureCases.values.allSatisfy { $0 }
+
+let passed = secureOK && capsOK && compositionOK && coldOK && englishHintOK && chineseHintOK && coldHintOK && nativeOK && floatingOK && officeOK &&
     simplifiedSwitchOK && digitBeforeOK
-let output: [String: Any] = ["passed": passed, "floating": floatingOK, "floating_cases": floatingResult,
+let output: [String: Any] = ["passed": passed, "secure_notice": secureOK, "secure_notice_cases": secureCases, "floating": floatingOK, "floating_cases": floatingResult,
                           "digit_before": digitBeforeOK, "digit_before_cases": digitCases,
                           "simplified_switch_composing": simplifiedSwitchOK, "simplified_switch_cases": simplifiedSwitchResult,
                           "symbol_menu_office": officeOK, "symbol_menu_cases": officeResult,
