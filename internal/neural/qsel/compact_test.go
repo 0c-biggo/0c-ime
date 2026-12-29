@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"math/rand"
+	"sort"
 	"testing"
 )
 
@@ -30,10 +31,9 @@ func refHalf(f float32) (uint16, bool) {
 	if math.Signbit(float64(f)) {
 		sign = 0x8000
 	}
-	lo := uint16(0)
-	for lo < 0x7bff && halfValue(lo+1) <= a { // 最多 31744 步，測試用
-		lo++
-	}
+	// halfValue 遞增，二分搜尋不大於 a 的最大值。逐一往上找在沒有硬體浮點的
+	// i386（GO386=softfloat）要跑 8 分鐘以上，會碰到 go test 的 10 分鐘上限。
+	lo := uint16(sort.Search(0x7bff, func(i int) bool { return halfValue(uint16(i)+1) > a }))
 	hi := lo + 1
 	dl, dh := a-halfValue(lo), halfValue(hi)-a
 	switch {
