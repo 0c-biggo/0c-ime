@@ -11,6 +11,7 @@ typedef struct {
     zc_syllable *left; // 連續中文，尾端多留一格試讀
     size_t n;
     bool number_before, digit_before, ascii_before, malformed_number;
+    bool domain_before; // 接回游標前的字面文字後，待定按鍵位於網域中
 } mixed_context;
 
 typedef enum { AUTO, AS_TYPED, PHONETIC } mixed_choice;
@@ -24,6 +25,8 @@ bool mixed_tone_digit(zc_layout layout, char key);
 enum { MIXED_KEY_CAP=3*2+2 };
 typedef enum { RETYPE_MANUAL, RETYPE_AUTO, RETYPE_SPLIT } mixed_retype;
 bool mixed_retyped_reading(mixed_context ctx, const char *keys, mixed_retype mode, zc_syllable *out);
+bool mixed_domain(const char *raw);
+bool mixed_eten_equals(zc_layout layout, const char *raw);
 bool mixed_show_phonetic(mixed_context ctx, const char *raw, mixed_choice choice, zc_syllable *out);
 // 刻意保留的英文與數字不自動改錯。
 typedef enum { MIXED_NO_MATCH, MIXED_KEEP, MIXED_RESOLVED } mixed_tone_result;

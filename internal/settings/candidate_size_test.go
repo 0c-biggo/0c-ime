@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -114,6 +115,70 @@ func TestCandidateSizeItemOnlyOnMacAndWindows(t *testing.T) {
 	for _, key := range profileKeys {
 		if key == "candidate-size" {
 			t.Fatal("候選字大小不屬於輸入習慣風格")
+		}
+	}
+}
+
+// #474：「多排的排數」預設兩排，舊設定檔沒有欄位時也是；讀不懂的值退回兩排並保留原文。
+func TestCandidateRowsDefaultsAndPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	for _, tc := range []struct{ raw, want string }{{"", "2"}, {`"4"`, "4"}, {`"6"`, "6"}, {`"3"`, "2"}, {"4", "2"}} {
+		body := `{"schema":1,"candidate_layout":"grid"`
+		if tc.raw != "" {
+			body += `,"candidate_rows":` + tc.raw
+		}
+		if err := os.WriteFile(path, []byte(body+"}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if err != nil || s.CandidateRows != tc.want || s.ReadOnly() {
+			t.Fatalf("%s：%+v %v", tc.raw, s, err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		if tc.raw == "" {
+			tc.raw = `"2"`
+		}
+		if b, _ := os.ReadFile(path); !strings.Contains(string(b), `"candidate_rows": `+tc.raw) {
+			t.Fatalf("存檔：%s", b)
+		}
+	}
+	s := Default()
+	err := s.Set("candidate-rows", "6")
+	if !CandidateSizeSetting(runtime.GOOS) {
+		if se, ok := err.(*SetError); !ok || se.Code != CodeUnknownKey {
+			t.Fatalf("這個平台沒有這一項：%v", err)
+		}
+	} else if err != nil || s.CandidateRows != "6" || s.Set("candidate-rows", "3") == nil {
+		t.Fatalf("六排：%+v %v", s, err)
+	}
+}
+
+// 不是多排、候選窗的 Tab 也不展開多排時停用，原因指向選字排列；不屬於輸入習慣風格。
+func TestCandidateRowsItem(t *testing.T) {
+	find := func(s Settings, goos string) *Item {
+		for _, it := range s.itemsOn(goos) {
+			if it.Key == "candidate-rows" {
+				return &it
+			}
+		}
+		return nil
+	}
+	if find(Default(), "linux") != nil || slices.Contains(profileKeys, "candidate-rows") {
+		t.Fatal("Linux 與輸入習慣風格都沒有這一項")
+	}
+	for _, goos := range []string{"darwin", "windows"} {
+		s := Default()
+		s.CandidateRows = "4"
+		it := find(s, goos)
+		if it == nil || it.Value != "4" || it.Default != "2" || it.ValueLabels["6"] != "六排" ||
+			!it.Disabled || it.DisabledBy != "candidate-layout" {
+			t.Fatalf("%s 直排：%+v", goos, it)
+		}
+		s.CandidateLayout = "grid"
+		if it = find(s, goos); it.Disabled || it.Locked {
+			t.Fatalf("%s 多排：%+v", goos, it)
 		}
 	}
 }

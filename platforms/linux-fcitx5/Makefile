@@ -34,7 +34,7 @@ ENGINE_SRC := src/engine.cpp
 
 all: $(BUILD)/lib$(ID).so
 
-$(BUILD)/lib$(ID).so: $(CLIENT_SRC) $(ENGINE_SRC) src/*.h $(ROOT)/internal/product/product.h
+$(BUILD)/lib$(ID).so: $(CLIENT_SRC) $(ENGINE_SRC) src/*.h $(ROOT)/internal/product/product.h $(ROOT)/cmd/0c-server/native/x11_caps.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(ZC_CPPFLAGS) $(CPPFLAGS) $(ZC_CXXFLAGS) $(CXXFLAGS) $$(pkg-config --cflags $(FCITX)) -shared $(LDFLAGS) -o $@ $(CLIENT_SRC) $(ENGINE_SRC) $$(pkg-config --libs $(FCITX))
 

@@ -74,3 +74,64 @@ func TestCapsLockEnglishDefaultsOffAndPersists(t *testing.T) {
 	}
 	t.Fatal("設定程式看不到 Caps Lock 的開關")
 }
+
+// #477 解除系統鎖定是獨立的偏好，不能因更換輸入習慣而開啟，也不改變 #173。
+func TestCapsLockOffOnZhuyin(t *testing.T) {
+	const key = "caps-lock-off-on-zhuyin"
+	path := filepath.Join(t.TempDir(), FileName)
+	s, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := s.Value(key); !ok || v != "off" {
+		t.Fatalf("新安裝應預設關閉，得到 %q", v)
+	}
+	before := s.ProfileFingerprint()
+	for _, value := range []string{"on", "off"} {
+		if err := s.Set(key, value); err != nil {
+			t.Fatal(err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		s, err = Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s.Value(key); got != value || s.ProfileFingerprint() != before || s.CapsLockEnglish {
+			t.Fatalf("重讀得到 %q 或改動了輸入習慣", got)
+		}
+	}
+	if err := os.WriteFile(path, []byte(`{"schema":1,"caps_lock_english":true,"caps_lock_off_on_zhuyin":"future"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Value(key); got != "off" || !s.CapsLockEnglish {
+		t.Fatalf("不認得的值應用關閉，保留舊的英文開關，得到 %q", got)
+	}
+	if err := Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), `"caps_lock_off_on_zhuyin": "future"`) {
+		t.Fatalf("未知值未保留：%s %v", b, err)
+	}
+}
+
+func TestCapsLockOffOnZhuyinNeedsShiftOnlyOnMac(t *testing.T) {
+	s := Default()
+	s.ToggleKey = ToggleNone
+	const key = "caps-lock-off-on-zhuyin"
+	for _, platform := range []string{"linux", "windows", "darwin"} {
+		reason := s.disabledReasonOn(platform, key)
+		if (reason != "") != (platform == "darwin") || reason != "" && disabledBy(reason) != "toggle-key" {
+			t.Errorf("%s 不用 Shift 的停用原因 %q", platform, reason)
+		}
+	}
+	s.ToggleKey = ToggleLeft
+	if reason := s.disabledReasonOn("darwin", key); reason != "" {
+		t.Errorf("macOS 可使用左 Shift 時不應停用：%s", reason)
+	}
+}

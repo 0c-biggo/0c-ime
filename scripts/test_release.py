@@ -413,11 +413,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("<title>靈犀注音 0.2.0</title>", text)
 
     def test_macos_pkg_pages_do_not_ask_upgraders_to_log_out(self):
-        # #170：安裝時已結束舊的輸入法程式，升級不必登出；第一次安裝找不到輸入來源時才請使用者重新登入。
+        # #170：一般升級不必登出。#469 移除後重裝時，系統設定已加入，選單列仍可能缺項。
         self.assertIn("不必登出", package_macos_pkg.welcome("0.2.0"))
         self.assertIn("從舊版升級時不必登出", package_macos_pkg.conclusion())
         self.assertNotIn("登出再登入後全面生效", package_macos_pkg.conclusion())
         self.assertIn("登出目前帳號再重新登入", package_macos_pkg.conclusion())
+
+    def test_macos_pkg_reinstall_missing_menu_item(self):
+        note = next((line for line in package_macos_pkg.conclusion().splitlines() if "移除後重新安裝" in line), "")
+        for text in ("系統設定", "靈犀注音", "選單列", "儲存工作", "登出再登入"):
+            self.assertIn(text, note)
+        self.assertNotIn("重新加入", note)
 
     def test_macos_zigen_packages_name_only_themselves(self):
         # #433 兩套可以裝在同一台：安裝檔的識別碼、檢查的 App、更新工具與說明都不能指到靈犀注音。

@@ -668,9 +668,12 @@ int main(int argc, char **argv) {
         zuin::Session s(client, nullptr);
         s.handle({{"type", "cancel"}});
         CHECK(!s.capsLockEnglish(true) && !s.capsNeedsSync(true, true), "預設不應回報 caps_lock_english");
+        auto ok = [] { return true; };
+        auto failed = [] { return false; };
+        CHECK(s.toggle().english && !s.clearCapsAfterSwitch(s.toggle(), ok), "預設保留大寫鎖定");
         (void)!system((std::string("pkill -f '0c-server -socket ") + argv[1] + "'").c_str());
         usleep(300 * 1000);
-        std::ofstream(home + "/settings.json") << R"({"caps_lock_english":true})";
+        std::ofstream(home + "/settings.json") << R"({"caps_lock_english":true,"caps_lock_off_on_zhuyin":true})";
         // 設定程式打開這一項、引擎重啟後，Caps Lock 鍵本身（spawn=false）以 health 重新確認，不用 open 的舊快取。
         CHECK(s.capsLockEnglish(false), "引擎重啟後 Caps Lock 鍵應重新確認到 caps_lock_english");
         CHECK(s.capsLockEnglish(true), "設定開啟後重開的 session 應回報 caps_lock_english");
@@ -682,6 +685,18 @@ int main(int argc, char **argv) {
         CHECK(!s.key("A").handled, "暫時英文的 A 交給應用程式");
         snap = s.capsLock(false);
         CHECK(!snap.english && !snap.capsLock && !s.english(), "關 Caps Lock 應回到注音");
+        // #477：以 XKB 操作的回傳值測中英切換，實際操作另在隔離 Xvfb 驗證。
+        CHECK(!s.clearCapsAfterSwitch(s.toggle(), ok) && s.english(), "切到英文不應解鎖");
+        s.capsLock(true);
+        CHECK(!s.clearCapsAfterSwitch(s.toggle(), failed) && s.capsNeedsSync(false, true), "XKB 失敗不能假裝解除");
+        s.capsLock(false);
+        s.capsLock(true);
+        CHECK(s.clearCapsAfterSwitch(s.toggle(), ok) && !s.english() && !s.capsNeedsSync(false, true), "暫時英文切回注音要同步解除");
+        CHECK(!s.clearCapsAfterSwitch(s.activate(), ok), "取得焦點不能解除");
+        auto selected = s.activate(true);
+        CHECK(s.clearCapsAfterSwitch(selected, ok), "主動選用靈犀且目標注音");
+        selected.reconnected = true;
+        CHECK(!s.clearCapsAfterSwitch(selected, ok), "重連回覆不能解除");
         // 連線還在時 Caps Lock 鍵沿用 open 的值、不問引擎：引擎暫停（SIGSTOP）時問 health 會逾時而回 false。
         CHECK(client.alive(), "連線還在");
         (void)!system((std::string("pkill -STOP -f '[0]c-server -socket ") + argv[1] + "'").c_str());
@@ -784,14 +799,15 @@ int main(int argc, char **argv) {
         // activate 立刻回報共用的英文模式（#115），不必等第一個按鍵。
         (void)!system((std::string("pkill -f '0c-server -socket ") + argv[1] + "'").c_str());
         usleep(300 * 1000);
-        std::ofstream(home + "/settings.json") << R"({"toggle_key":"left","mode_memory":"shared"})";
+        std::ofstream(home + "/settings.json") << R"({"toggle_key":"left","mode_memory":"shared","caps_lock_off_on_zhuyin":true})";
         keys = s.shiftKeys();
         CHECK(keys.left && !keys.right, "toggle-key=left：左=%d 右=%d", keys.left, keys.right);
         zuin::Session a(client, nullptr), b(client, nullptr);
         CHECK(!b.activate().english, "共用模式一開始是注音");
         CHECK(a.toggle().english, "第一個輸入框切到英文");
-        auto snap = b.activate();
+        auto snap = b.activate(true);
         CHECK(snap.ok && snap.english && b.english(), "共用模式換輸入框應立刻是英文");
+        CHECK(!b.clearCapsAfterSwitch(snap, [] { return true; }), "目標是共用英文不能解除");
         CHECK(b.toggle().ok && !b.english(), "第二個輸入框切回注音");
         snap = a.activate();
         CHECK(snap.ok && !snap.english && !a.english(), "回到第一個輸入框也跟著是注音");
@@ -808,7 +824,7 @@ int main(int argc, char **argv) {
         // #160：開始時是英文（native）。新的輸入框一取得焦點就是英文；切到注音後換輸入框回到英文。
         (void)!system((std::string("pkill -f '0c-server -socket ") + argv[1] + "'").c_str());
         usleep(300 * 1000);
-        std::ofstream(home + "/settings.json") << R"({"mode_memory":"native","start_mode":"english"})";
+        std::ofstream(home + "/settings.json") << R"({"mode_memory":"native","start_mode":"english","caps_lock_english":true,"caps_lock_off_on_zhuyin":true})";
         zuin::Session e(client, nullptr), f(client, nullptr);
         snap = e.key("t");
         CHECK(snap.ok && !snap.handled && snap.english && e.english(), "開始時英文：第一個按鍵就是英文、交還應用程式");
@@ -818,6 +834,19 @@ int main(int argc, char **argv) {
         snap = e.activate();
         CHECK(snap.ok && snap.english && e.english(), "native：換輸入框回到開始時的英文");
         CHECK(!f.activate().ok && f.english(), "已經是開始時的模式就不送請求");
+        // #477：首次聚焦時尚未連線，第一鍵右 Shift 才查設定、建立 session 並切回注音。
+        {
+            zuin::Client fresh(argv[1], wrapper);
+            zuin::Session cold(fresh);
+            CHECK(!cold.activate().ok && !fresh.connected(), "聚焦不啟動引擎");
+            CHECK(cold.shiftKeys().right && !cold.english(), "外殼還不知道開始時是英文");
+            auto ok = [] { return true; };
+            CHECK(cold.clearCapsAfterSwitch(cold.toggle(), ok), "第一鍵切回注音應解鎖");
+            CHECK(!cold.capsNeedsSync(false, true) && cold.key("s").text() == "ㄋ", "下一鍵保持注音");
+            zuin::Snapshot missing;
+            missing.ok = missing.handled = true;
+            CHECK(!cold.clearCapsAfterSwitch(missing, ok), "未明確回報目標模式不能解除");
+        }
         // 開始時是英文（shared）：一開始英文；切到注音後換輸入框維持注音。
         (void)!system((std::string("pkill -f '0c-server -socket ") + argv[1] + "'").c_str());
         usleep(300 * 1000);

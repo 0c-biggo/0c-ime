@@ -157,7 +157,12 @@ func install(bundle string, release *update.Release) error {
 		}
 		// 系統設定慢的時候「允許」會在這之後才出現；0.2.15 起模式預設啟用，按一次「允許」系統就把父項與模式一起加入，
 		// 背景排程確認後清掉記號，不必登出（#348）。
-		fmt.Println("如果系統稍後才詢問是否允許「" + product.Name + "」，按「允許」後就能使用，不必登出。")
+		if removed {
+			fmt.Println("如果系統詢問是否允許「" + product.Name + "」，請按「允許」。")
+			fmt.Println(restoredMenuHint)
+		} else {
+			fmt.Println("如果系統稍後才詢問是否允許「" + product.Name + "」，按「允許」後就能使用，不必登出。")
+		}
 		fmt.Println("沒有出現詢問的話，請登出再登入；登入後會自動啟用" + product.Methods + "輸入方式（系統詢問時請允許）。")
 		return nil
 	}
@@ -174,6 +179,9 @@ func install(bundle string, release *update.Release) error {
 	// 使用者自己安裝時，若仍選著靈犀就等離開再交接外殼，否則停手後交接。背景自動安裝一律等離開，
 	// 沒交接的由之後的排程在使用者離開時補上（#178）。
 	retired, left := retireMacShells(tool, uiWaitInstall, unattendedInstall)
+	if removed {
+		return nil // 已提示重裝時如何恢復選單，不能保證不必登出。
+	}
 	switch {
 	case len(left) > 0 && unattendedInstall:
 		fmt.Println("新版會在你鎖定螢幕或離開電腦時換上，不必登出；在那之前照常可以打字。")
@@ -354,12 +362,15 @@ func rollback(_ string, restoreUser bool) error {
 	}
 	// 回復後仍在執行的是剛移入備份的那一版：停手後結束，系統下一次需要時開回復的 App（#170）。
 	fmt.Println("已回復上一個 App，" + macKept + "保留。")
-	if retired, left := retireMacShells(update.MacShell(r.App), uiWaitInstall, false); len(left) > 0 {
-		fmt.Println("輸入法正在使用中，回復的版本會在你鎖定螢幕或離開電腦時換上，不必登出。")
-	} else if retired > 0 {
-		fmt.Println("已換成回復的版本，不必登出。")
-	} else {
-		fmt.Println("下一次切換到" + product.Methods + "或開始打字，就是回復的版本；不必登出。")
+	retired, left := retireMacShells(update.MacShell(r.App), uiWaitInstall, false)
+	if !removed {
+		if len(left) > 0 {
+			fmt.Println("輸入法正在使用中，回復的版本會在你鎖定螢幕或離開電腦時換上，不必登出。")
+		} else if retired > 0 {
+			fmt.Println("已換成回復的版本，不必登出。")
+		} else {
+			fmt.Println("下一次切換到" + product.Methods + "或開始打字，就是回復的版本；不必登出。")
+		}
 	}
 	if filepath.Base(r.App) == update.MacApp {
 		ensureEngineService(basePath()) // 回復的引擎先起來：系統開回復的 App 後第一個按鍵不必等引擎冷啟動
@@ -393,7 +404,7 @@ func uninstall() error {
 	// 移入備份的 App 仍在執行：停手後結束，不留在背景跑到登出（#170）。
 	stopUI(uiWaitInstall)
 	os.Remove(reloginMarker(basePath()))
-	fmt.Println("已移除" + product.Name + " App；請在選單列的輸入方式改用其他輸入法。" + macKeptRemoved + "保留，重新安裝就能接著使用。")
+	fmt.Println("已移除" + product.Name + " App；請在選單列的輸入方式改用其他輸入法。" + macKeptRemoved + "保留，重新安裝後會沿用。")
 	// 選單列一直顯示它啟動時讀到的清單，移除的輸入法還在上面但點了沒反應，登出才消失。
 	if err := reloadInputMenu(); err != nil {
 		fmt.Println("選單列若還列著" + product.Name + "的輸入法，登出再登入就會消失。")

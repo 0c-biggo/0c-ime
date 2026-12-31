@@ -51,6 +51,7 @@ func run() (err error) {
 	englishAutocomplete := flag.Bool("english-autocomplete", false, "英文模式自動補字（:shift 切英文後打英文，:tab 接受）；重播需使用相同開關，預設關閉")
 	toneless := flag.Bool("toneless", false, "不打聲調也能選字（#150）：沒打聲調的音節由解碼決定，開啟時停用混打。重播需使用相同開關")
 	candidateLayout := flag.String("candidate-layout", "vertical", "選字排列：vertical 或 grid")
+	candidateRows := flag.Int("candidate-rows", 2, "多排一頁幾排：2、4 或 6（#474），搭配 -candidate-layout grid。重播需使用相同排數")
 	emojiShortcut := flag.String("emoji-shortcut", "equals", "表情選單：off 或 equals；= 開選單，== 輸入等號，Tab 切顏文字")
 	emojiEqualsFirst := flag.Bool("emoji-equals-first", true, "將 = 放在 Emoji 第一項；關閉仍可按 == 輸入等號")
 	escClear := flag.Bool("esc-clear", true, "按 Esc 清除整段組字；關閉時只清未打完的注音")
@@ -62,6 +63,9 @@ func run() (err error) {
 	zhuyinErrorHint := flag.Bool("zhuyin-error-hint", true, "打錯注音時提示（#300）：按了聲調但讀音沒有字時不收聲調、畫面標示 [提示]，緊接著再按同一個聲調照舊原樣留下。重播需使用相同開關")
 	shiftSymbolHalfwidth := flag.Bool("shift-symbol-halfwidth", false, "注音模式的 Shift＋符號鍵打半形（#258），全形改用 Ctrl＋符號或 ↓。重播需使用相同開關")
 	allSymbolsHalfwidth := flag.Bool("all-symbols-halfwidth", false, "注音模式所有符號鍵打按鍵上的半形字元（#282，同設定 shift-symbol-halfwidth all），Ctrl＋標點固定開，倚天 41 鍵、漢語拼音和小鶴雙拼仍可使用聲調選填。重播需使用相同開關")
+	halfwidthBackslash := flag.Bool("halfwidth-backslash", false, "反斜線鍵輸出半形反斜線")
+	halfwidthUnderscore := flag.Bool("halfwidth-underscore", false, "Shift＋- 輸出半形底線")
+	halfwidthDoubleQuote := flag.Bool("halfwidth-double-quote", false, "Shift＋' 輸出半形雙引號")
 	advanceAfterSelect := flag.Bool("advance-after-select", false, "選字後游標移到所選詞後面（前方模式往後移一個字）。重播需使用相同開關")
 	chineseCompletion := flag.Bool("chinese-completion", true, "顯示中文補全提示。重播需使用相同開關")
 	autoCandidates := flag.Bool("auto-candidates", false, "組字時自動顯示候選，輸入 :n ID 選字或 :x 收起。重播需使用相同開關")
@@ -70,7 +74,7 @@ func run() (err error) {
 	outputSimplified := flag.Bool("output-simplified", false, "送出時轉成簡體字（組字與候選仍是繁體）")
 	spaceSelects := flag.Bool("space-selects", true, "注音打完按空白選字；關閉時空白輸入空格、↓ 選字。重播需使用相同開關")
 	selectionKeys := flag.String("selection-keys", "1234567890", "選字鍵：1234567890、1234qweras、asdfghjkl;、qwerasdfzx 或 asdfzxcvbn（數字仍照位置選字）。重播需使用相同選字鍵")
-	keyboardLayout := flag.String("keyboard-layout", "standard", "鍵盤排列：standard、eten（倚天 41 鍵，停用 = 開 Emoji）、hsu（許氏，停用混打）、pinyin（漢語拼音，停用混打）或 xiaohe（小鶴雙拼，停用混打）。重播需使用相同排列")
+	keyboardLayout := flag.String("keyboard-layout", "standard", "鍵盤排列：standard、eten（倚天 41 鍵，符號表按 = 開 Emoji）、hsu（許氏，停用混打）、pinyin（漢語拼音，停用混打）或 xiaohe（小鶴雙拼，停用混打）。重播需使用相同排列")
 	flag.Parse()
 
 	var opts nativeinput.Options
@@ -85,6 +89,10 @@ func run() (err error) {
 	if *candidateLayout == "grid" {
 		opts.CandidateColumns = 5
 	}
+	if !slices.Contains([]int{2, 4, 6}, *candidateRows) {
+		return fmt.Errorf("未知的多排排數 %d（2、4、6）", *candidateRows)
+	}
+	opts.CandidateRows = *candidateRows
 	opts.DisableEmoji = *emojiShortcut == "off"
 	opts.HideEquals = !*emojiEqualsFirst
 	opts.EscKeepComposition = !*escClear
@@ -100,6 +108,9 @@ func run() (err error) {
 	opts.CtrlPunct = *ctrlPunct || *allSymbolsHalfwidth
 	opts.ShiftSymbolHalfwidth = *shiftSymbolHalfwidth || *allSymbolsHalfwidth
 	opts.AllSymbolsHalfwidth = *allSymbolsHalfwidth
+	opts.HalfwidthBackslash = *halfwidthBackslash
+	opts.HalfwidthUnderscore = *halfwidthUnderscore
+	opts.HalfwidthDoubleQuote = *halfwidthDoubleQuote
 	opts.CJKLatinSpace = *cjkLatinSpace
 	opts.CJKDigitSpace = *cjkDigitSpace
 	opts.ZhuyinErrorHint = *zhuyinErrorHint
@@ -172,6 +183,15 @@ func run() (err error) {
 		if *allSymbolsHalfwidth {
 			fmt.Fprintln(rec, "# 重播需要相同的標點寬度設定：0c-cli -all-symbols-halfwidth")
 		}
+		if *halfwidthBackslash {
+			fmt.Fprintln(rec, "# 重播需要相同的反斜線設定：0c-cli -halfwidth-backslash")
+		}
+		if *halfwidthUnderscore {
+			fmt.Fprintln(rec, "# 重播需要相同的底線設定：0c-cli -halfwidth-underscore")
+		}
+		if *halfwidthDoubleQuote {
+			fmt.Fprintln(rec, "# 重播需要相同的雙引號設定：0c-cli -halfwidth-double-quote")
+		}
 		if *advanceAfterSelect {
 			fmt.Fprintln(rec, "# 重播需要相同的選字後游標設定：0c-cli -advance-after-select")
 		}
@@ -204,6 +224,9 @@ func run() (err error) {
 		}
 		if !*spaceSelects {
 			fmt.Fprintln(rec, "# 重播需要相同的空白鍵設定：0c-cli -space-selects=false")
+		}
+		if *candidateLayout == "grid" {
+			fmt.Fprintf(rec, "# 重播需要相同的選字排列和排數：0c-cli -candidate-layout grid -candidate-rows %d\n", *candidateRows)
 		}
 		if *selectionKeys != "1234567890" {
 			fmt.Fprintf(rec, "# 重播需要相同的選字鍵：0c-cli -selection-keys '%s'\n", *selectionKeys)

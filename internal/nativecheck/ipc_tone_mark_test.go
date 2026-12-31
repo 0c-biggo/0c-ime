@@ -246,7 +246,7 @@ func TestLoneToneKeyDownBeforeSpace(t *testing.T) {
 	if items := itemTexts(s.press("6", proto.KeyDown)); len(items) < 2 || items[0] != "6" || items[1] != "ˊ" {
 		t.Fatalf("6 按 ↓：%q", items)
 	}
-	// 倚天排列（混打設定開著也停用）：2 是 ˊ、1 是輕聲。
+	// 倚天排列開啟混打時：2 是 ˊ、1 是輕聲。
 	for k, want := range map[string]string{"1": "˙", "2": "ˊ", "3": "ˇ", "4": "ˋ"} {
 		s := openBox(t, sessiontest.ETen, ipcMixedInput|ipcEtenLayout)
 		if items := itemTexts(s.press(k, proto.KeyDown)); len(items) < 2 || items[0] != k || items[1] != want {

@@ -191,6 +191,13 @@ bool zc_accept_repair(zc_session *s);
 bool zc_undo_repair(zc_session *s);
 void zc_forget_repair(zc_session *s);
 bool zc_ms_raw(char key);
+
+// 單鍵設定與「所有符號鍵打半形」共用組字與閒置放行規則。只看實際按出的字元，' 仍可用於切字或倚天的 ㄘ。
+static inline bool zc_keycap_halfwidth(const zc_options *o, char key) {
+    return o->all_symbols_halfwidth || (key=='\\' && o->halfwidth_backslash) ||
+           (key=='_' && o->halfwidth_underscore) || (key=='"' && o->halfwidth_double_quote);
+}
+
 bool zc_change_segmentation(zc_session *s);
 bool zc_lock_word(zc_session *s, size_t at, size_t length, const char *word, zc_source source);
 void zc_cut_tail(zc_session *s, size_t start);

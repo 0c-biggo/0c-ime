@@ -11,7 +11,7 @@
       candidates: '候選字怎麼排、怎麼選，以及要不要列出近音的字（模糊音）。',
       keyboard: '注音的鍵盤排列，以及標點符號和 Emoji 怎麼打。',
     },
-    candidates: '是市事式試視室世士示', // 選字排列的預覽
+    candidates: '是市事式試視室世士示勢適釋飾誓逝氏侍恃嗜噬拭弒仕柿螫豉諡舐筮', // 選字排列的預覽，六排時 30 個
     suggestions: ['候選', '標點', 'Shift', '聲調', '簡體', '英文', '更新'],
     repair: ['selection', 'neural'], // 修復設定檔時一併寫入的一項，值就是預設值
     command: 'set punctuation off -apply',

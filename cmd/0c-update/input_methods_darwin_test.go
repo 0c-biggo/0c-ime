@@ -96,7 +96,14 @@ func TestMenuReloadsAfterReinstall(t *testing.T) {
 			}
 		}
 		reloads = 0
-		if showRestoredMethods(macRemoved()); reloads != c.want {
+		out, err := captureStdout(t, func() error {
+			showRestoredMethods(macRemoved())
+			return nil
+		})
+		if err != nil || (c.want == 0 && out != "") || (c.want == 1 && !strings.Contains(out, "選單列")) {
+			t.Errorf("%s：重裝提示 %q，錯誤 %v", c.name, out, err)
+		}
+		if reloads != c.want {
 			t.Errorf("%s：重啟選單 %d 次，應為 %d", c.name, reloads, c.want)
 		}
 	}
@@ -154,8 +161,12 @@ func TestRollbackAfterUninstall(t *testing.T) {
 	if _, err := update.UninstallMac(paths()); err != nil {
 		t.Fatal(err)
 	}
-	if err := rollback("", false); err != nil {
+	out, err := captureStdout(t, func() error { return rollback("", false) })
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(out, "登出再登入") || !strings.Contains(out, "選單列") || strings.Contains(out, "不必登出") {
+		t.Errorf("移除後回復的提示 %q", out)
 	}
 	if b, _ := os.ReadFile(calls); !strings.Contains(string(b), activate) {
 		t.Errorf("沒有啟用放回來的 App：%q", b)

@@ -77,3 +77,24 @@ func TestStandardMixedInputUnchanged(t *testing.T) {
 		}
 	}
 }
+
+func TestMixedDomainKeepsToneKeys(t *testing.T) {
+	for _, tc := range []struct {
+		layout     layout.Layout
+		keys, want string
+	}{
+		{layout.Standard, "hello://m3.io", "hello://m3.io"},
+		{layout.Standard, "hello@su3.com su3", "hello@su3.com 你"},
+		{layout.Standard, "ji3@su3", "我@你"},
+		{layout.ETen, "hello://ne3.io ne3", "hello://ne3.io 你"},
+		{layout.ETen, "hello@ne3.com", "hello@ne3.com"},
+	} {
+		s := mixedLayoutSession(tc.layout)
+		for _, k := range tc.keys {
+			key(s, string(k))
+		}
+		if got := key(s, proto.KeyEnter).Commit; got != tc.want {
+			t.Errorf("%q 送出 %q，要 %q", tc.keys, got, tc.want)
+		}
+	}
+}

@@ -68,7 +68,7 @@ zc_idle_keys zc_style_keys(const zc_options *o) {
         }
         if (!use && !(mixed && !strchr("=+*%$#@|",k))) continue;
         if (o->style.punctuation==ZC_PUNCT_MS && zc_ms_raw(k)) continue;
-        if (punct && (o->all_symbols_halfwidth || (o->shift_symbol_halfwidth &&
+        if (punct && (zc_keycap_halfwidth(o,k) || (o->shift_symbol_halfwidth &&
             (strchr("~!@#$%^&*()_+{}|:?",k) || (o->layout>=ZC_PINYIN && strchr("<>\"",k)))))) continue;
         keys.idle[n++]=k;
     }

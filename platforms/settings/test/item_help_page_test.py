@@ -118,6 +118,21 @@ class ItemHelpTests:
         self.page.locator(f'[data-focus="{key}:{value}"]').click()
         self.page.wait_for_function("([key, value]) => document.querySelector('[data-focus=\"' + key + ':' + value + '\"]')?.checked", arg=[key, value])
 
+    def test_individual_symbol_keys_are_independent_children_of_punctuation_width(self):
+        self.open("keyboard")
+        group = self.page.locator('.setting-group[aria-labelledby="label-shift-symbol-halfwidth"]')
+        switches = group.locator('.suboption [role="switch"]')
+        keys = ["halfwidth-backslash", "halfwidth-underscore", "halfwidth-double-quote"]
+        self.assertEqual(switches.evaluate_all("nodes => nodes.map(n => n.dataset.focus)"), keys)
+        for i, key in enumerate(keys):
+            switches.nth(i).click()
+            self.page.wait_for_function("(key) => document.querySelector('[data-focus=' + key + ']')?.getAttribute('aria-checked') === 'true'", arg=key)
+            self.assertEqual(switches.evaluate_all("nodes => nodes.map(n => n.getAttribute('aria-checked'))"),
+                             ["true"] * (i + 1) + ["false"] * (2 - i))
+            self.assertEqual(group.locator("select").input_value(), "off")
+        self.assertEqual(self.page.evaluate("window.testWrites"), [[[key, "on"]] for key in keys])
+        self.assertEqual(self.errors, [])
+
     def test_tap_range_drag_commits_once_and_trial_reuses_last_duration(self):
         self.open("mode")
         slider = self.page.get_by_role("slider")
@@ -201,6 +216,30 @@ class ItemHelpTests:
         self.assertEqual(entries.nth(4).bounding_box()["y"], entries.nth(7).bounding_box()["y"])
         self.choose("candidate-layout", "horizontal")
         self.assertEqual(entries.first.bounding_box()["y"], entries.last.bounding_box()["y"])
+        self.assertEqual(self.errors, [])
+
+    def test_candidate_preview_shows_tall_grids(self):
+        settings = json.loads(json.dumps(self.settings))
+        settings["items"].append({
+            "key": "candidate-rows", "label": "多排的排數", "value": "6",
+            "values": ["2", "4", "6"], "value_labels": {"2": "兩排", "4": "四排", "6": "六排"},
+        })
+        self.open("candidates", settings)
+        entries = self.page.locator(".candidate-example span")
+        self.choose("candidate-layout", "grid")
+        labels = lambda: [text for text in self.page.locator(".candidate-example small").all_inner_texts() if text]
+        self.assertEqual((entries.count(), "".join(labels())), (30, "1234567890"))
+        self.choose("selection-keys", "1234qweras")
+        self.assertEqual((entries.count(), "".join(labels())), (24, "1234qwer"))
+        self.choose("candidate-rows", "4")
+        self.assertEqual((entries.count(), "".join(labels())), (16, "1234qwer"))
+        # 沒標選字鍵的字跟上一排對齊。
+        boxes = [entries.nth(i).bounding_box() for i in (4, 8)]
+        self.assertEqual(boxes[0]["x"], boxes[1]["x"])
+        self.assertGreater(boxes[1]["y"], boxes[0]["y"])
+        self.page.set_viewport_size({"width": 640, "height": 480})
+        self.assertEqual(self.page.evaluate("""() => { const n = document.querySelector('.candidate-example');
+            return n.scrollWidth - n.clientWidth; }"""), 0)
         self.assertEqual(self.errors, [])
 
     def test_output_and_spacing_previews_follow_saved_values(self):

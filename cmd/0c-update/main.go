@@ -102,6 +102,9 @@ func listSettings(w io.Writer, r settings.Report, path string) {
 	fmt.Fprintf(w, "ctrl-punctuation=%s（注音模式按 Ctrl＋, . ' ; 與 Ctrl＋Shift＋/ 1 ; 9 0 打全形標點；關閉時交給應用程式）\n", onOff(s.CtrlPunctuation))
 	symbolWidth, _ := s.Value("shift-symbol-halfwidth")
 	fmt.Fprintf(w, "shift-symbol-halfwidth=%s（標點寬度：off 全形標點；on Shift＋符號打半形，例如 Shift＋, 打 ,、Shift＋9 打 (，[ ] 照舊打「」；all 所有符號鍵打按鍵上的字，例如 Shift＋- 打 _、[ 打 [，這時 Ctrl＋標點固定開、標準注音的聲調選填暫停。全形改按 Ctrl＋符號或 ↓）\n", symbolWidth)
+	fmt.Fprintf(w, "halfwidth-backslash=%s（反斜線鍵輸出 \\）\n", onOff(s.HalfwidthBackslash))
+	fmt.Fprintf(w, "halfwidth-underscore=%s（Shift＋- 輸出 _）\n", onOff(s.HalfwidthUnderscore))
+	fmt.Fprintf(w, "halfwidth-double-quote=%s（Shift＋' 輸出 \"）\n", onOff(s.HalfwidthDoubleQuote))
 	if product.Zigen {
 		dayiKeys, _ := s.Value("dayi-keys")
 		fmt.Fprintf(w, "dayi-keys=%s（大易沒在打字時的 ' [ ] - \\ `：punctuation 打 ，。？、；：；address 打 號路街鄉鎮巷）\n", dayiKeys)
@@ -113,14 +116,20 @@ func listSettings(w io.Writer, r settings.Report, path string) {
 	if settings.CapsLockEnglishSetting(runtime.GOOS) {
 		fmt.Fprintf(w, "caps-lock-english=%s（Caps Lock 開著時直接打英文：字母大寫、數字與符號半形，關掉回到注音；關閉時注音模式不理 Caps Lock）\n", onOff(s.CapsLockEnglish))
 	}
+	if !product.Zigen {
+		fmt.Fprintf(w, "caps-lock-off-on-zhuyin=%s（切回注音時關閉 Caps Lock）\n", onOff(s.CapsLockOffOnZhuyin))
+	}
 	if settings.ModeSwitchHintSetting(runtime.GOOS) {
 		fmt.Fprintf(w, "mode-switch-hint=%s（切換中英時在游標旁提示：單按 Shift 或開關 Caps Lock 時在游標旁短暫顯示「中」或「英」）\n", onOff(s.ModeSwitchHint))
 	}
 	if settings.CandidateSizeSetting(runtime.GOOS) {
 		fmt.Fprintf(w, "candidate-size=%s（候選字大小：standard 標準 18 點；large 大 24 點；extra-large 特大 32 點。選字鍵、附註、頁碼與提示一起放大）\n", s.CandidateSize)
+		if !product.Zigen {
+			fmt.Fprintf(w, "candidate-rows=%s（多排的排數：2、4 或 6；選字排列是多排時才作用，四排以上時選字鍵標在反白所在的兩排）\n", s.CandidateRows)
+		}
 	}
 	fmt.Fprintf(w, "toneless=%s（不打聲調也能選字：沒打聲調的字依前後文決定，有打的照聲調。標準排列組字中的 ' 切字，倚天 41 鍵的 ' 是 ㄘ，補聲調就能切字。漢語拼音與小鶴雙拼也適用，小鶴雙拼每兩鍵就換成字、音節後可打 1–5 補聲調；開啟時中英混打停用）\n", onOff(s.Toneless))
-	fmt.Fprintf(w, "keyboard-layout=%s（鍵盤排列：standard 標準；eten 倚天 41 鍵，這時不提供 Emoji 選單；hsu 許氏，這時不提供中英混打；pinyin 漢語拼音，數字標調、這時不提供中英混打；xiaohe 小鶴雙拼，每兩鍵一個音節、聲調同漢語拼音，這時不提供中英混打）\n", s.KeyboardLayout)
+	fmt.Fprintf(w, "keyboard-layout=%s（鍵盤排列：standard 標準；eten 倚天 41 鍵，符號表按 = 開 Emoji；hsu 許氏，這時不提供中英混打；pinyin 漢語拼音，數字標調、這時不提供中英混打；xiaohe 小鶴雙拼，每兩鍵一個音節、聲調同漢語拼音，這時不提供中英混打）\n", s.KeyboardLayout)
 	for _, it := range s.Items() {
 		if strings.HasPrefix(it.Key, "style-") {
 			fmt.Fprintf(w, "%s=%s（%s）\n", it.Key, it.Value, it.Label)

@@ -35,6 +35,7 @@ pub struct Snapshot {
     pub columns: usize,
     pub auto_listed: bool,
     pub preview: bool,
+    pub step_keys: bool, // 按 j／k 換前後一個字；有沒有作用由核心判斷
     pub candidate_kind: String,
     pub candidate_title: String,
     pub page: i64,
@@ -49,6 +50,8 @@ pub struct Snapshot {
     pub caps_lock: bool,
     /// 目前的英文是 Caps Lock 帶來的（caps_english，#173），關掉 Caps Lock 會回到注音。
     pub caps_english: bool,
+    /// #477：僅本次手動切回注音的回覆可要求外殼解除大寫鎖定，不存入 english_state。
+    pub turn_caps_off: bool,
     pub reconnected: bool,
     pub context_id: u64, // 本次提交可供外殼確認的代號；不是文件文字
     /// 核心這次請求的提示（例如「已加入詞庫：…」，#123）；顯示在候選窗上方，下一鍵或幾秒後消失。
@@ -160,6 +163,10 @@ pub struct Session {
     // 引擎認得 caps_lock 請求而且「Caps Lock 開著時直接打英文」開著（health／open 的 caps_lock_english，#173）。
     // 跟著最近一次 health（learn_mode）或 open 快取：新開的程式第一個按鍵前就知道，換欄位（session 關掉）也沿用。
     caps_lock_english: bool,
+    // #477：只採用目前 session 的 open 回覆，舊引擎省略時維持原狀。
+    caps_lock_off_on_zhuyin: bool,
+    // 工作列按鈕切回注音時，引擎可能還沒看過這次鎖定。關燈前不把它當作新的 Caps Lock 開啟。
+    manual_zhuyin: bool,
     // caps_lock_english 是在哪一代連線上問到的（#173）。設定一改，0c-update 就請引擎存檔退出、再以新設定啟動，
     // 舊連線跟著斷；連線還在而且是同一代時快取一定是新的，Caps Lock 鍵不必再問 health（refresh_caps_lock_english）。
     caps_generation: u32,
@@ -255,6 +262,8 @@ impl Session {
             mode_known: false,
             shared: false,
             caps_lock_english: false,
+            caps_lock_off_on_zhuyin: false,
+            manual_zhuyin: false,
             caps_generation: 0,
             caps_english: false,
             simplified_live: false,
@@ -460,8 +469,9 @@ impl Session {
     /// 按鍵當下的 Caps Lock 鎖定狀態要不要告訴引擎（#173）：引擎回報 caps_lock_english，而且跟引擎記得的不同。
     /// 換欄位後（english_state 已清掉）還記得 Caps Lock 帶來的英文時當成開著：在別處關掉 Caps Lock 回來，
     /// 第一個按鍵就回到注音。設定關閉或舊引擎時一律 false，注音模式照舊不理 Caps Lock（#168）。
-    pub fn caps_needs_sync(&self, on: bool) -> bool {
-        self.caps_lock_english && (self.english_state.caps_lock || self.caps_english) != on
+    pub fn caps_needs_sync(&mut self, on: bool) -> bool {
+        self.manual_zhuyin &= on;
+        self.caps_lock_english && !self.manual_zhuyin && (self.english_state.caps_lock || self.caps_english) != on
     }
 
     /// Caps Lock 鍵本身（#173）：確認 caps_lock_english 的快取還是新的。剛在設定程式打開這一項時引擎重啟了，
@@ -634,6 +644,9 @@ impl Session {
         self.vocab_keys = reply["info"]["vocab_keys"] == "true";
         self.shared = reply["info"]["mode_memory"] == "shared";
         self.caps_lock_english = reply["info"]["caps_lock_english"] == "true";
+        self.caps_lock_off_on_zhuyin = !cfg!(feature = "zigen")
+            && self.kind == Kind::Zhuyin
+            && reply["info"]["caps_lock_off_on_zhuyin"] == "true";
         self.caps_generation = self.generation;
         self.candidate_font_size = parse_font_size(reply["info"]["candidate_font_size"].as_str());
         self.learn_simplified(&reply["info"]);
@@ -696,6 +709,14 @@ impl Session {
                 return false;
             }
         }
+        // 第一鍵就是 Shift 時還沒呼叫 learn_mode。open 回報的是這個 session 實際的
+        // 起始模式（含共用模式），不能拿外殼預設的注音判斷是否從英文切回（#477）。
+        if !self.mode_known && !self.caps_english {
+            if let Some(english) = initial_english(&reply["info"]) {
+                self.english = english;
+                self.mode_known = true;
+            }
+        }
         true
     }
 
@@ -705,7 +726,6 @@ impl Session {
             request["private"] = Value::Bool(true); // 也記進重播紀錄，重連後仍是私人組字
         }
         let generation_before = self.client.generation();
-        let english_before = self.english;
         let kind = request["type"].as_str().unwrap_or("").to_string();
         #[cfg(test)]
         self.sent.push(kind.clone());
@@ -734,6 +754,7 @@ impl Session {
                 }
                 continue;
             }
+            let english_before = self.english;
             if !self.vocab_keys {
                 // 按鍵當下的判斷用的是舊 session；重連到不支援新鍵名的引擎時換回原本的鍵。
                 downgrade_vocab_key(&mut request);
@@ -787,6 +808,12 @@ impl Session {
                 }
                 self.log.push(request);
             }
+            // 只信任這次切換的明確目標。重開時的模式還原、重播、切換失敗或缺 mode 都不能改 OS 狀態。
+            s.turn_caps_off = kind == "toggle"
+                && self.caps_lock_off_on_zhuyin
+                && english_before
+                && s.handled
+                && reply["snapshot"]["mode"] == "zhuyin";
             return s;
         }
         zlog!("handle: server 不可用，放行按鍵");
@@ -801,6 +828,7 @@ impl Session {
         self.cleared = None;
         self.toggled = false;
         self.english_state = Snapshot::default();
+        self.manual_zhuyin = false;
         self.pending_context = None;
         // 全部共用時別的程式可能已經切換：下一次重新查（learn_mode）。各程式各自記住時沿用這個程式的模式。
         if self.shared {
@@ -837,6 +865,13 @@ impl Session {
     /// 使用者的前文設定、暫停由引擎決定（同前文確認）。
     pub fn wants_digit_before(&self) -> bool {
         self.context_enabled && !self.private
+    }
+
+    /// 工作列點擊前未必有按鍵同步過 Caps Lock。尊重這次手動選擇，送鍵延遲或失敗時也不要再切回英文。
+    pub fn toggle_with_caps(&mut self, locked: bool) -> Snapshot {
+        let snapshot = self.toggle();
+        self.manual_zhuyin = locked && snapshot.turn_caps_off;
+        snapshot
     }
 
     /// 單按 Shift 或輸入指示器按鈕切換中英。上一次切換之後沒有任何按鍵或其他請求時帶 restore，
@@ -913,6 +948,7 @@ fn parse(reply: &Value) -> Snapshot {
         s.columns = c["columns"].as_u64().unwrap_or(0).min(10) as usize;
         s.auto_listed = c["auto_listed"].as_bool().unwrap_or(false);
         s.preview = c["preview"].as_bool().unwrap_or(false);
+        s.step_keys = c["step_keys"].as_bool().unwrap_or(false);
         s.candidate_kind = c["kind"].as_str().unwrap_or("").to_string();
         s.candidate_title = c["title"].as_str().unwrap_or("").to_string();
         s.page = c["page"].as_i64().unwrap_or(0);
@@ -1090,6 +1126,11 @@ mod parse_tests {
         let s = parse(&json!({"snapshot": {"mode": "zhuyin", "candidates": {"items": [
             {"id": 0, "text": "是", "key": "1"}, {"id": 1, "text": "式", "key": "q"}, {"id": 2, "text": "示", "key": ";"}]}}}));
         assert_eq!(s.candidate_keys, vec!["1", "q", ";"]);
+        assert!(!s.step_keys);
+        // #474：四排以上時沒標選字鍵的候選，key 是空字串，不補位置數字；改字的候選另有 step_keys。
+        let tall = parse(&json!({"snapshot": {"mode": "zhuyin", "candidates": {"columns": 5, "highlight": 1, "step_keys": true, "items": [
+            {"id": 0, "text": "是", "key": ""}, {"id": 1, "text": "式", "key": "1"}]}}}));
+        assert_eq!((tall.candidate_keys, tall.step_keys), (vec!["".to_string(), "1".to_string()], true));
         let items: Vec<Value> = (0..10).map(|i| json!({"id": i, "text": "字"})).collect();
         let old = parse(&json!({"snapshot": {"mode": "zhuyin", "candidates": {"items": items}}}));
         assert!(!old.preview);
@@ -1606,6 +1647,53 @@ pub(crate) mod tests {
         assert_eq!(s.key("Enter").commit, "风景");
         let back = s.output_simplified(!s.simplified().unwrap());
         assert!(back.handled && s.simplified() == Some(false), "再按一次切回繁體");
+    }
+
+    // #477：獨立引擎，兩個設定各開關一次。模擬按鍵送達與燈號回報，不呼叫 SendInput。
+    #[cfg(not(feature = "zigen"))]
+    #[test]
+    fn caps_off_and_temporary_english_are_independent() {
+        for (name, temporary, unlock) in [
+            ("ZUIN_TEST_PIPE", false, false),
+            ("ZUIN_TEST_CAPS_PIPE", true, false),
+            ("ZUIN_TEST_CAPS_OFF_PIPE", false, true),
+            ("ZUIN_TEST_CAPS_BOTH_PIPE", true, true),
+        ] {
+            let Ok(pipe) = std::env::var(name) else { continue };
+            let mut s = Session::with_client(Client::with_pipe(&pipe));
+            s.learn_mode(true);
+            assert_eq!(s.caps_needs_sync(true), temporary, "{name}");
+            let english = if temporary { s.caps_lock(true) } else { s.toggle() };
+            assert!(english.ok && english.english && !english.turn_caps_off, "{name}");
+            let back = s.toggle_with_caps(true);
+            assert!(back.ok && back.handled && !back.english && !back.caps_english, "{name}");
+            assert_eq!(back.turn_caps_off, unlock, "{name}");
+            // OS 尚未關燈或 SendInput 失敗：大寫仍開著，不能切回英文或吞掉第一鍵。
+            assert!(!s.caps_needs_sync(true), "{name}");
+            assert!(s.key("s").handled, "{name}");
+            if temporary && unlock {
+                assert!(s.caps_needs_sync(false));
+                let off = s.caps_lock(false);
+                assert!(off.ok && !off.english && !off.turn_caps_off);
+            }
+            assert!(s.key("u").handled && s.key("3").handled);
+            assert_eq!(s.key("Enter").commit, "你", "{name}");
+            if temporary && unlock {
+                // 工作列點擊前沒有按鍵。引擎還不知道 Caps 已在別處打開，不能把第一鍵當成剛開燈。
+                assert!(s.toggle().english);
+                assert!(s.caps_needs_sync(true));
+                assert!(s.toggle_with_caps(true).turn_caps_off);
+                assert!(!s.caps_needs_sync(true), "按鈕已切回注音，即使送鍵失敗也要保留手動選擇");
+                assert!(s.key("s").handled);
+                assert!(!s.caps_needs_sync(true), "第一鍵後仍維持注音");
+                assert!(!s.caps_needs_sync(false));
+                assert!(s.caps_needs_sync(true), "下次真的開燈再切英文");
+                assert!(s.shared);
+                s.reset();
+                s.learn_mode(true);
+                assert!(!s.english() && !s.english_state.turn_caps_off, "共用模式換欄位不重新送鍵");
+            }
+        }
     }
 
     // #173：引擎開著「Caps Lock 開著時直接打英文」（ZUIN_TEST_CAPS_PIPE 的 settings.json 有 caps_lock_english=true）。
@@ -2387,7 +2475,13 @@ pub(crate) mod tests {
                                     health.fetch_add(1, Ordering::SeqCst);
                                     json!({"ok": true, "info": info})
                                 }
-                                Some("open") => json!({"ok": true, "session": 1, "info": info}),
+                                Some("open") => {
+                                    let mut info = info;
+                                    if caps.load(Ordering::SeqCst) {
+                                        info["caps_lock_off_on_zhuyin"] = json!("true");
+                                    }
+                                    json!({"ok": true, "session": 1, "info": info})
+                                }
                                 Some("handle") => {
                                     let req = request["req"].clone();
                                     requests.lock().unwrap().push(req.clone());
@@ -2431,6 +2525,41 @@ pub(crate) mod tests {
             assert!(s.client.call(&restart).or_else(|| s.client.call(&restart)).is_some());
             self.restarted.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         }
+    }
+
+    #[cfg(not(feature = "zigen"))]
+    #[test]
+    fn first_shift_can_turn_caps_off_before_learning_mode() {
+        let server = CapsServer::new(true, true);
+        let mut s = Session::with_client(Client::with_pipe(&server.name));
+        assert!(s.shift_config().toggles(crate::keys::Side::Right));
+        assert!(!s.mode_known && !s.english(), "第一鍵前尚未取得中英模式");
+        let back = s.toggle_with_caps(true);
+        assert!(back.ok && back.handled && !back.english && back.turn_caps_off);
+        assert!(!s.caps_needs_sync(true), "關燈前排隊的按鍵仍應維持注音");
+        assert!(!s.caps_needs_sync(false) && s.caps_needs_sync(true), "下次開燈仍能切英文");
+    }
+
+    #[test]
+    fn caps_off_only_on_manual_return_to_zhuyin() {
+        let server = CapsServer::new(true, false);
+        let mut s = Session::with_client(Client::with_pipe(&server.name));
+        s.learn_mode(false);
+        assert!(!s.key("j").turn_caps_off);
+        assert!(s.caps_lock(true).caps_english);
+        let back = s.toggle();
+        assert!(back.ok && back.handled && !back.english);
+        assert_eq!(back.turn_caps_off, !cfg!(feature = "zigen"));
+        assert!(!s.english_state.turn_caps_off, "不讓重畫重送");
+        assert!(!s.caps_lock(false).turn_caps_off);
+        assert!(!s.toggle().turn_caps_off, "假引擎仍回注音，沒有切換");
+        s.reset();
+        assert!(!s.key("j").turn_caps_off);
+        assert!(s.caps_lock(true).english);
+        server.restart(&mut s);
+        assert!(!s.key("a").turn_caps_off, "引擎斷線後重新開啟");
+        assert!(s.caps_lock(true).english);
+        assert!(!s.toggle().turn_caps_off, "舊引擎或設定關閉，不沿用快取");
     }
 
     #[test]

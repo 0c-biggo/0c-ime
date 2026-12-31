@@ -253,6 +253,7 @@ int run_driver(int argc, char **argv) {
         opts.caps_lock_english=b&1;
         opts.candidate_before_cursor=b&2;
         opts.candidate_columns=(b&1024) ? 5 : (b&4) ? 10 : 1;
+        opts.candidate_rows=(b&(1<<20)) ? 4 : 2;
         // ipc_fuzzy_helpers_test.go 依 zc_expand 的配對順序分別設定選字與自動修正。
         opts.fuzzy_select=(b>>12)&15;
         opts.fuzzy_auto=(b>>16)&15;

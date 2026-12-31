@@ -29,3 +29,24 @@ func TestAllSymbolsHalfwidthContractReportsPending(t *testing.T) {
 		t.Fatalf("%+v %v", o, err)
 	}
 }
+
+func TestIndividualHalfwidthContract(t *testing.T) {
+	base := t.TempDir()
+	writeSettings(t, base, `{"halfwidth_backslash":true,"halfwidth_double_quote":true}`)
+	running := map[string]string{"halfwidth_backslash": "false", "halfwidth_double_quote": "true", "halfwidth_underscore": "false"}
+	doc := buildSettingsDoc(base, modelStatusDial(running, true))
+	if !item(t, doc, "halfwidth-backslash").Pending || item(t, doc, "halfwidth-double-quote").Pending || item(t, doc, "halfwidth-underscore").Pending {
+		t.Fatal("應只有反斜線鍵待套用")
+	}
+	writeSettings(t, base, `{"shift_symbol_halfwidth":true,"all_symbols_halfwidth":true}`)
+	for field := range running {
+		running[field] = "true"
+	}
+	doc = buildSettingsDoc(base, modelStatusDial(running, true))
+	for _, key := range []string{"halfwidth-backslash", "halfwidth-double-quote", "halfwidth-underscore"} {
+		it := item(t, doc, key)
+		if it.Value != "off" || it.Effective != "on" || it.Running == nil || *it.Running != "on" || it.Pending {
+			t.Errorf("%s 全半形生效值：%+v", key, it)
+		}
+	}
+}

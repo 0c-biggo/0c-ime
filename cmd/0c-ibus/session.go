@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net"
 	"os"
@@ -65,6 +66,18 @@ func (c *client) connectOnce() bool {
 		}
 	}
 	return false
+}
+
+// #477：只在 X11 主動切回注音且按鍵帶大寫鎖定時呼叫。0c-server 的獨立入口會檢查
+// XWAYLAND、操作 XKB 並回讀結果。同步等待避免解除發生在下一次按鍵或切窗以後。
+func (c *client) clearX11Caps() bool {
+	if product.Zigen || os.Getenv("XDG_SESSION_TYPE") != "x11" || !strings.HasPrefix(os.Getenv("DISPLAY"), ":") ||
+		os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("WAYLAND_SOCKET") != "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	return exec.CommandContext(ctx, c.server, "--x11-caps-off").Run() == nil
 }
 
 func (c *client) spawnServer() {

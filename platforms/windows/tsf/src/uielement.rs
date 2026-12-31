@@ -11,7 +11,7 @@
 //!
 //! 宿主回 pbShow=FALSE（或之後 Show(FALSE)）表示它自己畫候選，外殼不顯示候選窗：IMM32 程式清掉
 //! ISC_SHOWUICANDIDATEWINDOW、TSF 程式的 ITfUIElementSink 回 FALSE 都是這個意思，微軟注音也照做。
-//! 清單只放目前這一頁（核心只送目前頁），翻頁照常用按鍵。
+//! 清單只放目前這一頁（核心只送目前頁；四排以上是選字鍵所在的兩排，見 host_range），翻頁照常用按鍵。
 //!
 //! 沒有候選、只有補全提示（Tab）、提示訊息或加詞標示說明時，沒有對應的 UI 元件可交給宿主。
 //! UI-less 執行緒不畫自己的視窗：遊戲在獨佔全螢幕時，任何疊上去的視窗都會讓它失去全螢幕並跳回桌面（#159）；
@@ -116,6 +116,19 @@ impl ITfCandidateListUIElement_Impl for CandidateList_Impl {
     }
 }
 
+/// 交給宿主的候選。宿主只拿得到文字、自己從 1 編號，所以要跟選字鍵對得上：四排以上（#474）一頁有好幾組選字鍵，
+/// 只給反白所在的那兩排，宿主看到的跟兩排時一樣；其他排列整頁給。靈犀字根沒有四排，沒有選字鍵的候選是接著還能打字根。
+fn host_range(message: &UiMessage) -> std::ops::Range<usize> {
+    let count = message.candidates.len();
+    let keyed = message.candidates.iter().filter(|c| c.key.as_deref() != Some("")).count();
+    let group = 2 * message.columns;
+    if cfg!(feature = "zigen") || message.highlight < 0 || group == 0 || count <= group || keyed == 0 || keyed == count {
+        return 0..count;
+    }
+    let start = (message.highlight as usize).min(count - 1) / group * group;
+    start..(start + group).min(count)
+}
+
 /// 一個 TSF 執行緒的候選清單元件；Activate 時建立，Deactivate 前結束。
 pub struct Elements {
     mgr: ITfUIElementMgr,
@@ -155,9 +168,10 @@ impl Elements {
             return !self.ui_less;
         }
         let element = &self.element;
-        let items: Vec<String> = message.candidates.iter().map(|c| c.text.clone()).collect();
+        let range = host_range(message);
         // 沒有反白（-1）時報第一個：介面沒有「沒有選取」，行列與大易這時按空白或方向鍵也是先反白第一個。
-        let selection = message.highlight.clamp(0, message.candidates.len() as i64 - 1) as u32;
+        let selection = message.highlight.clamp(range.start as i64, range.end as i64 - 1) as u32 - range.start as u32;
+        let items: Vec<String> = message.candidates[range].iter().map(|c| c.text.clone()).collect();
         let mut changed = 0;
         if *element.items.borrow() != items {
             changed |= TF_CLUIE_COUNT | TF_CLUIE_STRING | TF_CLUIE_PAGEINDEX | TF_CLUIE_CURRENTPAGE;
@@ -321,6 +335,41 @@ mod tests {
             ],
             highlight,
             ..Default::default()
+        }
+    }
+
+    #[cfg(not(feature = "zigen"))]
+    #[test]
+    fn hosts_get_the_two_rows_that_the_selection_keys_pick_from() {
+        // #474：宿主只拿得到文字、自己從 1 編號。四排以上只給選字鍵所在的兩排，編號才對得上，也不會超過以前的個數。
+        let tall = |highlight: i64, columns: usize, keys: &str, total: usize| {
+            let start = highlight as usize / (2 * columns) * (2 * columns);
+            let candidates = (0..total)
+                .map(|i| {
+                    let key = i.checked_sub(start).and_then(|i| keys.chars().nth(i)).map(String::from).unwrap_or_default();
+                    UiCandidate { id: i as i64, text: format!("字{i}"), key: Some(key), ..Default::default() }
+                })
+                .collect();
+            UiMessage { show: true, candidates, columns, highlight, ..Default::default() }
+        };
+        let (_host, mut elements) = host_for(true, false);
+        for (message, first, count, selection) in [
+            (tall(0, 5, "1234567890", 30), 0, 10, 0),
+            (tall(17, 5, "1234567890", 30), 10, 10, 7),
+            (tall(29, 5, "1234567890", 30), 20, 10, 9),
+            (tall(9, 4, "1234qwer", 16), 8, 8, 1),
+            (tall(9, 5, "123456789", 20), 0, 10, 9), // 每頁 9 個：第 10 個沒有選字鍵，仍要看得到
+            (tall(12, 5, "1234567890", 13), 10, 3, 2), // 最後一頁
+        ] {
+            elements.present(&message, None);
+            let items = elements.element.items.borrow();
+            assert_eq!((items.len(), items[0].as_str()), (count, format!("字{first}").as_str()));
+            assert_eq!(elements.element.selection.get(), selection);
+        }
+        // 每頁 10 個、每排四個的多排（三排）全部有選字鍵，英文補字全部沒有：都照舊整頁給。
+        for keys in ["1234qweras", ""] {
+            elements.present(&tall(0, 4, keys, 10), None);
+            assert_eq!(elements.element.items.borrow().len(), 10);
         }
     }
 

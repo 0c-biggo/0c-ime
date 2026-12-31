@@ -107,7 +107,7 @@ func (d *Decoder) BestSearch(s *Search, lat input.Lattice, locks map[int]Lock, p
 		if n == 0 {
 			return nil, 0
 		}
-		return d.finish(lat, locks, prefix, d.forward(lat, locks), nil)
+		return d.finish(lat, locks, prefix, d.forward(lat, locks), nil, nil)
 	}
 	// p0：結束在 p0 以前（含）的假設都沒變的最後一個位置（再看鎖定）。結束在 m 的讀音與詞弧只讀結束在 m 以前（含）
 	// 的假設，可以沿用。按鍵圖上新的一顆鍵讓前面幾列多了走到新位置的假設，但結束在舊位置的都不變，所以只要算新的位置。
@@ -230,7 +230,7 @@ func (d *Decoder) BestSearch(s *Search, lat input.Lattice, locks map[int]Lock, p
 	return d.finish(lat, locks, prefix, best, func(i int) bool {
 		// 沒有從 i 出發、走到終點還接得下去的讀音：尾端詞條一定是空的。
 		return !slices.ContainsFunc(pre[n], func(x keyPrefix) bool { return x.start == i })
-	})
+	}, nil)
 }
 
 // sameEnding 回報兩份音節格結束在 m 的假設（依起點、各列的順序）是否相同；w 是兩份裡最寬的假設。

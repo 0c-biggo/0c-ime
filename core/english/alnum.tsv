@@ -2,9 +2,9 @@
 # 處理：
 #   literal：照字面。接空白（win10␣、java8␣ 不是 win班、java阿）或接聲調鍵（usb4 不是 us日）都不組成中文，接著打的注音從詞的後面切開；
 #            詞後面緊接著只有數字鍵、整串不是這裡的詞時，數字鍵組得成常用字就從詞的後面切開（DDR5＋2.␣ 是 DDR5都、Q3＋54 是 Q3至）。
-#   keys：照順序打就是常用的注音（mp3 允、mp4 運）：照舊出字，↓ 第二項是原按鍵。
+#   keys：照順序打也是注音（mp3 允、m3 與）。照舊出字，↓ 第二項是原按鍵。兩鍵的詞只排候選，不用來切後面的數字。
 # 收錄原則：官方名稱或通行簡稱。照順序打就組得成常用字的詞（a8 媽、g9 篩）不收成 literal，收了就打不出那個字；
-# m3 與、m4 預、i7 喔、i3 嚄 照 #249 的紀錄，原按鍵照舊排在同音字後面；A5␣ 照 #249 是 A之（一個數字鍵的中文跟型號差不多多）：都不收。
+# A5␣ 照 #249 是 A之，選回 5␣ 即可保留型號和空白，不收成 literal。
 # 參考：RIME 霧凇拼音 en_dicts/en_ext.dict.yaml 也另外維護含數字的英文詞（GTA5、MP3、x86、Windows 10）。
 # 詞	處理	依據
 win7	literal	Microsoft Windows 版本
@@ -17,7 +17,9 @@ windows7	literal	Microsoft Windows 版本
 windows8	literal	Microsoft Windows 版本
 windows10	literal	Microsoft Windows 版本
 windows11	literal	Microsoft Windows 版本
+i3	keys	Intel Core 處理器等級，照順序打是 ㄛˇ（嚄）
 i5	literal	Intel Core 處理器等級
+i7	keys	Intel Core 處理器等級，照順序打是 ㄛ˙（喔）
 i9	literal	Intel Core 處理器等級
 r3	literal	AMD Ryzen 處理器等級
 r5	literal	AMD Ryzen 處理器等級
@@ -31,6 +33,8 @@ zen4	literal	AMD Zen 微架構
 zen5	literal	AMD Zen 微架構
 m1	literal	Apple M 系列晶片
 m2	literal	Apple M 系列晶片
+m3	keys	Apple M 系列晶片，照順序打是 ㄩˇ（與）
+m4	keys	Apple M 系列晶片，照順序打是 ㄩˋ（預）
 m5	literal	Apple M 系列晶片
 java8	literal	Java SE 版本（8、11、17、21 是長期支援版）
 java11	literal	Java SE 版本（8、11、17、21 是長期支援版）

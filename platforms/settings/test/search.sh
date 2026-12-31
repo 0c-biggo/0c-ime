@@ -40,7 +40,7 @@ stop_app
 run_update search set shift-symbol-halfwidth all >/dev/null
 check "標點寬度設成所有符號鍵打半形" sjson "d['shift_symbol_halfwidth'] is True and d['all_symbols_halfwidth'] is True"
 
-# ---- 從「中英切換」搜「半形」：結果依序是 Ctrl＋標點（停用）、標點寬度、自動加空格、Shift＋空白 ----
+# ---- 從「中英切換」搜「半形」：結果依序是 Ctrl＋標點（停用）、標點寬度、三個符號鍵、自動加空格、Shift＋空白 ----
 slaunch mode
 if window_up; then
   ready
@@ -61,15 +61,15 @@ if window_up; then
   check "預設選取跳過反灰的第一筆，Enter 前往標點寬度，焦點在它的控制項：↑ 改成 Shift＋符號打半形" sjson "d['shift_symbol_halfwidth'] is True and d['all_symbols_halfwidth'] is False"
   press Down
   check "↓ 改回所有符號鍵打半形" sjson "d['all_symbols_halfwidth'] is True"
-  # 回到搜尋框（裡面還是「半形」）就回到結果頁，選取還在標點寬度；↓ 選第三個（自動加空格，#365 起是三選一的下拉選單），
+  # 回到搜尋框（裡面還是「半形」）就回到結果頁，選取還在標點寬度；↓ 四次跳過三個符號鍵，選第六個（自動加空格，#365 起是三選一的下拉選單），
   # Enter 前往，焦點在選中的「關閉」上：↓ 依序選中英文之間、中英文與數字之間，↑ 兩次關回去。
   xdotool key ctrl+f; sleep .8
-  xdotool key Down; sleep .5
+  xdotool key --delay 100 Down Down Down Down; sleep .5
   sshot search-results-again
-  check "回到搜尋框就回到結果頁，↓ 移到下一筆（跟第一次的結果頁只差選取的那一列）" test "$(sdiff search-results search-results-again)" != 0
+  check "回到搜尋框就回到結果頁，↓ 移到自動加空格（跟第一次的結果頁只差選取的那一列）" test "$(sdiff search-results search-results-again)" != 0
   xdotool key Return; sleep 1
   press Down
-  check "↓ 選到第三個結果、Enter 前往：↓ 把自動加空格改成中英文之間" sjson "d.get('cjk_latin_space') is True and d.get('cjk_digit_space') is False"
+  check "↓ 選到自動加空格、Enter 前往：↓ 把自動加空格改成中英文之間" sjson "d.get('cjk_latin_space') is True and d.get('cjk_digit_space') is False"
   press Down
   check "再 ↓ 改成中英文與數字之間" sjson "d.get('cjk_latin_space') is True and d.get('cjk_digit_space') is True"
   press Up

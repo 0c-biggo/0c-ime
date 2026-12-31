@@ -3,6 +3,7 @@ package session
 import (
 	"slices"
 
+	"github.com/0c-biggo/0c-ime/core/layout"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/symbols"
 )
@@ -75,6 +76,12 @@ func (s *Session) symbolMenuKey(k string) bool {
 		s.cycleSymbolTab(1)
 	case proto.KeyBackTab:
 		s.cycleSymbolTab(-1)
+	case "=":
+		// 倚天的 = 是 ㄦ，只從 ` 開的符號表轉入 Emoji。↑ 修改既有符號時保留替換範圍（#467）。
+		if s.layout != layout.ETen || s.cand.length != 0 || s.EmojiShortcut != "equals" || s.private {
+			return false
+		}
+		s.openPalette()
 	case "`":
 		// 靈犀的標點習慣：` 開的選單再按一次 ` 打出半形 `（#387，比照 = 選單再按 = 打等號，paletteKey）。
 		// 沒在組字時直接送出；組字中插在游標處，未打完的注音同 = 留成符號。↑ 開的選單（length>0）是替換游標上的符號用的，

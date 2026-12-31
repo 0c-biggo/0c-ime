@@ -465,12 +465,12 @@ func TestCorruptFileIsReportedAndCanBeQuarantined(t *testing.T) {
 func TestItemsListEveryKeyWithCurrentValue(t *testing.T) {
 	s := Default()
 	items := s.Items()
-	want := 29 + len(fuzzy.Pairs()) + len(ruleSpecs()) // 含 auto-candidates、right-accepts-rewrite、 simplified-hotkey（#192）、toneless（#150）、shift-symbol-halfwidth（#258）、cjk-latin-space（#273；#365 擴成三選一，沒有多一項）、zhuyin-error-hint（#300）、shift-tap-ms（#319）、personal-learning（#297）
+	want := 33 + len(fuzzy.Pairs()) + len(ruleSpecs()) // 含 3 個單鍵半形（#145）、 auto-candidates、right-accepts-rewrite、 simplified-hotkey（#192）、toneless（#150）、shift-symbol-halfwidth（#258）、cjk-latin-space（#273；#365 擴成三選一，沒有多一項）、zhuyin-error-hint（#300）、shift-tap-ms（#319）、personal-learning（#297）
 	if CapsLockEnglishSetting(runtime.GOOS) {
 		want++ // caps-lock-english（#173）只有 Windows、Linux
 	}
 	if CandidateSizeSetting(runtime.GOOS) {
-		want++ // candidate-size（#396）只有 macOS、Windows
+		want += 2 // candidate-size（#396）與 candidate-rows（#474）只有 macOS、Windows
 	}
 	if ModeSwitchHintSetting(runtime.GOOS) {
 		want++ // mode-switch-hint（#388）只有 macOS

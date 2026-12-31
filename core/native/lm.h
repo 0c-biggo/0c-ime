@@ -25,6 +25,8 @@ uint32_t zc_lm_entry_id(const zc_lm *lm, zc_entry e);
 // 未登錄回傳 ZC_UNSEEN_ID，單詞機率為 1e-8，未觀察到的詞對機率為 0。
 uint32_t zc_lm_find(const zc_lm *lm, const char *word, size_t bytes);
 double zc_lm_uni(const zc_lm *lm, uint32_t id);
+// 含詞內用量的字頻，不分讀音。基本漢字區以外或非單字回傳 0。
+double zc_lm_char_mass(const zc_lm *lm, const char *word, size_t bytes);
 double zc_lm_custom_floor(const zc_lm *lm, size_t length);
 double zc_lm_bi(const zc_lm *lm, uint32_t left, uint32_t right);
 // 依詞面順序列舉後詞。word 借用唯讀模型的 bytes 個位元組，沒有結尾 NUL。

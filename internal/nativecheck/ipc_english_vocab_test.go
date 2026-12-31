@@ -10,7 +10,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/vocab"
 )
 
-// englishLayouts 是混打有開、沒開、開了沒作用的各種情況（#247）：許氏與倚天不支援混打，聲調選填和混打二選一。
+// englishLayouts 是混打有開、沒開、開了沒作用的各種情況（#247）：許氏不支援混打，聲調選填和混打二選一。
 // 英文模式補字與英文學習在這些情況都一樣。
 var englishLayouts = []struct {
 	name  string

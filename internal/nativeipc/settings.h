@@ -9,8 +9,8 @@ typedef enum { ZC_SETTINGS_OK, ZC_SETTINGS_MISSING, ZC_SETTINGS_CORRUPT, ZC_SETT
 typedef struct {
     zc_engine_options engine;
     zc_settings_state state;
-    bool read_only, neural, punctuation, caps_setting, mode_hint, simplified_hotkey;
-    const char *toggle, *size;
+    bool read_only, neural, punctuation, caps_setting, caps_off_on_zhuyin, mode_hint, simplified_hotkey;
+    const char *toggle, *size, *rows;
     unsigned shift_ms;
     char profile[129], fingerprint[65], fuzzy[64];
 } zc_settings;

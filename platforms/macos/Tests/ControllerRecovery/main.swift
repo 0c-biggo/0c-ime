@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Foundation
 
 var client = TextClient()
@@ -161,6 +162,55 @@ for (steps, want) in nativeCases {
     let capsOnHint = hints.count == steps.count && hints[capsOnIndex] == "英"
     nativeOK = nativeOK && capsOnHint && hints.last == want && (result["zhuyin_after"] as? Bool) == (want == "中")
 }
+
+// #477：上面 native 引擎沒有開選項，含 Caps 開著按 Shift 切回注音，都不能碰系統鎖定。
+var unlockCases = ["opt_out": SystemCapsLock.attempts == 0]
+ControllerTestHost.socketPath = CommandLine.arguments[1]
+client = TextClient()
+controller = LingxiInputController(client: client)
+SystemCapsLock.isOn = true
+capsHeld = true
+capsChanged(true)
+controller.deactivateServer(client)
+controller.activateServer(client)
+controller.setValue(InputKind.zhuyin.mode, forTag: Int(kTextServiceInputModePropertyTag), client: client)
+unlockCases["focus"] = !input(caps: true) && SystemCapsLock.attempts == 0
+CandidatePanel.hints = []
+shiftTap(virtualKey: 56)
+unlockCases["manual"] = !SystemCapsLock.isOn && SystemCapsLock.attempts == 1
+// 已送出但晚到的舊 Caps 旗標與大寫字母，不能把剛切回來的注音再切成英文。
+capsChanged(true)
+func unlockKey(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+    let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                windowNumber: 0, context: nil, characters: text, charactersIgnoringModifiers: text,
+                                isARepeat: false, keyCode: code)!
+    _ = controller.handle(event, client: client)
+}
+unlockKey("J", 38, .capsLock)
+capsHeld = false
+capsChanged(false)
+unlockKey("i", 34)
+unlockKey("3", 20)
+unlockKey("\r", 36)
+unlockCases["echo"] = client.inserted == ["我"] && CandidatePanel.hints == ["中"]
+// 真正再開一次 Caps，以英文本來就是手動切換的情形測試。拒絕解除時不改外殼的鎖定判斷、不重試。
+shiftTap()
+unlockCases["to_english"] = SystemCapsLock.attempts == 1 && CandidatePanel.hints.last == "英"
+SystemCapsLock.isOn = true
+SystemCapsLock.deny = true
+capsHeld = true
+capsChanged(true)
+shiftTap()
+let denied = SystemCapsLock.isOn && SystemCapsLock.attempts == 2 && CandidatePanel.hints.last == "中"
+unlockCases["denied"] = denied && input(caps: true) && SystemCapsLock.attempts == 2
+SystemCapsLock.deny = false
+shiftTap()
+unlockCases["locked_to_english"] = SystemCapsLock.isOn && SystemCapsLock.attempts == 2 && CandidatePanel.hints.last == "英"
+shiftTap(virtualKey: 0) // 遠端的 Shift 也能切回注音（#308）
+unlockCases["remote"] = !SystemCapsLock.isOn && SystemCapsLock.attempts == 3 && CandidatePanel.hints.last == "中"
+controller.inputControllerWillClose()
+capsHeld = false
+ControllerTestHost.socketPath = CommandLine.arguments[5]
 
 // #156：主鍵盤的鍵碼不連續，左右 Shift 還會帶鍵盤裝置自己的旗標。
 let numberCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29]
@@ -693,13 +743,13 @@ let secureCases: [String: Bool] = ["composing": secureComposing, "shortcut_quiet
 let secureOK = secureCases.values.allSatisfy { $0 }
 
 let passed = previewDirect && previewQueued && secureOK && capsOK && compositionOK && coldOK && englishHintOK && chineseHintOK && coldHintOK && nativeOK && floatingOK && officeOK &&
-    simplifiedSwitchOK && digitBeforeOK
+    simplifiedSwitchOK && digitBeforeOK && unlockCases.values.allSatisfy { $0 }
 let output: [String: Any] = ["passed": passed, "preview_direct": previewDirect, "preview_queued": previewQueued,
                           "secure_notice": secureOK, "secure_notice_cases": secureCases, "floating": floatingOK, "floating_cases": floatingResult,
                           "digit_before": digitBeforeOK, "digit_before_cases": digitCases,
                           "simplified_switch_composing": simplifiedSwitchOK, "simplified_switch_cases": simplifiedSwitchResult,
                           "symbol_menu_office": officeOK, "symbol_menu_cases": officeResult,
-                          "caps_recovery": capsOK, "composition_preserved_once": compositionOK,
+                          "caps_recovery": capsOK, "composition_preserved_once": compositionOK, "caps_unlock": unlockCases,
                           "native_caps_restore": nativeOK, "native_cases": nativeResults,
                           "cold_queue": coldOK, "timeout_seconds": elapsed, "steps": results,
                           "english_hints": englishHints, "chinese_hints": chineseHints,

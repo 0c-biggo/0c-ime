@@ -6,6 +6,8 @@ Linux 完整套件內附 `bin/0c-ibus`（靜態連結），安裝到 `~/.local/b
 
 ## 行為
 
+「切回注音時關閉 Caps Lock」（#477）預設關閉。開啟後，僅在本機 X11 的目前欄位觀察到大寫鎖定、使用者單按切換鍵或點選中英選單從英文切回注音時，呼叫 `0c-server --x11-caps-off`。這個入口只處理 XKB，最多等待 150 毫秒。IBus 的 `Enable` 和 `FocusIn` 無法區分主動改選輸入來源與換欄位，因此不在這些事件解除鎖定。Wayland 與 Xwayland 不支援。
+
 與 Fcitx5 外殼（`platforms/linux-fcitx5/src/engine.cpp`）相同的部分：
 
 - 按鍵對應：帶 Ctrl／Alt／Super 的組合鍵交還應用程式，組字中先送出組字再交還（單按修飾鍵本身不送出，#106）；例外是注音模式的 Ctrl＋標點（#168）：只按著 Ctrl（可加 Shift）的 , . ' ; ? ! 在引擎回報 `ctrl_punctuation=true`（設定「Ctrl＋標點打全形」，預設開）時送 `Ctrl+,` 等鍵名，核心打全形的 ，。、；？！ 插進組字區，引擎沒處理就照一般組合鍵。注音模式不理 Caps Lock（#168，同 ibus-chewing 的 self_key_sym_fix）：字母依 Shift 換回不受 Caps Lock 影響的大小寫，英文模式照 Caps Lock 打大寫；設定「Caps Lock 開著時直接打英文」（`caps-lock-english`，預設關閉，#173）開啟時，Caps Lock 是暫時的英文模式：每個按鍵依事件帶的鎖定狀態（Caps Lock 鍵本身帶的是按下前的狀態，反過來算；不讀 LED，Wayland 讀不到）跟快照的 `caps_lock` 比較，不同才送 `caps_lock` 請求，核心開啟時先送出組字、切到英文，關閉時回到原本的模式，注／英指示跟著快照；猜錯時下一個按鍵改正。外殼只在 open 回覆 `caps_lock_english=true` 時送；Caps Lock 鍵本身不為此啟動 0c-server，並以 health 再確認一次（設定剛打開、引擎重啟後 open 的快取是舊的，否則第一個字母會照注音打），`caps_lock` 不寫進重播紀錄。可見 ASCII 與具名鍵交給核心。Home／End（含數字鍵盤）、PageUp／PageDown、↑ 與 Shift+Tab（含 ISO_Left_Tab，送 `BackTab`）都交給核心：組字中 Home／End 移到組字區頭尾，其他吃掉不動作，沒在組字時交還應用程式（#106）。Ctrl＋Home／End 與 Ctrl＋Shift+Tab 在送出組字後、放行前同步英文 token 邊界。
@@ -73,6 +75,9 @@ Chromium（snap，原生 Wayland 加 `--enable-wayland-ime`）與 VS Code .deb�
 
 ```sh
 go test ./cmd/0c-ibus
+# XKB 操作需 libxcb-xkb.so.1，這項測試另需 Xvfb、xauth、xdotool 和 xset。
+make native-server
+sh platforms/linux-ibus/test/caps_lock_test.sh build/native/0c-server
 ```
 
 單元測試用真的 `ipc.Server` 加玩具詞庫，檢查序列化格式（`(sa{sv}sv)` 等簽章）、按鍵對應（含 #123 的新鍵名與 vocab_keys 開關）、組字樣式與只改樣式時的重畫、通知優先於候選標題、呼叫順序、提交前先清組字、失焦不重複提交、候選與滑鼠選字、右 Shift、中英切換鍵四種值與 0.3 秒單按門檻（`toggle_key_test.go`）、聚焦回到注音與共用中英模式、重連重播、密碼欄位、依前文選字與輸入來源清單編輯、更新交接入口；更新器與安裝器另有 IBus 測試（`cmd/0c-update/ibus_setup_linux_test.go`、`scripts/test_release.py`）。

@@ -184,6 +184,8 @@ type Session struct {
 	// （含未按 Shift 的 [ ] ' \）都打鍵帽上的半形字元（all_symbols.go），全形標點用 Ctrl＋符號。開著時 ShiftSymbolHalfwidth
 	// 不起作用。零值時行為與沒有此功能時相同。
 	AllSymbolsHalfwidth bool
+	// #145：指定標點鍵照鍵帽打半形，不改變其他鍵、Ctrl 或聲調選填的規則。
+	HalfwidthBackslash, HalfwidthUnderscore, HalfwidthDoubleQuote bool
 	// CJKLatinSpace 由宿主依「中英文之間自動加空格」設定（#273，預設關）：送出時在同一次送出的文字裡，漢字與英文字母
 	// 直接相連的地方補一個半形空格（cjk_latin_space.go）。組字區照打的顯示；學習、前文與簡體對照都用補空格前的文字，
 	// 送給外殼的 Commit 是補過的（外殼核對前文時比對的就是它）。私人欄位不補。零值時不補。
@@ -342,7 +344,7 @@ func mixedInputActive(on, mixedLayout bool) bool { return on && mixedLayout }
 
 func mixedLayout(l layout.Layout) bool { return l == layout.Standard || l == layout.ETen }
 
-// emojiEquals：= 開 Emoji 選單；排列把 = 當注音鍵（倚天的 ㄦ）時停用，= 一律是注音（#83）。
+// emojiEquals：直接按 = 開 Emoji 選單。倚天的 = 是 ㄦ（#83），從符號表進入則由 symbolMenuKey 處理（#467）。
 func (s *Session) emojiEquals() bool {
 	_, phonetic := s.layout.Symbol('=')
 	return s.EmojiShortcut == "equals" && !phonetic
@@ -1345,6 +1347,9 @@ func (s *Session) signature() string {
 	b.WriteString(strconv.Quote(s.neuralContext()))
 	b.WriteByte('|')
 	b.WriteString(strconv.FormatBool(s.digitBefore()))
+	if s.mixed.raw != "" && s.loneToned() {
+		b.WriteString("|latin") // 混打暫存從無到有或刪光，單字要跟著重算（#380）
+	}
 	b.WriteByte('|')
 	b.WriteString(strconv.FormatFloat(s.Opt.DocumentContextWeight, 'g', -1, 64))
 	b.WriteByte('|')

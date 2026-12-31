@@ -6,8 +6,10 @@ import "testing"
 // 新增停用原因卻忘了在 disabledBy 登記時，這裡會失敗。
 func TestDisabledItemsNameTheirCause(t *testing.T) {
 	keys := map[string]bool{}
-	for _, sp := range specs() {
-		keys[sp.key] = true
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		for _, sp := range specsOn(goos) {
+			keys[sp.key] = true
+		}
 	}
 	for _, layout := range []string{LayoutStandard, LayoutETen, LayoutHsu} {
 		for _, toggle := range []string{ToggleRight, ToggleBoth, ToggleLeft, ToggleNone} {

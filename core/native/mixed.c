@@ -16,7 +16,11 @@ static token_kind token(const char *raw) {
     return UNKNOWN;
 }
 
-bool mixed_token(const char *raw) { return token(raw)!=UNKNOWN; }
+// 只有一個字母加聲調的 keys 詞只用來排候選。不能把 M354 當成 M3＋至。
+bool mixed_token(const char *raw) {
+    token_kind kind=token(raw);
+    return kind==TOKEN || (kind==KEYS && strlen(raw)>2);
+}
 
 static bool digit(char c) { return c>='0' && c<='9'; }
 
@@ -154,10 +158,11 @@ static bool ambiguous_retype(zc_layout layout, const char *body, size_t alpha, c
     if (!*suffix) return tone==' ' || (alpha==3 && slot(layout,*body)!=ZC_MEDIAL);
     // 結尾是韻母標點鍵（標準排列的 / , ; . -、倚天的 - =）：分不出是標點還是注音。
     if (slot(layout,*suffix)==ZC_FINAL && !letter(*suffix) && !digit(*suffix)) {
-        if (!suffix[1] && (*suffix=='/' || *suffix=='=' || (*suffix=='.' && alpha==2))) return true;
+        // 大千的路徑與縮寫仍照原文保留，例如 dfu/06、jul.4。
+        if (*suffix=='/' || (*suffix=='=' && !suffix[1])) return true;
         if (tone==' ' && !suffix[1] && *suffix!='-') return true;
         // 句點之後改按其他韻母（ru.,6）仍可改錯。
-        if (*suffix=='.' && digit(suffix[1])) return true;
+        if (*suffix=='.' && (!suffix[1] || digit(suffix[1]))) return true;
         if (*suffix=='-') ++suffix;
         else return false;
     }
@@ -254,10 +259,16 @@ static bool reversed(mixed_context ctx, const char *raw) {
            !ordered(ctx.layout,raw) && !swapped(ctx,raw);
 }
 
+bool mixed_eten_equals(zc_layout layout, const char *raw) {
+    return layout==ZC_ETEN && !strcmp(raw,"=");
+}
+
 bool mixed_show_phonetic(mixed_context ctx, const char *raw, mixed_choice choice, zc_syllable *out) {
     *out=mixed_spelling(ctx.layout,raw,0);
-    if (!*out->text || choice==AS_TYPED) return false;
+    if (!*out->text || choice==AS_TYPED || (choice==AUTO && ctx.domain_before)) return false;
     if (choice==PHONETIC) return true;
+    // 倚天單按 = 是 ㄦ，緊接字面數字時則是算式（2=(1+1)）。
+    if (mixed_eten_equals(ctx.layout,raw)) return !ctx.digit_before;
     if (!letters(raw) || reversed(ctx,raw)) return false;
     size_t n=strlen(raw);
     if (ctx.digit_before && n==1) return false;
@@ -353,6 +364,16 @@ static void try_cut(mixed_context ctx, const char *raw, size_t at, char tone, do
     if (prob>=floor && prob>=0.5*best->score) *best=(cut){at,prob,y};
 }
 
+// 只有目前排列的注音鍵打成的前段才當作錯鍵，純數字與標點則保留原樣。
+static bool typo_prefix(zc_layout layout, const char *raw, size_t n) {
+    bool alpha=false;
+    for (size_t i=0; i<n; ++i) {
+        if (!zc_fixed_symbol(layout,raw[i])) return false;
+        if (letter(raw[i])) alpha=true;
+    }
+    return alpha;
+}
+
 // 大寫縮寫、型號和一般英文詞的分界證據不同。未知小寫詞尾的數字優先當帳號。
 static cut token_boundary(mixed_context ctx, const char *raw, char tone) {
     size_t n=strlen(raw), alpha=0, last_upper=0, caps=0, alnum=0, prev_tone=0;
@@ -369,8 +390,7 @@ static cut token_boundary(mixed_context ctx, const char *raw, char tone) {
     char pair[3]={raw[0],raw[1],0};
     if (prev_tone>=2 && prev_tone<n && (!digit(raw[prev_tone-2]) ||
         (prev_tone==3 && reversed(ctx,pair))) &&
-        strspn(raw,"abcdefghijklmnopqrstuvwxyz0123456789,./;-'=")>=prev_tone &&
-        (alpha || strcspn(raw,"abcdefghijklmnopqrstuvwxyz")<prev_tone) &&
+        typo_prefix(ctx.layout,raw,prev_tone) &&
         (!digit(raw[n-1]) || letters(raw+prev_tone)) && (!space || n-prev_tone>=2 || slot(ctx.layout,raw[prev_tone])==ZC_INITIAL)) {
         try_cut(ctx,raw,prev_tone,tone,1.5e-6,&best);
         if (best.at) return best;
@@ -378,10 +398,10 @@ static cut token_boundary(mixed_context ctx, const char *raw, char tone) {
     char prefix[66];
     strcpy(prefix,raw);
     if (!space) { prefix[n]=tone; prefix[n+1]=0; }
-    if (token(raw)==UNKNOWN && token(prefix)==UNKNOWN && !letter(raw[n-1])) {
+    if (!mixed_token(raw) && !mixed_token(prefix) && !letter(raw[n-1])) {
         for (size_t i=n-1; i>=2 && n-i<=3; --i) {
             prefix[i]=0;
-            if (token(prefix)==UNKNOWN) continue;
+            if (!mixed_token(prefix)) continue;
             if (letters(raw+i) || (space && n-i<2)) break;
             zc_syllable y;
             if (ordered(ctx.layout,raw+i-1) && reading(ctx,raw+i-1,tone,&y) && score(ctx,y)>=1e-4) break;
@@ -483,15 +503,37 @@ static bool late_initial(mixed_context ctx, const char *raw, char tone, zc_sylla
     return exp(probe(ctx,&alone,1,true,false)) < 3*exp(follow);
 }
 
+// #249：已打出協定或郵件帳號，保留網域中的聲調數字。先看整段待定按鍵，
+// 否則倚天會把 https://a2 的第二個斜線也切給「啥」。↓ 手選照常提供中文字。
+bool mixed_domain(const char *raw) {
+    const char *sep=strpbrk(raw,":@");
+    if (!sep || sep==raw) return false;
+    bool url=*sep==':';
+    if (url && (!letter(*raw) || strncmp(sep,"://",3))) return false;
+    bool alnum=false;
+    for (const char *p=raw; p<sep; ++p) {
+        if (letter(*p) || digit(*p)) alnum=true;
+        else if (!strchr(url ? "+-." : "+-._%",*p)) return false;
+    }
+    for (const char *p=sep+(url ? 3 : 1); *p; ++p)
+        if (!letter(*p) && !digit(*p) && *p!='.' && *p!='-') return false;
+    return alnum;
+}
+
 mixed_tone_result mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choice,
                              size_t *split, zc_syllable *out, bool *literal) {
     *split=0;
     *literal=false;
-    if (choice==AS_TYPED || !*raw) return MIXED_KEEP;
+    if (choice==AS_TYPED || !*raw || (choice==AUTO && (ctx.domain_before || mixed_domain(raw)))) return MIXED_KEEP;
     size_t n=strlen(raw);
     bool digits=strspn(raw,"0123456789")==n, alpha=letters(raw);
     bool english_number=false;
     if (choice==AUTO) {
+        // 算式的右側數字不是聲調（2=4）。空白分隔的運算子也保留原文（a = b）。
+        if (mixed_eten_equals(ctx.layout,raw) && (ctx.digit_before || (tone==' ' && !ctx.n))) {
+            *literal=true;
+            return MIXED_KEEP;
+        }
         char full[66];
         memcpy(full,raw,n);
         full[n]=tone==' ' ? 0 : tone;

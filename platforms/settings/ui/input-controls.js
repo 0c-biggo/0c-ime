@@ -4,7 +4,7 @@
 
   window.ZcInputControls = function ({ h, labels, candidates, resume }) {
     const segmented = new Set(['toggle-key', 'mode-memory', 'start-mode', 'selection', 'candidate-cursor',
-      'candidate-layout', 'candidate-size', 'style-page-size', 'dayi-keys']);
+      'candidate-layout', 'candidate-rows', 'candidate-size', 'style-page-size', 'dayi-keys']);
     const dropdown = new Set(['keyboard-layout', 'selection-keys', 'shift-symbol-halfwidth', 'cjk-latin-space']);
     const label = (item, value) => item.value_labels?.[value] || labels[value] || value;
     let lastTap = null;
@@ -152,9 +152,14 @@
       const keys = get('selection-keys') || '1234567890';
       const layout = get('candidate-layout');
       const size = get('candidate-size');
-      const count = Number(get('style-page-size')) || 10;
+      const perPage = Number(get('style-page-size')) || 10;
+      const rows = layout === 'grid' ? Number(get('candidate-rows')) || 2 : 2;
+      // 四排以上時每兩排共用一組選字鍵，每頁 8 個的鍵排成 4＋4。
+      const columns = fourPerRow.includes(keys) || (rows > 2 && perPage === 8) ? 4 : 5;
+      const count = rows > 2 ? rows * columns : perPage;
+      const keyed = rows > 2 ? Math.min(perPage, columns * 2) : perPage;
       const list = h('div', { class: 'candidate-example' });
-      list.classList.add(layout === 'grid' ? (fourPerRow.includes(keys) ? 'four' : 'five') : layout === 'horizontal' ? 'across' : 'down');
+      list.classList.add(layout === 'grid' ? (columns === 4 ? 'four' : 'five') : layout === 'horizontal' ? 'across' : 'down');
       if (size === 'large' || size === 'extra-large') list.classList.add(size);
       const button = h('button', {
         type: 'button', class: 'link', 'data-focus': 'candidate-preview',
@@ -165,7 +170,7 @@
         button.textContent = fullPage ? '收合預覽' : '看整頁';
         button.setAttribute('aria-expanded', String(fullPage));
         list.replaceChildren(...Array.from(candidates().slice(0, n), (c, i) =>
-          h('span', {}, h('small', {}, keys[i]), c)));
+          h('span', {}, h('small', {}, i < keyed ? keys[i] : ''), c)));
       }
       draw();
       return h('div', { class: 'setting-preview' },

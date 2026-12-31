@@ -67,11 +67,23 @@ func TestKeyboardLayoutUnknownValueKept(t *testing.T) {
 	}
 }
 
-// 倚天 41 鍵時，中英混打與 Emoji 選單（含子選項）標為停用並附原因；值保留，切回標準排列就照舊可改。
-func TestETenDisablesEmojiItemsOnly(t *testing.T) {
+// 讓開始模式（#184）和多排的排數（#474）都可用，只檢查排列與混打造成的停用。
+func keyboardLayoutTestSettings(t *testing.T) Settings {
+	t.Helper()
 	s := Default()
 	s.MixedInput = true
-	s.Set("toggle-key", ToggleRight) // macOS 預設不用 Shift，開始模式另外停用（#184）；這裡只看倚天
+	if err := s.Set("toggle-key", ToggleRight); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set("candidate-layout", "grid"); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// 倚天沿用混打偏好。Emoji 選單改從符號表開，沿用兩個開關（#467）。
+func TestETenSupportsMixedInputAndEmoji(t *testing.T) {
+	s := keyboardLayoutTestSettings(t)
 	disabled := func(s Settings) map[string]string {
 		out := map[string]string{}
 		for _, it := range s.Items() {
@@ -81,7 +93,7 @@ func TestETenDisablesEmojiItemsOnly(t *testing.T) {
 		}
 		return out
 	}
-	// 標準排列時混打起作用，只有空白鍵選字（#288）與打錯注音時提示（#300）停用；倚天混打照常（#158），只停用 Emoji。
+	// 標準與倚天混打時，只有空白鍵選字（#288）與打錯注音時提示（#300）停用。
 	if d := disabled(s); len(d) != 2 || d["space-selects"] != mixedSpaceReason || d["zhuyin-error-hint"] != zhuyinHintMixedReason {
 		t.Fatalf("標準排列只有空白鍵選字與打錯注音時提示因混打停用：%v", d)
 	}
@@ -89,27 +101,28 @@ func TestETenDisablesEmojiItemsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := disabled(s)
-	if len(d) != 4 || d["mixed-input"] != "" || d["emoji-shortcut"] != "倚天 41 鍵時關閉" || d["emoji-equals-first"] == "" || d["space-selects"] != mixedSpaceReason || d["zhuyin-error-hint"] != zhuyinHintMixedReason {
-		t.Fatalf("倚天只停用 Emoji，混打照常：%v", d)
+	if len(d) != 2 || d["space-selects"] != mixedSpaceReason || d["zhuyin-error-hint"] != zhuyinHintMixedReason {
+		t.Fatalf("倚天混打應只停用空白鍵選字與打錯注音時提示：%v", d)
 	}
 	for _, it := range s.Items() {
 		if it.Key == "mixed-input" && it.Value != "on" || it.Key == "emoji-shortcut" && it.Value != "equals" {
-			t.Fatalf("停用時仍回報設定檔中的值：%+v", it)
+			t.Fatalf("切換排列後保留設定值：%+v", it)
 		}
+	}
+	if err := s.Set("emoji-equals-first", "off"); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.Set("keyboard-layout", "standard"); err != nil {
 		t.Fatal(err)
 	}
-	if d := disabled(s); len(d) != 2 || d["space-selects"] != mixedSpaceReason || d["zhuyin-error-hint"] != zhuyinHintMixedReason || !s.MixedInput || s.EmojiShortcut != "equals" {
+	if d := disabled(s); len(d) != 2 || d["space-selects"] != mixedSpaceReason || d["zhuyin-error-hint"] != zhuyinHintMixedReason || !s.MixedInput || s.EmojiShortcut != "equals" || s.EmojiEqualsFirst {
 		t.Fatalf("切回標準排列恢復原本的值：%v %+v", d, s)
 	}
 }
 
 // #183：許氏只停用中英混打（聲調在字母鍵上）與不打聲調（#150）；= 不是注音鍵，Emoji 選單照舊。值保留，切回標準排列照舊。
 func TestHsuDisablesOnlyMixedInput(t *testing.T) {
-	s := Default()
-	s.MixedInput = true
-	s.Set("toggle-key", ToggleRight)
+	s := keyboardLayoutTestSettings(t)
 	if err := s.Set("keyboard-layout", "hsu"); err != nil {
 		t.Fatal(err)
 	}
@@ -133,9 +146,8 @@ func TestHsuDisablesOnlyMixedInput(t *testing.T) {
 // #324：漢語拼音只停用中英混打（字母都是拼音），原因指向鍵盤排列；不打聲調照常可設（拼音時它決定空白是一聲還是
 // 不打聲調就完成），打錯注音時提示也照常（拼音的聲調收不成音節時用它提示）。值保留，切回標準排列照舊。
 func TestPinyinDisablesOnlyMixedInput(t *testing.T) {
-	s := Default()
-	s.MixedInput, s.Toneless = true, true
-	s.Set("toggle-key", ToggleRight)
+	s := keyboardLayoutTestSettings(t)
+	s.Toneless = true
 	if err := s.Set("keyboard-layout", "pinyin"); err != nil {
 		t.Fatal(err)
 	}
@@ -162,9 +174,8 @@ func TestPinyinDisablesOnlyMixedInput(t *testing.T) {
 // #370：小鶴雙拼同漢語拼音，只停用中英混打，原因指向鍵盤排列；不打聲調照常可設（開啟時每兩鍵就換成字），
 // 打錯注音時提示也照常。值存得回 settings.json，切回標準排列照舊。
 func TestXiaoheDisablesOnlyMixedInput(t *testing.T) {
-	s := Default()
-	s.MixedInput, s.Toneless = true, true
-	s.Set("toggle-key", ToggleRight)
+	s := keyboardLayoutTestSettings(t)
+	s.Toneless = true
 	if err := s.Set("keyboard-layout", LayoutXiaohe); err != nil {
 		t.Fatal(err)
 	}

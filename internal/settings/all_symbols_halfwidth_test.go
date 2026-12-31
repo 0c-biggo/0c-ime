@@ -113,3 +113,62 @@ func TestAllSymbolsHalfwidthIsNotLockedByProfiles(t *testing.T) {
 		}
 	}
 }
+
+// #145：單鍵設定可跨輸入習慣保留。所有符號鍵打半形時只覆蓋生效值。
+func TestIndividualHalfwidthSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	keys := []string{"halfwidth-backslash", "halfwidth-underscore", "halfwidth-double-quote"}
+	s := freshSettings()
+	for _, k := range keys {
+		if v, ok := s.Value(k); !ok || v != "off" {
+			t.Fatalf("%s 預設 %q", k, v)
+		}
+		if err := s.Set(k, "all"); err == nil {
+			t.Fatalf("%s 不應接受 all", k)
+		}
+	}
+	for _, k := range keys {
+		if err := s.Set(k, "on"); err != nil {
+			t.Fatal(err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		back, err := Load(path)
+		if err != nil || back != s {
+			t.Fatalf("%s 存回設定檔後讀取：%v %+v", k, err, back)
+		}
+		if err := s.Set(k, "off"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, pair := range [][2]string{{"halfwidth-backslash", "on"}, {"shift-symbol-halfwidth", "all"}} {
+		if err := s.Set(pair[0], pair[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, style := range []string{"microsoft", "chewing", "mcbopomofo", "macos", "0c"} {
+		if err := s.ProfileAction("select", style, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, width := range []string{"all", "on", "off"} {
+		if err := s.Set("shift-symbol-halfwidth", width); err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range s.Items() {
+			if !strings.HasPrefix(it.Key, "halfwidth-") {
+				continue
+			}
+			if it.Locked || it.Value != onOff(it.Key == "halfwidth-backslash") || it.Disabled != (width == "all") {
+				t.Fatalf("width=%s：%+v", width, it)
+			}
+			if it.Disabled && (it.DisabledBy != "shift-symbol-halfwidth" || it.Effective != "on") {
+				t.Fatalf("所有符號鍵打半形時應固定開啟：%+v", it)
+			}
+			if !it.Disabled && (it.DisabledBy != "" || it.Effective != "") {
+				t.Fatalf("還原個別設定：%+v", it)
+			}
+		}
+	}
+}

@@ -8,11 +8,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+// 組字條只拿基本漢字區的字頻打破詞頭與單字之間的分歧。每份模型共用 82 KiB。
+enum { HAN_FIRST=0x4e00, HAN_END=0xa000 };
+
 struct zc_lm {
     column words, off, uni, left, right, q;
     bool packed;
     uint32_t crc;   // 檔尾 CRC32，詞庫檔 v2 用它確認配對
     double floor[ZC_CUSTOM_LENGTH+1];
+    float char_mass[];
 };
 
 static uint32_t right_at(const zc_lm *l, size_t i) {
@@ -76,7 +80,13 @@ static bool word_floors(zc_lm *l) {
         size_t a=u32(l->off.data+4*i), b=u32(l->off.data+4*(i+1)), len=0;
         // 數字搭配的條件不是詞，排除於自訂詞的字數分位。
         if (b-a>=2 && !memcmp(l->words.data+a,"<#",2)) { lengths[i]=0; continue; }
-        for (; a<b && len<N; ++a) len+=(l->words.data[a]&0xc0)!=0x80;
+        // 同一次走訪把詞頻加給每個位置的字。模型每個詞面只有一筆，不重算多音詞。
+        const char *p=(const char *)l->words.data+a, *end=p+(b-a);
+        uint32_t ch;
+        while (p<end && zc_next_scalar(&p,end,&ch)) {
+            if (ch>=HAN_FIRST && ch<HAN_END) l->char_mass[ch-HAN_FIRST]+=f32(l->uni.data+4*i);
+            ++len;
+        }
         lengths[i]=len<N ? (uint8_t)len : 0;
         ++count[lengths[i]];
     }
@@ -108,6 +118,14 @@ static bool word_floors(zc_lm *l) {
     return true;
 }
 
+double zc_lm_char_mass(const zc_lm *l, const char *word, size_t bytes) {
+    if (!l->uni.count || !word) return 0;
+    const char *end=word+bytes;
+    uint32_t ch;
+    if (!zc_next_scalar(&word,end,&ch) || word!=end || ch<HAN_FIRST || ch>=HAN_END) return 0;
+    return l->char_mass[ch-HAN_FIRST];
+}
+
 double zc_lm_custom_floor(const zc_lm *l, size_t length) {
     if (!l->uni.count) return 1e-6;
     return l->floor[length>ZC_CUSTOM_LENGTH ? ZC_CUSTOM_LENGTH : length];
@@ -119,7 +137,7 @@ const zc_lm *zc_lm_empty(void) {
 }
 
 zc_lm *zc_lm_open(const void *data, size_t size) {
-    zc_lm *l = calloc(1, sizeof(*l));
+    zc_lm *l = calloc(1, sizeof(*l)+(HAN_END-HAN_FIRST)*sizeof(float));
     if (!l) return NULL;
     const zc_field fields[] = {
         {&l->words, 1}, {&l->off, 4}, {&l->uni, 4},

@@ -14,9 +14,9 @@ import (
 // #278、#282：Windows 的 TestKeyDown 依據 idle_keys 或 idle_keys_full_width
 // 決定哪些鍵要送進核心。每一組設定都以全新的輸入框逐一按下 94 個可見 ASCII 鍵。
 type idleCase struct {
-	layout                                   int
-	style, letter                            string
-	mixed, toneless, shift, all, emoji, wide bool
+	layout                                               int
+	style, letter                                        string
+	mixed, toneless, shift, all, emoji, wide, individual bool
 }
 
 func (c idleCase) command(t *testing.T) string {
@@ -39,7 +39,7 @@ func (c idleCase) command(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	return fmt.Sprintf("idle\t%d,%d,%d,%d,%d,%d,%d\t%s", c.layout, btoi(c.mixed), btoi(c.toneless), btoi(c.shift), btoi(c.all), btoi(c.emoji), btoi(c.wide), rules)
+	return fmt.Sprintf("idle\t%d,%d,%d,%d,%d,%d,%d,%d\t%s", c.layout, btoi(c.mixed), btoi(c.toneless), btoi(c.shift), btoi(c.all), btoi(c.emoji), btoi(c.wide), btoi(c.individual), rules)
 }
 
 func checkIdle(t *testing.T, cases []idleCase) map[idleCase]string {
@@ -158,4 +158,21 @@ func TestShiftSymbolHalfwidthIdleKeysMatchSession(t *testing.T) {
 
 func TestAllSymbolsHalfwidthIdleKeysMatchSession(t *testing.T) {
 	plainIdle(t, true, true)
+}
+
+func TestIndividualHalfwidthIdleKeys(t *testing.T) {
+	var cases []idleCase
+	for l := range 5 {
+		for _, style := range idleStyles {
+			for _, tc := range []idleCase{{}, {mixed: true}, {toneless: true}, {shift: true}, {wide: true}} {
+				tc.layout, tc.style, tc.individual = l, style, true
+				cases = append(cases, tc)
+			}
+		}
+	}
+	for c, keys := range checkIdle(t, cases) {
+		if !c.wide && strings.ContainsAny(keys, `\_"`) {
+			t.Fatalf("%+v 閒置按鍵不應攔截指定鍵：%q", c, keys)
+		}
+	}
 }

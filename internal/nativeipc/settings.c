@@ -277,6 +277,13 @@ static bool decode(zc_settings *cfg, json *obj) {
     cfg->punctuation=flag(obj,"punctuation",false);
     cfg->mode_hint=flag(obj,"mode_switch_hint",true);
     cfg->simplified_hotkey=flag(obj,"simplified_hotkey",false);
+#ifdef __linux__
+    // Fcitx5、IBus 不支援四排、六排，橫排按 Tab 展開也要照每頁候選數。
+    cfg->rows="2";
+#else
+    cfg->rows=pick(yyjson_obj_get(obj,"candidate_rows"),(const char *const[]){"4","6",NULL},"2");
+#endif
+    o->candidate_rows=(unsigned)(*cfg->rows-'0');
     cfg->size=pick(yyjson_obj_get(obj,"candidate_size"),(const char *const[]){"large","extra-large",NULL},"standard");
     uint64_t ms=yyjson_get_uint(yyjson_obj_get(obj,"shift_tap_ms"));
     cfg->shift_ms=ms>=200 && ms<=600 && !(ms%100) ? (unsigned)ms : 300;
@@ -290,6 +297,10 @@ static bool decode(zc_settings *cfg, json *obj) {
     o->error_hint=flag(obj,"zhuyin_error_hint",true);
 #ifndef ZC_PRODUCT_ZIGEN
     o->auto_candidates=flag(obj,"auto_candidates",false);
+    o->halfwidth_backslash=o->all_symbols_halfwidth || flag(obj,"halfwidth_backslash",false);
+    o->halfwidth_underscore=o->all_symbols_halfwidth || flag(obj,"halfwidth_underscore",false);
+    o->halfwidth_double_quote=o->all_symbols_halfwidth || flag(obj,"halfwidth_double_quote",false);
+    cfg->caps_off_on_zhuyin=flag(obj,"caps_lock_off_on_zhuyin",false);
 #endif
     o->chinese_completion_off=!flag(obj,"chinese_completion",true);
     o->right_accepts_rewrite=flag(obj,"right_accepts_rewrite",false);
@@ -531,8 +542,15 @@ bool zc_settings_info(const zc_settings *c, zc_ipc_info *out) {
         zc_ipc_info_set(out,"mode_memory",c->engine.shared_mode ? "shared" : "native") &&
         zc_ipc_info_set(out,"start_mode",c->engine.start_english ? "english" : "zhuyin") &&
         zc_ipc_info_set(out,"caps_lock_english",boolean(c->caps_setting)) &&
+#ifndef ZC_PRODUCT_ZIGEN
+        zc_ipc_info_set(out,"caps_lock_off_on_zhuyin",boolean(c->caps_off_on_zhuyin)) &&
+        zc_ipc_info_set(out,"halfwidth_backslash",boolean(c->engine.session.halfwidth_backslash)) &&
+        zc_ipc_info_set(out,"halfwidth_underscore",boolean(c->engine.session.halfwidth_underscore)) &&
+        zc_ipc_info_set(out,"halfwidth_double_quote",boolean(c->engine.session.halfwidth_double_quote)) &&
+#endif
         zc_ipc_info_set(out,"simplified_hotkey",boolean(c->simplified_hotkey)) &&
         zc_ipc_info_set(out,"mode_switch_hint",boolean(c->mode_hint)) &&
+        zc_ipc_info_set(out,"candidate_rows",c->rows) &&
         zc_ipc_info_set(out,"candidate_size",c->size) &&
         zc_ipc_info_set(out,"candidate_font_size",!strcmp(c->size,"large") ? "24" :
                         !strcmp(c->size,"extra-large") ? "32" : "18") &&

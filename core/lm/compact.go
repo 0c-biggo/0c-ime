@@ -27,6 +27,7 @@ type Compact struct {
 	packed    bool     // v3 連續排列 18 位元
 	q         []byte   // 每筆 1 位元組的量化 log10 機率
 
+	charMass     []float32 // 基本漢字區，含詞中各位置的字頻（#380）
 	quantileOnce sync.Once // UniQuantileByLen 第一次用到時才算
 	quantile     []float64
 	baselineOnce sync.Once // UniBaseline 第一次用到時才算
@@ -125,8 +126,17 @@ func (c *Compact) rightAt(i int) uint32 {
 // index 建立首字分桶：以同一個字開頭的詞在排序後是連續的一段。
 func (c *Compact) index() {
 	c.bucket = map[rune][2]uint32{}
-	for i := range c.uni {
-		r, _ := utf8.DecodeRuneInString(c.word(i))
+	c.charMass = make([]float32, hanEnd-hanStart)
+	for i, p := range c.uni {
+		word := c.word(i)
+		if !strings.HasPrefix(word, "<#") {
+			for _, ch := range word {
+				if ch >= hanStart && ch < hanEnd {
+					c.charMass[ch-hanStart] += p
+				}
+			}
+		}
+		r, _ := utf8.DecodeRuneInString(word)
 		b, ok := c.bucket[r]
 		if !ok {
 			b[0] = uint32(i)

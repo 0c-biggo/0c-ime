@@ -14,6 +14,9 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__linux__) && !defined(ZC_PRODUCT_ZIGEN)
+#include "x11_caps.h"
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -126,6 +129,10 @@ static int serve(host *h) {
 }
 
 int main(int argc, char **argv) {
+#if defined(__linux__) && !defined(ZC_PRODUCT_ZIGEN)
+    // IBus 外殼是靜態 Go 程式。這個入口只處理 XKB，不開引擎、不讀設定或個人資料。
+    if (argc==2 && !strcmp(argv[1],"--x11-caps-off")) return zc_x11_caps_off() ? 0 : 1;
+#endif
     if (argc>1 && !strcmp(argv[1],"-stdio")) return zc_host_stdio(argc,argv);
     if (argc>1 && !strcmp(argv[1],"-vocab-offline")) return zc_host_vocab(argc,argv);
     const char *home=getenv("HOME"), *runtime=getenv("XDG_RUNTIME_DIR");
