@@ -31,5 +31,7 @@ mixed_tone_result mixed_tone(mixed_context ctx, const char *raw, char tone, mixe
                              size_t *split, zc_syllable *out, bool *literal);
 bool mixed_tone_candidate(mixed_context ctx, const char *raw, size_t *split, zc_syllable *out);
 bool mixed_token(const char *raw);
+bool mixed_literal_token(const char *raw);
+bool mixed_punct_syllable_start(mixed_context ctx, const char *raw, char k);
 bool mixed_keys_second(zc_layout layout, const char *keys, bool single);
 #endif

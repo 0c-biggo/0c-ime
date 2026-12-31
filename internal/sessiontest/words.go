@@ -62,6 +62,27 @@ func ETen() (*lexicon.Mem, *lm.Mem) {
 	return lex, sys
 }
 
+// ETenMixed 是 #170 後續四例的詞庫：標點聲母一聲（吃、資、之）、檔案展示、x264 的無，
+// 詩與疵的機率刻意低於常用門檻，/ 與 ' 照舊是標點。
+func ETenMixed() (*lexicon.Mem, *lm.Mem) {
+	lex, sys := lexicon.NewMem(), lm.NewMem()
+	for _, e := range []struct {
+		w, r string
+		p    float64
+	}{
+		{"吃", "ㄔ", 2e-3}, {"飯", "ㄈㄢˋ", 2e-3}, {"吃飯", "ㄔ ㄈㄢˋ", 1e-3}, {"范", "ㄈㄢˋ", 1e-4},
+		{"資", "ㄗ", 3e-4}, {"料", "ㄌㄧㄠˋ", 5e-4}, {"資料", "ㄗ ㄌㄧㄠˋ", 1e-3}, {"廖", "ㄌㄧㄠˋ", 1e-4},
+		{"檔", "ㄉㄤˇ", 3e-4}, {"黨", "ㄉㄤˇ", 5e-4}, {"案", "ㄢˋ", 3e-4}, {"檔案", "ㄉㄤˇ ㄢˋ", 8e-4},
+		{"展", "ㄓㄢˇ", 3e-4}, {"示", "ㄕˋ", 5e-4}, {"展示", "ㄓㄢˇ ㄕˋ", 8e-4},
+		{"無", "ㄨˊ", 1e-3}, {"之", "ㄓ", 1e-3}, {"詩", "ㄕ", 2e-5}, {"疵", "ㄘ", 1e-6},
+		{"是", "ㄕˋ", 1e-2}, {"我", "ㄨㄛˇ", 1e-2},
+	} {
+		lex.Add(lexicon.Entry{Surface: e.w, Reading: zhuyin.ParseReading(e.r), PRW: 1})
+		sys.SetUni(e.w, e.p)
+	}
+	return lex, sys
+}
+
 func Hsu() (*lexicon.Mem, *lm.Mem) {
 	lex, sys := lexicon.NewMem(), lm.NewMem()
 	for _, e := range []struct {

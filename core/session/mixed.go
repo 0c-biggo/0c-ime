@@ -1344,16 +1344,36 @@ func (s *Session) digitWord(raw string, tone rune) bool {
 	return ok && done.ToneOf() == 1 && len(s.model.Source().Exact([]zhuyin.Syllable{done})) > 0
 }
 
-// punctKeyWord（#187）：標準排列單獨一個 . ㄡ 或 , ㄝ，在句首或接在空白、中文、全形標點後面時，跟 digitWord 的數字鍵
-// 一樣接空白出一聲的字（. 歐，. 5. tk 是歐洲車），要標點按 Enter，出字後 ↓ 第二個候選是原按鍵。緊接在字面的英文字、
-// 數字或半形標點後面（Tab 補完的 hello 後打的句點、3. 1, 的編號）照舊是標點。其他標點鍵不比照：; ㄤ（骯）、/ ㄥ（鞥）是罕用字，
+// punctKeyWord（#187）：單獨一個標點注音鍵，在句首或接在空白、中文、全形標點後面時，跟 digitWord 的數字鍵
+// 一樣接空白出一聲的字（標準排列 . ㄡ 歐，. 5. tk 是歐洲車），要標點按 Enter，出字後 ↓ 第二個候選是原按鍵。緊接在字面的英文字、
+// 數字或半形標點後面（Tab 補完的 hello 後打的句點、3. 1, 的編號）照舊是標點。韻母只有標準排列的 . , 比照：; ㄤ（骯）、/ ㄥ（鞥）是罕用字，
 // 「A / B」「a ; b」與程式碼常見；- ㄦ 是條列（「- 我」）。字典裡沒有這個一聲字時（, 在內附字典沒有 ㄝ）照舊是標點。
+// 聲母在標點鍵上的排列（倚天 41 鍵 . ㄔ、, ㄓ、; ㄗ、/ ㄕ、' ㄘ，#170 後續）比照辦理，但一聲要是常用字
+// （mixedUnknownWordFloor）：.␣ 吃、,␣ 之、;␣ 資照位置組字，. f84 是吃飯、; lez4 是資料，不是「. 范」「; 廖」；
+// / ㄕ 一聲的詩、' ㄘ 一聲的疵不到門檻，照舊是標點，除法與引號不受影響。
 func (s *Session) punctKeyWord(raw string) bool {
-	if raw != "." && raw != "," {
+	if len(raw) != 1 {
 		return false
 	}
-	if sym, ok := s.layout.Symbol(rune(raw[0])); !ok || zhuyin.ClassOf(sym) != zhuyin.Final {
-		return false // 倚天 41 鍵的 . , 是聲母 ㄔ ㄓ，不是韻母，照標點（#158）
+	sym, ok := s.layout.Symbol(rune(raw[0]))
+	if !ok {
+		return false
+	}
+	switch zhuyin.ClassOf(sym) {
+	case zhuyin.Final:
+		if raw != "." && raw != "," {
+			return false
+		}
+	case zhuyin.Initial:
+		if unicode.IsLetter(rune(raw[0])) || unicode.IsDigit(rune(raw[0])) {
+			return false
+		}
+		done, ok := s.mixedReading(raw, zhuyin.Tone1)
+		if !ok || s.mixedSyllableScore(done) < mixedUnknownWordFloor {
+			return false
+		}
+	default:
+		return false
 	}
 	if s.cursor == 0 || !s.literals[s.cursor-1] || s.syls[s.cursor-1] == "" {
 		return true
@@ -1419,6 +1439,8 @@ func (s *Session) reviseDigitWord(k string) {
 		end--
 	case len(raw) != 1 || !strings.Contains(".,/-", raw):
 		return
+	case s.punctSyllableStart(raw, k):
+		return // 標點鍵是聲母、數字鍵是韻母（倚天 ,8 ㄓㄢ、.8 ㄔㄢ）：是下一個音節的開頭，不是千分位（檔案展示 d0384,83/4，#170 後續）
 	default:
 		if sym, ok := s.layout.Symbol(rune(k[0])); ok && zhuyin.ClassOf(sym) == zhuyin.Tone {
 			if c, ok := s.mixedComposer(raw); ok {
@@ -1454,6 +1476,41 @@ func (s *Session) reviseDigitWord(k string) {
 		s.mixed.raw = ":"
 	}
 	s.insertMixedLiteral(text, false, false)
+	s.refresh()
+}
+
+// punctSyllableStart：待定的一個標點鍵加這一鍵數字，照聲母、介音、韻母的順序組得成詞庫裡的音節。
+// 標準排列的標點鍵都是韻母（, ㄝ、. ㄡ、/ ㄥ、- ㄦ），後面接數字鍵組不成音節，千分位與日期照舊回頭改數字；
+// 倚天 41 鍵的 , . / ; 是聲母，後面的 8 ㄢ、9 ㄣ、0 ㄤ 是韻母，整段是下一個字（,83 展、.83 產），不回頭。
+func (s *Session) punctSyllableStart(raw, k string) bool {
+	joined := raw + k
+	if !s.keysInSyllableOrder(joined) {
+		return false
+	}
+	_, ok := s.mixedComposer(joined)
+	return ok && s.mixedReachable(joined)
+}
+
+// reviseAlnumToken（#170 後續）：前一個字是照位置組出來的音節（倚天 x2 無），後面接著打的數字與它的原按鍵
+// 湊成 alnum.tsv 照字面的英數詞（x264、x265）時，把那個字改回原按鍵，整串照字面。聲調鍵在詞中間，
+// 打到 x2 時還看不出是英數詞，只能等整串打完回頭改，比照 reviseDigitWord。選過的字（鎖定）不改。
+func (s *Session) reviseAlnumToken() {
+	if s.cursor == 0 || s.mixed.choice != 0 || s.mixed.accepted != "" || s.mixed.raw == "" ||
+		strings.Trim(s.mixed.raw, "0123456789") != "" {
+		return
+	}
+	at := s.cursor - 1
+	keys := s.mixedKeys[at]
+	if keys == "" || s.literals[at] || !s.literalToken(keys+s.mixed.raw) {
+		return
+	}
+	for start, lock := range s.locks {
+		if start <= at && at < start+lock.Len {
+			return
+		}
+	}
+	s.eraseBeforeCursor()
+	s.mixed.raw = keys + s.mixed.raw
 	s.refresh()
 }
 
@@ -1533,7 +1590,7 @@ func (s *Session) digitWordKeys(at int) bool {
 	if !ok && len(keys) > 1 && s.endsWithToneDigit(keys) {
 		digits, ok = keys, true
 	}
-	return ok && digits != "" && (strings.Trim(digits, "0123456789") == "" || digits == "." || digits == ",")
+	return ok && digits != "" && (strings.Trim(digits, "0123456789") == "" || len(digits) == 1 && !unicode.IsLetter(rune(digits[0])))
 }
 
 // digitsReadAsChinese（#89、#114、#116）：含數字的待定按鍵接空白時，一聲組得成字，而且照字面不是數字寫法
@@ -1710,6 +1767,7 @@ func (s *Session) mixedKey(k string) bool {
 		return true
 	}
 	s.mixed.raw += k
+	s.reviseAlnumToken()
 	return true
 }
 

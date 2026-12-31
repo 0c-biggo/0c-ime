@@ -39,6 +39,30 @@ func TestETenMixedInputEnabled(t *testing.T) {
 	}
 }
 
+// #170 後續：倚天標點聲母一聲、數字韻母接標點聲母、英數詞聲調在中間，C 核心與 Go 同判斷。
+func TestETenMixedPunctInitialAndAlnum(t *testing.T) {
+	for _, tc := range []struct{ keys, want string }{
+		{". f84", "吃飯"},
+		{"; lez4", "資料"},
+		{"d0384,83/4", "檔案展示"},
+		{"x264", "x264"},
+		{"x265", "x265"},
+		{"x2", "無"},
+		{". ", "吃"},
+		{", ", "之"},
+		{"; ", "資"},
+		{"/ ", "/ "},
+		{"' ", "' "},
+		{"04,10", "04,10"},
+	} {
+		s := openProbe(t, sessiontest.ETenMixed, "s\t1\t2")
+		s.typeKeys(tc.keys)
+		if got := s.key(proto.KeyEnter).Commit; got != tc.want {
+			t.Errorf("倚天 %q：%q，要 %q", tc.keys, got, tc.want)
+		}
+	}
+}
+
 // a 單打是 ㄘ 也可能是 ㄟ：音節格兩種讀音都有，前後文支持「欸你好」時解成欸，顯示不標示修正、讀音寫回 ㄟˋ，
 // 學習記在 ㄟˋ 底下；候選裡也選得到「欸」。
 func TestHsuAmbiguousKeyFollowsContext(t *testing.T) {

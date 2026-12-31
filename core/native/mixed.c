@@ -18,6 +18,9 @@ static token_kind token(const char *raw) {
 
 bool mixed_token(const char *raw) { return token(raw)!=UNKNOWN; }
 
+// alnum.tsv 照字面的英數詞（x264、win10），不是照順序打就是注音的 keys 類（mp3）。
+bool mixed_literal_token(const char *raw) { return token(raw)==TOKEN; }
+
 static bool digit(char c) { return c>='0' && c<='9'; }
 
 // 聲調鍵看的是注音字符，不是鍵位表：哪個數字鍵帶聲調由排列的符號決定（#158）。
@@ -74,8 +77,7 @@ bool mixed_keys_second(zc_layout layout, const char *keys, bool single) {
     if (!single) return false;
     if (keys[n-1]!=' ') return token(keys)==KEYS || strspn(keys,"0123456789")==n;
     return strspn(base,"0123456789")==n-1 ||
-           ((base[0]=='.' || base[0]==',') && !base[1] &&
-            zc_class_of(zc_fixed_symbol(layout,base[0]))==ZC_FINAL);
+           (!base[1] && !letter(*base) && !digit(*base)); // 單一標點注音鍵＋空白（. 歐、倚天 . 吃、; 資）
 }
 
 static bool reachable_from(mixed_context ctx, zc_syllable y, size_t minimum) {
@@ -483,6 +485,19 @@ static bool late_initial(mixed_context ctx, const char *raw, char tone, zc_sylla
     return exp(probe(ctx,&alone,1,true,false)) < 3*exp(follow);
 }
 
+// 待定的一個標點鍵加這一鍵數字，照聲母、介音、韻母的順序組得成詞庫裡的音節（倚天 ,8 ㄓㄢ、.8 ㄔㄢ）：
+// 是下一個音節的開頭，不是千分位。標準排列的標點鍵都是韻母，後面接數字組不成音節，照舊回頭改數字。
+bool mixed_punct_syllable_start(mixed_context ctx, const char *raw, char k) {
+    char joined[3]={*raw,k,0};
+    if (raw[1] || !ordered(ctx.layout,joined)) return false;
+    for (const char *tone=" 0123456789"; *tone; ++tone) {
+        if (*tone!=' ' && !mixed_tone_digit(ctx.layout,*tone)) continue;
+        zc_syllable y;
+        if (reading(ctx,joined,*tone,&y)) return true;
+    }
+    return false;
+}
+
 mixed_tone_result mixed_tone(mixed_context ctx, const char *raw, char tone, mixed_choice choice,
                              size_t *split, zc_syllable *out, bool *literal) {
     *split=0;
@@ -510,7 +525,12 @@ mixed_tone_result mixed_tone(mixed_context ctx, const char *raw, char tone, mixe
             if (ctx.digit_before && n==1 && alpha && reading(ctx,raw,tone,out) && score(ctx,*out)<1e-4) return MIXED_KEEP;
             if (n==1 && (*raw|32)=='a' && word(ctx,raw)) return MIXED_KEEP;
             if (!alpha && !ctx.n) {
-                bool punct=n==1 && strchr(".,",*raw) && slot(ctx.layout,*raw)==ZC_FINAL && !ctx.ascii_before;
+                // 標點注音鍵一聲：標準排列 . ㄡ、, ㄝ 韻母照舊；聲母在標點鍵上的排列（倚天 . ㄔ、, ㄓ、; ㄗ）
+                // 一聲是常用字時也組字（. f84 吃飯、; lez4 資料），/ ㄕ 詩、' ㄘ 疵不到門檻照舊是標點（#170 後續）。
+                bool punct=n==1 && !ctx.ascii_before &&
+                    ((strchr(".,",*raw) && slot(ctx.layout,*raw)==ZC_FINAL) ||
+                     (slot(ctx.layout,*raw)==ZC_INITIAL && !letter(*raw) && !digit(*raw) &&
+                      score(ctx,mixed_spelling(ctx.layout,raw,' '))>=1e-4));
                 zc_syllable first=mixed_spelling(ctx.layout,raw,' ');
                 bool digit_word=false;
                 if ((digits || punct) && !ctx.number_before && ordered(ctx.layout,raw)) {

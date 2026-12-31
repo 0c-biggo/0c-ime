@@ -2970,6 +2970,8 @@ static void revise_digits(zc_session *s, char k) {
     bool colon=!*s->latin && !strcmp(s->cells[s->cursor-1].literal,"：");
     if (!colon) {
         if (!*s->latin || s->latin[1] || !strchr(".,/-",*s->latin)) return;
+        // 標點鍵是聲母、數字鍵是韻母（倚天 ,8 ㄓㄢ）：下一個音節的開頭，不是千分位（檔案展示，#170 後續）。
+        if (mixed_punct_syllable_start(mixed_before(s),s->latin,k)) return;
         if (mixed_tone_digit(s->opt.layout,k)) {
             zc_syllable y;
             size_t cut;
@@ -3135,6 +3137,25 @@ static bool mixed_has_tone_digit(zc_session *s) {
     return false;
 }
 
+// 前一個字是照位置組出來的音節（倚天 x2 無），後面接著打的數字與它的原按鍵湊成照字面的英數詞
+// （x264、x265）時改回原按鍵。聲調鍵在詞中間，打到 x2 還看不出是英數詞，整串打完才回頭改（#170 後續）。
+static void revise_alnum_token(zc_session *s) {
+    size_t n=strlen(s->latin);
+    if (!s->cursor || s->choice!=AUTO || *s->accepted || !n || strspn(s->latin,"0123456789")!=n) return;
+    cell c=s->cells[s->cursor-1];
+    size_t len=strlen(c.keys);
+    if (*c.literal || *c.fixed || !len || len+n>=sizeof(s->latin)) return;
+    char joined[130];
+    memcpy(joined,c.keys,len);
+    memcpy(joined+len,s->latin,n+1);
+    zc_english_info e;
+    if (!mixed_literal_token(joined) &&
+        !(zc_english_lookup(english_view(s).personal,joined,&e) && e.known && !strcmp(e.text,joined))) return;
+    zc_erase_cell(s,s->cursor-1);
+    memmove(s->latin+len,s->latin,n+1);
+    memcpy(s->latin,c.keys,len);
+}
+
 static void type_mixed(zc_session *s, char k) {
     if (*s->latin=='.') restore_retyped_token(s,k);
     size_t n=strlen(s->latin);
@@ -3243,6 +3264,7 @@ static void type_mixed(zc_session *s, char k) {
     }
     s->latin[n]=k;
     s->latin[n+1]=0;
+    revise_alnum_token(s);
 }
 
 // 僅允許從沒有未完成音節的位置起頭，長詞優先。退格、移動等操作會中斷追蹤。

@@ -56,6 +56,39 @@ func TestETenMixedInput(t *testing.T) {
 	}
 }
 
+// #170 後續（維護者以正式詞庫測出）：倚天的聲母／韻母落在標點與數字鍵上，
+// 標點聲母一聲（. ㄔ、; ㄗ）、數字韻母接標點聲母（,83 展）、英數詞聲調在中間（x264）都要照位置判斷。
+func TestETenMixedPunctInitialAndAlnum(t *testing.T) {
+	lex, sys := sessiontest.ETenMixed()
+	for _, tc := range []struct{ keys, want string }{
+		{". f84", "吃飯"},        // . 是 ㄔ，一聲接空白組字，不是「. 范」
+		{"; lez4", "資料"},       // ; 是 ㄗ，不是「; 廖」
+		{"d0384,83/4", "檔案展示"}, // ,83 是 ㄓㄢˇ 展，不是千分位把案改回 84
+		{"x264", "x264"},       // x2 先組成無，整串是英數詞就改回原按鍵
+		{"x265", "x265"},
+		{"x264 ", "x264 "},
+		{"x2", "無"},            // 單獨打照舊是字
+		{". ", "吃"},            // 標點聲母一聲常用字，比照標準排列 . 歐
+		{", ", "之"},            //
+		{"; ", "資"},            //
+		{"/ ", "/ "},           // ㄕ 一聲的詩不到常用門檻，照舊是標點
+		{"' ", "' "},           // ㄘ 一聲的疵是罕用字，照舊是標點
+		{"hello. ", "hello. "}, // 緊接英文字的句點照舊是標點
+		{"04,10", "04,10"},     // ,1 組不成音節，數字寫法照舊
+	} {
+		s := New(personal.NewModel(lex, sys))
+		s.MixedInput = true
+		s.English = english.New([]english.Word{{Text: "hello", Weight: 65}})
+		s.SetLayout(layout.ETen)
+		for _, k := range tc.keys {
+			key(s, string(k))
+		}
+		if got := key(s, proto.KeyEnter).Commit; got != tc.want {
+			t.Errorf("倚天 %q：%q，要 %q", tc.keys, got, tc.want)
+		}
+	}
+}
+
 // 大千混打不回歸：聲調在 3 4 6 7，同一批判斷照舊。
 func TestStandardMixedInputUnchanged(t *testing.T) {
 	for _, tc := range []struct{ keys, want string }{
