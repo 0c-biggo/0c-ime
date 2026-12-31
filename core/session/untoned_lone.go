@@ -1,8 +1,10 @@
 package session
 
 import (
+	"math"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/decode"
 	"github.com/0c-biggo/0c-ime/core/lm"
@@ -26,10 +28,8 @@ import (
 //   - 這一段有兩個以上的音節（前後文在組字裡）。
 //   - 有已確認的文件前文、接在字面數字或字面英文詞後面（configureDocumentContext 前面幾項）。
 //   - 游標前是阿拉伯數字（#337）：句首配對偏向的正是這種位置，「3」後面的 ㄏㄠ 照舊是「號」。
-//   - 打了聲調的音節（含打了聲調的簡拼 ㄏˋ）：解碼、分數與候選的排法都不變；只有候選把組字條上那個字排第一個
-//     （shownFirst，#379，只打聲母的簡拼除外）。#380 曾讓它也照（照聲調分開的）字頻，0.2.17 候選版的閘門拿掉了：
-//     中英混打的「第2季」「漲3.21」，中文部分就是單獨一個打了聲調的音節，ㄉㄧˋ 變成「地」、ㄓㄤˇ 變成「長」
-//     （混打重播 22 萬段改壞 179、改對 26）。
+//   - 打了聲調的音節不使用省調字頻。#380 只在孤立單音節的單字與詞頭分數接近時複核（toned_lone.go）。
+//     有前後文的片段仍照原模型選字，例如「第2季」「漲3.21」。候選第一個跟隨組字條（#379，純聲母除外）。
 //   - 注音九宮格「自動切字」（nine_segment.go）：位置是鍵、不是音節，一個音節的鍵可以重切成兩個字，不算單獨一個音節。
 //
 // 沒打聲調的簡拼（ㄏ、ㄧ）、九宮格按聲調鍵完成而聲調未指定的音節、漢語拼音沒打聲調的音節都算。
@@ -87,7 +87,7 @@ func (m *loneScorer) HasContext(left string) bool {
 //     單字詞頻。展開成其他音節要付成本（input.AbbreviationCost），那個成本是照單字詞頻校準的；打的音節的字也換成
 //     字頻（普遍高好幾倍）的話，整組會排到展開出來的常用字前面，ㄨ 的「我」「為」、ㄓ 的「這」、ㄧ 的「有」「要」
 //     掉出手機候選列的前幾格。這樣展開的字只會被別的展開的字超過，不會被打的音節的字超過。
-//   - 只打聲母（ㄉ*，loneInitial）：整列照原來的單字詞頻，不用字頻。單打一個聲母要的多半是虛詞（跟、但、都、被），
+//   - 只打聲母（ㄉ*，loneInitial）：解碼照原來的單字詞頻，選字時另用 rankInitial 補詞首。單打一個聲母要的多半是虛詞（跟、但、都、被），
 //     它們幾乎都是單獨成詞，字頻會把常出現在詞裡的實詞（國、台、公）排到前面；手機用語料開頭的字數過，三種算法
 //     前八格都變差。
 func (s *Session) loneBases(start int) []zhuyin.Syllable {
@@ -142,8 +142,14 @@ func (s *Session) loneUntoned(start int) bool {
 // 由 shownReachable 接手（#381）。
 // 兩個以上的音節不套用，照原來的排法。
 func (s *Session) shownFirst(items []decode.Candidate, pos int) {
-	if !s.loneSyllable(pos) || s.loneInitial(pos) {
-		return // 只打聲母的簡拼整列照舊（loneBases）
+	if !s.loneSyllable(pos) {
+		return
+	}
+	if s.loneInitial(pos) {
+		if _, ok := s.dec.Score.(*loneScorer); ok && utf8.RuneCountInString(string(s.syls[pos].Base())) == 1 {
+			s.rankInitial(items)
+		}
+		return
 	}
 	shown := ""
 	for _, g := range s.path {
@@ -158,4 +164,47 @@ func (s *Session) shownFirst(items []decode.Candidate, pos int) {
 	c := items[at]
 	copy(items[1:at+1], items[:at])
 	items[0] = c
+}
+
+// #382 對應 C 的 rank_initial。純聲母保留第一格，只在詞首用量足以把後五格
+// 的字推到第二格時，重排前八格。候選翻頁設定不影響這份順序。
+func (s *Session) rankInitial(items []decode.Candidate) {
+	src, ok := s.model.LM.(interface{ WordStartMass(string) float64 })
+	if !ok || len(items) <= 5 {
+		return
+	}
+	var scores [10]float64
+	best, n := 1, 1
+	for ; n < len(items) && n < len(scores) && !items[n].Entry.Rare; n++ {
+		e := items[n].Entry
+		scores[n] = items[n].Score
+		if mass := src.WordStartMass(e.Surface); mass > 0 {
+			// 用比值替換原有的單字機率，保留簡拼成本與讀音權重。
+			p := s.model.UnigramReadingProb(lm.BOS, e)
+			if q := s.model.UnigramReadingProbOf(lm.BOS, e, mass); q > p && p > 0 {
+				scores[n] += math.Log(q / p)
+			}
+		}
+		if scores[n] > scores[best] {
+			best = n
+		}
+	}
+	if best < 5 {
+		return
+	}
+	for i := 2; i < min(n, 8); i++ {
+		from := i
+		if i == 7 && best >= 8 {
+			from = best
+		}
+		c, score := items[from], scores[from]
+		j := i
+		for j > 1 && score > scores[j-1] {
+			scores[j] = scores[j-1]
+			j--
+		}
+		scores[j] = score
+		copy(items[j+1:from+1], items[j:from])
+		items[j] = c
+	}
 }

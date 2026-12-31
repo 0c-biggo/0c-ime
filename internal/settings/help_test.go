@@ -65,6 +65,7 @@ func TestDescriptionsStayShort(t *testing.T) {
 		checkOneSentence(t, it.Key+" 的說明", it.Description)
 	}
 	for _, goos := range helpGOOS {
+		checkOneSentence(t, goos+" caps-lock-off-on-zhuyin", capsOffDescription(goos))
 		checkOneSentence(t, goos+" simplified-hotkey", simplifiedHotkeyDescription(goos))
 		checkOneSentence(t, goos+" ctrl-punctuation", ctrlPunctuationDescription(goos))
 		checkOneSentence(t, goos+" zhuyin-error-hint", zhuyinErrorHintDescription(goos))
@@ -103,7 +104,7 @@ func TestValueHintsNameRealValues(t *testing.T) {
 }
 
 // 鍵盤排列的每個選項各有提示（#362 的起因：各種排列的規則原本全寫在同一段說明裡）；
-// 倚天、許氏、漢語拼音、小鶴雙拼要寫出這時沒有中英混打。
+// 許氏、漢語拼音、小鶴雙拼要寫出這時沒有中英混打。
 func TestKeyboardLayoutHints(t *testing.T) {
 	var item Item
 	for _, it := range Default().Items() {
@@ -119,7 +120,7 @@ func TestKeyboardLayoutHints(t *testing.T) {
 		if hint == "" {
 			t.Errorf("%s 沒有提示", value)
 		}
-		if value != LayoutStandard && !strings.Contains(hint, "沒有") {
+		if value != LayoutStandard && value != LayoutETen && !strings.Contains(hint, "沒有") {
 			t.Errorf("%s 的提示要寫出這時沒有哪些功能：%q", value, hint)
 		}
 	}
@@ -128,8 +129,18 @@ func TestKeyboardLayoutHints(t *testing.T) {
 			t.Errorf("%s 的提示要有 %q：%q", value, want, item.ValueHints[value])
 		}
 	}
-	if !strings.Contains(item.ValueHints[LayoutETen], "沒有 Emoji 選單") || strings.Contains(item.ValueHints[LayoutETen], "中英混打") {
-		t.Errorf("倚天 41 鍵時沒有 Emoji 選單、混打照常：%q", item.ValueHints[LayoutETen])
+	if h := item.ValueHints[LayoutETen]; !strings.Contains(h, "符號表") || !strings.Contains(h, "Emoji") || strings.Contains(h, "沒有中英混打") {
+		t.Errorf("倚天 41 鍵可從符號表開 Emoji，也可用中英混打：%q", h)
+	}
+	s := Default()
+	s.KeyboardLayout = LayoutETen
+	for _, it := range s.Items() {
+		if it.Key == "emoji-shortcut" || it.Key == "emoji-equals-first" {
+			checkOneSentence(t, it.Key, it.Description)
+			if !strings.Contains(it.Description, "符號表") {
+				t.Errorf("倚天應說明從符號表進入：%q", it.Description)
+			}
+		}
 	}
 }
 

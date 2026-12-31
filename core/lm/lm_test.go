@@ -79,3 +79,22 @@ func TestQuantize(t *testing.T) {
 		t.Error("超出範圍應夾在兩端")
 	}
 }
+
+func TestWordStartMass(t *testing.T) {
+	m := NewMem()
+	for _, w := range []string{"好", "好像", "好不好", "好好先生", "好好過日子", "好A", "剛好"} {
+		m.SetUni(w, 1.0/16)
+	}
+	c, err := BuildCompact(m.Entries())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []interface{ WordStartMass(string) float64 }{m, c} {
+		if got := src.WordStartMass("好"); got != 3.0/16 {
+			t.Errorf("%T 的「好」開頭二至四字詞頻總和 %g", src, got)
+		}
+		if got := src.WordStartMass("台"); got != 0 {
+			t.Errorf("%T 未收錄的詞首得到 %g", src, got)
+		}
+	}
+}

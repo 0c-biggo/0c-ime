@@ -35,6 +35,8 @@ func searchableTexts(it Item) []string {
 			out = append(out, hint)
 		}
 		switch it.Key {
+		case "caps-lock-off-on-zhuyin":
+			out = append(out, capsOffDescription(goos))
 		case "simplified-hotkey":
 			out = append(out, simplifiedHotkeyDescription(goos))
 		case "ctrl-punctuation":

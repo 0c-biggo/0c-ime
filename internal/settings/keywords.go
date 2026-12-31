@@ -40,6 +40,8 @@ func keywords(key string) []string {
 		return []string{"右鍵", "方向鍵", "補全", "同音", "替換", "修正"}
 	case "candidate-size": // #396：家人眼力不好想放大候選字
 		return []string{"字體", "字型", "字級", "看不清楚", "老花眼", "Font"}
+	case "candidate-rows": // #474
+		return []string{"候選窗", "行數", "列數", "每頁"}
 	case "candidate-layout":
 		return []string{"候選窗", "直式", "橫式", "垂直", "水平"}
 	case "output-simplified":
@@ -58,12 +60,20 @@ func keywords(key string) []string {
 		return []string{"半形", "逗號", "句號", "Control"}
 	case "caps-lock-english":
 		return []string{"大寫", "CapsLock"}
+	case "caps-lock-off-on-zhuyin":
+		return []string{"CapsLock", "自動關閉"}
 	case "mode-switch-hint":
 		return []string{"中英提示", "模式", "指示器", "跳出", "遮住", "CapsLock"}
 	case "toneless":
 		return []string{"免聲調", "無聲調", "音調", "拼音"}
 	case "shift-symbol-halfwidth":
 		return []string{"全半形", "英文標點", "括號"}
+	case "halfwidth-backslash":
+		return []string{"頓號", "鍵帽", "標點", "符號"}
+	case "halfwidth-underscore":
+		return []string{"破折號", "鍵帽", "標點", "符號"}
+	case "halfwidth-double-quote":
+		return []string{"分號", "鍵帽", "標點", "符號"}
 	case "dayi-keys":
 		return []string{"地址鍵", "標點", "號路街鄉鎮巷", "引號", "中括號"}
 	case "cjk-latin-space":

@@ -44,7 +44,8 @@ def stop_process(process, graceful):
 with tempfile.TemporaryDirectory(prefix="caps-", dir="/private/tmp") as temporary:
     root = pathlib.Path(temporary)
     (root / "settings.json").write_text(json.dumps({"schema": 1, "selection": "statistical", "punctuation": False,
-        "english_autocomplete": False, "mixed_input": False, "mode_memory": "shared", "start_mode": "zhuyin"}))
+        "english_autocomplete": False, "mixed_input": False, "mode_memory": "shared", "start_mode": "zhuyin",
+        "toggle_key": "both", "caps_lock_off_on_zhuyin": True}))
     target = str(root / "engine.sock")
     proxy = str(root / "proxy.sock")
     cold_proxy = str(root / "cold.sock")

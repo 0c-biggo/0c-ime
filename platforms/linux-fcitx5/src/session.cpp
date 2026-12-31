@@ -29,17 +29,18 @@ Session::Session(Client &client, Trace *trace, bool documentContextEnabled)
     traceID_ = ++next;
 }
 
-Snapshot Session::activate() {
+Snapshot Session::activate(bool selected) {
     traceEvent("activate");
     kindFailed_ = false; // 每次切過來重新確認一次
     // 只用現有連線：焦點事件不為此啟動 0c-server（引擎不在時第一個按鍵照常連線，新 session 從開始時的模式起，
     // 核心也會跟上共用的模式）。目前是英文時照舊連線（以前就會為了回到注音而連線）。引擎因設定套用重啟過時連上新的引擎，
     // 重開的 session 帶新設定（鍵盤排列，#357）。
-    if (!(client_.refresh() && ensureOpen()) && (!english_ || !client_.connect() || !ensureOpen())) { return Snapshot{}; }
+    if (!(client_.refresh() && ensureOpen()) && ((!english_ && !selected) || !client_.connect() || !ensureOpen())) { return Snapshot{}; }
     if (serverInfo_.value("mode_memory", "") == "shared") { return handle({{"type", "mode"}, {"on", false}}); }
     // native：回到開始時的模式（start-mode，#160；舊引擎沒有回報時是注音）。
     const bool start = serverInfo_.value("start_mode", "") == "english";
-    if (english_ == start) { return Snapshot{}; }
+    // 使用者從其他輸入法選回來時，快取的注音和目標相同仍要確認，不能沿用前一次的暫時英文。
+    if (english_ == start && !(selected && !start && capsOffOnZhuyin())) { return Snapshot{}; }
     return handle({{"type", "mode"}, {"on", start}});
 }
 
@@ -183,6 +184,18 @@ bool Session::styleShiftSpace() {
 bool Session::styleCapsLower() {
     if (client_.connected()) { client_.alive(); } // refresh a retired session before reading cached capabilities
     return client_.connect() && ensureOpen() && serverInfo_.value("input_style_caps_letter", "") == "lower";
+}
+
+bool Session::capsOffOnZhuyin() const {
+    auto value = serverInfo_.find("caps_lock_off_on_zhuyin");
+    return kind_.empty() && value != serverInfo_.end() && *value == "true";
+}
+
+bool Session::clearCapsAfterSwitch(const Snapshot &target, bool (*unlock)()) {
+    if (!target.ok || !target.handled || target.reconnected || !target.zhuyin || !capsOffOnZhuyin() || !unlock()) { return false; }
+    // toggle 只解除暫時英文，caps_lock 仍可能是開。只在 XKB 已確認關閉時同步。
+    if (target.capsLock) { capsLock(false); }
+    return true;
 }
 
 bool Session::capsLockEnglish(bool spawn) {
@@ -427,7 +440,9 @@ Snapshot Session::parse(const nlohmann::json &reply) {
     s.contextID = j.value("context_id", uint64_t(0));
     s.suggestion = j.value("suggestion", "");
     s.suggestionRight = j.value("suggestion_key", "") == "Right";
-    s.english = j.value("mode", "") == "english";
+    const auto mode = j.value("mode", "");
+    s.english = mode == "english";
+    s.zhuyin = mode == "zhuyin";
     s.englishPending = j.value("english_pending", false);
     s.capsLock = j.value("caps_lock", false);
     s.outputSimplified = j.value("output_simplified", false);

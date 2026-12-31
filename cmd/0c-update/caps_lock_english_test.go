@@ -29,3 +29,33 @@ func TestCapsLockEnglishContractReportsPendingAndUnknownRuntime(t *testing.T) {
 		t.Fatalf("%+v %v", o, err)
 	}
 }
+
+func TestCapsLockOffOnZhuyinContract(t *testing.T) {
+	base := t.TempDir()
+	writeSettings(t, base, `{"caps_lock_off_on_zhuyin":true}`)
+	for _, runtime := range []string{"false", "true", ""} {
+		doc := buildSettingsDoc(base, modelStatusDial(map[string]string{"caps_lock_off_on_zhuyin": runtime}, true))
+		it := item(t, doc, "caps-lock-off-on-zhuyin")
+		if it.Value != "on" || it.Pending != (runtime == "false") || (it.Running != nil) != (runtime != "") {
+			t.Fatalf("引擎回報 %q，待套用狀態不符：%+v", runtime, it)
+		}
+	}
+}
+
+func TestCapsLockOffOnZhuyinUnavailableOnWayland(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("只在 Linux 區別桌面類型")
+	}
+	base := t.TempDir()
+	writeSettings(t, base, `{"caps_lock_off_on_zhuyin":true}`)
+	for _, backend := range []string{"wayland", "x11"} {
+		t.Setenv("XDG_SESSION_TYPE", backend)
+		t.Setenv("DISPLAY", ":99")
+		t.Setenv("WAYLAND_DISPLAY", "")
+		t.Setenv("WAYLAND_SOCKET", "")
+		it := item(t, buildSettingsDoc(base, modelStatusDial(nil, false)), "caps-lock-off-on-zhuyin")
+		if it.Disabled != (backend == "wayland") || it.Value != "on" {
+			t.Fatalf("%s 可用性或保存的偏好不符：%+v", backend, it)
+		}
+	}
+}

@@ -17,6 +17,8 @@ $cases = [ordered]@{
     ZUIN_TEST_HOTKEY_PIPE = @('set','simplified-hotkey','on')
     ZUIN_TEST_FULL_WIDTH_PIPE = @('profile','select','microsoft')
     ZUIN_TEST_CAPS_PIPE = @('set','caps-lock-english','on')
+    ZUIN_TEST_CAPS_OFF_PIPE = @('set','caps-lock-off-on-zhuyin','on')
+    ZUIN_TEST_CAPS_BOTH_PIPE = @('set','caps-lock-off-on-zhuyin','on','caps-lock-english','on','mode-memory','shared')
     ZUIN_TEST_CAPS_START_ENGLISH_PIPE = @('set','caps-lock-english','on','mode-memory','native','start-mode','english')
     ZUIN_TEST_CAPS_LOWER_PIPE = @('set','caps-lock-english','on','english-autocomplete','on','style-caps-letter','lower')
 }

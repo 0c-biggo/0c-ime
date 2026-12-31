@@ -258,10 +258,10 @@ func TestIPCHostSettings(t *testing.T) {
 	golden.Common["executable_sha256"] = cSHA
 	cases := map[string][]byte{
 		"missing": nil, "legacy": []byte("{}"), "empty": []byte{}, "damaged": []byte("{"), "array": []byte("[]"),
-		"old":        []byte(`{"left_shift":true,"start_mode":"english","shift_tap_ms":500,"mode_memory":"shared","candidate_size":"large","caps_lock_english":true,"mode_switch_hint":false,"simplified_hotkey":true}`),
-		"options":    []byte(`{"selection":"statistical","toggle_key":"left","shift_tap_ms":600,"candidate_size":"extra-large","mixed_input":true,"english_autocomplete":true,"personal_learning":false,"ctrl_punctuation":false,"cjk_latin_space":true,"cjk_digit_space":true,"document_context":false,"fuzzy":{"z-zh":"off","c-ch":"auto","s-sh":"select","en-eng":"auto"}}`),
+		"old":        []byte(`{"left_shift":true,"start_mode":"english","shift_tap_ms":500,"mode_memory":"shared","candidate_size":"large","caps_lock_english":true,"caps_lock_off_on_zhuyin":true,"mode_switch_hint":false,"simplified_hotkey":true}`),
+		"options":    []byte(`{"selection":"statistical","toggle_key":"left","shift_tap_ms":600,"candidate_rows":"6","candidate_size":"extra-large","mixed_input":true,"english_autocomplete":true,"personal_learning":false,"ctrl_punctuation":false,"cjk_latin_space":true,"cjk_digit_space":true,"document_context":false,"fuzzy":{"z-zh":"off","c-ch":"auto","s-sh":"select","en-eng":"auto"}}`),
 		"effective":  []byte(`{"toggle_key":"none","start_mode":"english","shift_symbol_halfwidth":true,"all_symbols_halfwidth":true,"ctrl_punctuation":false,"toneless":true,"fuzzy":"unknown","cjk_digit_space":true}`),
-		"wrongTypes": []byte(`{"toggle_key":"future","left_shift":true,"shift_tap_ms":420,"keyboard_layout":"hsu","ctrl_punctuation":"on","emoji_equals_first":null,"candidate_size":3,"fuzzy":{"z-zh":3,"c-ch":"future","s-sh":null,"en-eng":""}}`),
+		"wrongTypes": []byte(`{"toggle_key":"future","left_shift":true,"shift_tap_ms":420,"keyboard_layout":"hsu","ctrl_punctuation":"on","emoji_equals_first":null,"candidate_rows":4,"candidate_size":3,"fuzzy":{"z-zh":3,"c-ch":"future","s-sh":null,"en-eng":""}}`),
 		"newer":      []byte(`{"schema":99,"selection":"statistical","keyboard_layout":"xiaohe","toneless":true,"unknown":{"version":8}}`),
 	}
 	for _, id := range []string{"0c", "microsoft", "chewing", "macos", "mcbopomofo", "custom"} {
@@ -638,6 +638,40 @@ func TestIPCHostSettingsLock(t *testing.T) {
 	if s, err := settings.Load(path); err != nil || !s.OutputSimplified || s.ActiveProfile().ID != "microsoft" {
 		t.Fatal("未保留其他寫入者的變更", err)
 	}
+	h.op("drain")
+	h.wait()
+}
+
+// #474：在其他平台設過六排，Linux 沿用同一份橫排設定，Tab 展開後仍照每頁個數。
+// custom 是以微軟風格設定橫排、每頁 9 個、Tab 展開多排。
+func TestIPCHostCandidateRowsByPlatform(t *testing.T) {
+	root := hostDir(t)
+	var profile map[string]any
+	if err := json.Unmarshal(profileData(t, "custom"), &profile); err != nil {
+		t.Fatal(err)
+	}
+	profile["candidate_rows"] = "6"
+	raw, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostSettings(t, root, raw)
+	h := runHost(t, nativeHost(t), root, sessionData(t, rowWords))
+	open := h.op("open")
+	rows, count := "6", 30
+	if runtime.GOOS == "linux" {
+		rows, count = "2", 9
+	}
+	if got := open.Info["candidate_rows"]; got != rows {
+		t.Errorf("引擎回報 %s 排，應為 %s 排", got, rows)
+	}
+	if c := h.keys(open.Session, "g", "4", proto.KeyDown).Candidates; c == nil || c.Columns != 9 || len(c.Items) != 9 {
+		t.Fatalf("橫排應顯示 9 個候選：%+v", c)
+	}
+	if c := h.keys(open.Session, proto.KeyTab).Candidates; c == nil || c.Columns != 5 || len(c.Items) != count {
+		t.Errorf("按 Tab 後應顯示 %d 個候選：%+v", count, c)
+	}
+	h.keys(open.Session, proto.KeyEscape, proto.KeyEnter)
 	h.op("drain")
 	h.wait()
 }

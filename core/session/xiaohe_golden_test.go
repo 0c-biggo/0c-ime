@@ -21,6 +21,8 @@ import (
 // 預期的再重新產生。#379（打了聲調的單一音節，候選第一個是組字條上的字）變了 3 段：第 49、81 段是單獨一個打了聲調的
 // 音節按 ↓，組字條的字從第二個排到第一個（第 81 段腳本接著按 2，選到的字跟著換、也學了起來）；第 86 段是同一個
 // session 之後再打同一個音節，顯示的是第 81 段學到的字。
+// #380：第 13、49、103 段開頭的 lu2（ㄌㄨˊ）按下聲調 2 後，「乊」與補全「亟仞」改為「义」。
+// 第 13、103 段繼續打下一個音節時暫存的畫面、第 49 段 ↓ 的候選首選跟著變，逐鍵比對均與 C 引擎相同。
 //
 //	ZERO_C_WRITE_GOLDEN=$PWD/core/session/testdata/xiaohe-golden.json go test ./core/session -run TestXiaoheSessionGolden
 func TestXiaoheSessionGolden(t *testing.T) {

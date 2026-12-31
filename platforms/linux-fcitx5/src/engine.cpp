@@ -41,6 +41,9 @@
 #include "shift.h"
 #include "context.h"
 #include "product.h"
+#ifndef ZC_PRODUCT_ZIGEN
+#include "../../../cmd/0c-server/native/x11_caps.h"
+#endif
 
 namespace {
 
@@ -75,6 +78,7 @@ public:
     int leftShiftTapMs = 300;    // 這次左 Shift 按下時引擎回報的單按門檻
     zuin::DocumentContext context;
     bool active = false;
+    bool justUnlocked = false; // XKB 已解除，排隊中的舊按鍵仍可能帶 Lock（#477）
     bool kindWarned = false; // 這次切過來已經提示過「無法使用」
     bool shownEnglish = false; // 狀態區（中／英圖示）最近一次畫的模式
 };
@@ -202,6 +206,24 @@ fcitx::TextFormatFlags styleOf(const zuin::PreeditStyle &look) {
     return flags;
 }
 
+#ifndef ZC_PRODUCT_ZIGEN
+bool localX11(fcitx::InputContext *ic) {
+    if (!ic->hasFocus() || !zc_x11_local()) { return false; }
+    const auto &display = ic->display();
+    return display.empty() || display == "x11:" || display == std::string("x11:") + std::getenv("DISPLAY");
+}
+
+// Fcitx5 的 Other 也用於跨欄位同步；FocusIn、密碼欄位切換和重載群組都不能當成主動改選。
+bool selectedByUser(const fcitx::InputContextEvent &event, const fcitx::InputMethodEntry &entry) {
+    if (event.type() != fcitx::EventType::InputContextSwitchInputMethod) { return false; }
+    const auto &change = static_cast<const fcitx::InputContextSwitchInputMethodEvent &>(event);
+    if (change.oldInputMethod().empty() || change.oldInputMethod() == entry.uniqueName()) { return false; }
+    using R = fcitx::InputMethodSwitchedReason;
+    const auto reason = change.reason();
+    return reason == R::Trigger || reason == R::AltTrigger || reason == R::Activate || reason == R::Enumerate;
+}
+#endif
+
 class ZuinEngine : public fcitx::InputMethodEngineV2 {
 public:
     explicit ZuinEngine(fcitx::Instance *instance)
@@ -298,7 +320,8 @@ public:
             const bool capsKey = event.key().sym() == FcitxKey_Caps_Lock;
             const bool locked = event.rawKey().states().test(fcitx::KeyState::CapsLock);
             const bool on = capsKey ? !locked : locked;
-            if (session.capsNeedsSync(on, !capsKey)) {
+            if (!locked || capsKey) { s->justUnlocked = false; }
+            if (!s->justUnlocked && session.capsNeedsSync(on, !capsKey)) {
                 s->context.clear(); syncContext(ic);
                 const bool before = s->shownEnglish;
                 auto snap = session.capsLock(on);
@@ -436,7 +459,16 @@ public:
         s->active = true; s->context.clear();
         s->session.setKind(kindOf(entry)); s->kindWarned = false;
         syncContext(ic);
-        auto snap = s->session.activate();
+        s->justUnlocked = false;
+        bool selected = false;
+#ifndef ZC_PRODUCT_ZIGEN
+        // 沒有連線且大寫沒開時，不為了查選項啟動引擎。
+        selected = selectedByUser(event, entry) && localX11(ic) && (client_.connected() || zc_x11_caps(false));
+#endif
+        auto snap = s->session.activate(selected);
+#ifndef ZC_PRODUCT_ZIGEN
+        if (selected) { s->justUnlocked = s->session.clearCapsAfterSwitch(snap, zc_x11_caps_off); }
+#endif
         if (snap.ok) { render(ic, snap); }
         placeActions(ic);
         if (std::chrono::steady_clock::now() - refreshed_ > std::chrono::minutes(1)) { runUpdater({}); }
@@ -494,6 +526,12 @@ private:
         s->context.clear(); syncContext(ic);
         auto snap = s->session.toggle();
         if (!snap.ok) { return; }
+#ifndef ZC_PRODUCT_ZIGEN
+        // 第一鍵就是 Shift 時外殼還不知道起始模式，以這次切換的目標為準（#477）。
+        if (localX11(ic)) {
+            s->justUnlocked = s->session.clearCapsAfterSwitch(snap, zc_x11_caps_off);
+        }
+#endif
         render(ic, snap);
         s->shownEnglish = s->session.english();
         ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);

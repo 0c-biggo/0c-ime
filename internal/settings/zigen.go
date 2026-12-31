@@ -10,7 +10,8 @@ import (
 // （core/native/zigen.c 的 zc_root_options），字根版也沒有神經模型。設定檔的欄位照舊讀寫，兩套格式相同。
 var zhuyinOnly = []string{
 	"selection", "punctuation", "mixed-input", "auto-candidates", "right-accepts-rewrite", "toneless",
-	"keyboard-layout", "style-shift-delete",
+	"keyboard-layout", "style-shift-delete", "caps-lock-off-on-zhuyin",
+	"halfwidth-backslash", "halfwidth-underscore", "halfwidth-double-quote",
 	"fuzzy-z-zh", "fuzzy-c-ch", "fuzzy-s-sh", "fuzzy-en-eng",
 	"left-shift", PreviewRetiredKey, // 靈犀注音舊版的鍵
 }

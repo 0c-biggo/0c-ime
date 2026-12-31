@@ -479,6 +479,10 @@ func (s *Session) decodeWithLiterals() []decode.Seg {
 // 自動切字時組字最後是還沒按聲調鍵的九宮格音節（還可能接上鍵）時不算尾端「更長的詞的前綴」：那個音節本身已經展開成
 // 以它的鍵開頭的音節，前綴再對每個起點彙總一次詞條，是每一鍵最貴的一步（手機上每鍵上百 ms）。
 func (s *Session) decodeSegment(key int, lat input.Lattice, locks map[int]decode.Lock, prefix bool) []decode.Seg {
+	if prefix && s.mixed.raw == "" && s.loneToned() && len(lat[0]) == 1 && s.dec.Score == s.model &&
+		len(s.Fuzzy.AutoOnly().Alternatives(s.syls[0])) == 0 {
+		return s.dec.DecodeLone(lat, s.preferLoneCharacter)
+	}
 	if !s.NineSegment || len(s.nineSeg) == 0 {
 		return s.dec.Decode(lat, locks, prefix)
 	}

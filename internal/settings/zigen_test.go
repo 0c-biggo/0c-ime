@@ -12,7 +12,8 @@ import (
 // 靈犀字根的設定：拿掉只對注音有作用的項目，其他項目的鍵與預設值不變，畫面上的文字不提注音。
 func TestZigenItems(t *testing.T) {
 	removed := []string{"selection", "punctuation", "mixed-input", "auto-candidates", "right-accepts-rewrite", "toneless",
-		"keyboard-layout", "style-shift-delete", "fuzzy-z-zh", "fuzzy-c-ch", "fuzzy-s-sh", "fuzzy-en-eng"}
+		"keyboard-layout", "style-shift-delete", "caps-lock-off-on-zhuyin",
+		"halfwidth-backslash", "halfwidth-underscore", "halfwidth-double-quote", "fuzzy-z-zh", "fuzzy-c-ch", "fuzzy-s-sh", "fuzzy-en-eng"}
 	s := Default()
 	for _, key := range removed {
 		var se *SetError

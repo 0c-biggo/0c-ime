@@ -22,6 +22,16 @@ func TestCandidateSizeRunningValue(t *testing.T) {
 	}
 }
 
+// #474：同上，引擎的 candidate_rows 就是設定的寫法。
+func TestCandidateRowsRunningValue(t *testing.T) {
+	if got := runningValues(map[string]string{"candidate_rows": "6"})["candidate-rows"]; got != "6" {
+		t.Fatalf("執行中的值：%q", got)
+	}
+	if _, ok := runningValues(nil)["candidate-rows"]; ok || !strings.Contains(setUsage, "set candidate-rows 2|4|6（macOS、Windows）") {
+		t.Fatalf("舊引擎不比較，用法要列出：%s", setUsage)
+	}
+}
+
 // 只有 macOS、Windows 的 settings --json、文字清單列這一項；設定檔裡的值不同於引擎載入的值時標示待套用。
 func TestCandidateSizeContractOnlyOnMacAndWindows(t *testing.T) {
 	base := t.TempDir()

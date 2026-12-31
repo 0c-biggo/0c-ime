@@ -185,7 +185,7 @@ func featuresOf() features {
 // runningValues 把引擎 health 回報的啟動配置換成設定的命令列寫法；沒有回報的項目不出現。
 func runningValues(info map[string]string) map[string]string {
 	out := map[string]string{}
-	for _, key := range []string{"candidate-cursor", "candidate-layout", "candidate-size", "emoji-shortcut", "keyboard-layout", "toggle-key", "shift-tap-ms", "mode-memory", "start-mode", "selection-keys"} {
+	for _, key := range []string{"candidate-cursor", "candidate-layout", "candidate-size", "candidate-rows", "emoji-shortcut", "keyboard-layout", "toggle-key", "shift-tap-ms", "mode-memory", "start-mode", "selection-keys"} {
 		if value := info[strings.ReplaceAll(key, "-", "_")]; value != "" {
 			out[key] = value
 		}
@@ -262,6 +262,14 @@ func runningValues(info map[string]string) map[string]string {
 	case "false":
 		out["shift-symbol-halfwidth"] = "off"
 	}
+	for _, key := range []string{"halfwidth-backslash", "halfwidth-underscore", "halfwidth-double-quote"} {
+		switch info[strings.ReplaceAll(key, "-", "_")] {
+		case "true":
+			out[key] = "on"
+		case "false":
+			out[key] = "off"
+		}
+	}
 	switch info["dayi_address"] { // 只有靈犀字根的引擎回報
 	case "true":
 		out["dayi-keys"] = "address"
@@ -294,6 +302,12 @@ func runningValues(info map[string]string) map[string]string {
 		out["caps-lock-english"] = "on"
 	case "false":
 		out["caps-lock-english"] = "off"
+	}
+	switch info["caps_lock_off_on_zhuyin"] {
+	case "true":
+		out["caps-lock-off-on-zhuyin"] = "on"
+	case "false":
+		out["caps-lock-off-on-zhuyin"] = "off"
 	}
 	switch info["mode_switch_hint"] { // #388：只有 macOS 列這一項；舊引擎沒有回報時不比較
 	case "true":
@@ -387,6 +401,11 @@ func buildSettingsDoc(base string, dial autoupdate.Dialer) settingsDoc {
 	}
 	for _, it := range r.Settings.Items() {
 		item := settingsItem{Item: it}
+		// #477 只有本機 X11 外殼可以操作系統鎖定。保留偏好，回到 X11 後可再使用。
+		if it.Key == "caps-lock-off-on-zhuyin" && runtime.GOOS == "linux" &&
+			(os.Getenv("XDG_SESSION_TYPE") == "wayland" || os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("WAYLAND_SOCKET") != "") {
+			item.Disabled, item.DisabledReason = true, "Wayland 不支援"
+		}
 		if v, ok := running[it.Key]; ok {
 			item.Running = &v
 			want := it.Value
@@ -410,7 +429,7 @@ type setOptions struct {
 	repair bool // 設定檔壞掉時改名保留，從預設值重新開始
 }
 
-const setUsage = "用法：" + product.ID + "-update set selection neural|statistical、set punctuation on|off、set document-context on|off、set mixed-input on|off、set english-autocomplete on|off、set left-shift on|off、set shift-tap-ms 200|300|400|500|600、set esc-clear on|off、set space-selects on|off、set candidate-cursor before|after、set advance-after-select on|off、set chinese-completion on|off、set auto-candidates on|off、set right-accepts-rewrite on|off、set output-simplified on|off、set simplified-hotkey on|off、set ctrl-punctuation on|off、set shift-symbol-halfwidth off|on|all、set cjk-latin-space off|on|all、set zhuyin-error-hint on|off、set personal-learning on|off、set caps-lock-english on|off（Windows、Linux）、set mode-switch-hint on|off（macOS）、set candidate-size standard|large|extra-large（macOS、Windows）、set toneless on|off、set keyboard-layout standard|eten|hsu|pinyin|xiaohe、set fuzzy-z-zh|fuzzy-c-ch|fuzzy-s-sh|fuzzy-en-eng off|select|auto [鍵 值 ...] [-apply] [-notify] [-json] [-repair]"
+const setUsage = "用法：" + product.ID + "-update set selection neural|statistical、set punctuation on|off、set document-context on|off、set mixed-input on|off、set english-autocomplete on|off、set left-shift on|off、set shift-tap-ms 200|300|400|500|600、set esc-clear on|off、set space-selects on|off、set candidate-cursor before|after、set advance-after-select on|off、set chinese-completion on|off、set auto-candidates on|off、set right-accepts-rewrite on|off、set output-simplified on|off、set simplified-hotkey on|off、set ctrl-punctuation on|off、set shift-symbol-halfwidth off|on|all、set halfwidth-backslash|halfwidth-underscore|halfwidth-double-quote on|off、set cjk-latin-space off|on|all、set zhuyin-error-hint on|off、set personal-learning on|off、set caps-lock-english on|off（Windows、Linux）、set caps-lock-off-on-zhuyin on|off、set mode-switch-hint on|off（macOS）、set candidate-size standard|large|extra-large（macOS、Windows）、set candidate-rows 2|4|6（macOS、Windows）、set toneless on|off、set keyboard-layout standard|eten|hsu|pinyin|xiaohe、set fuzzy-z-zh|fuzzy-c-ch|fuzzy-s-sh|fuzzy-en-eng off|select|auto [鍵 值 ...] [-apply] [-notify] [-json] [-repair]"
 
 func parseSetArgs(args []string) (setOptions, error) {
 	var o setOptions

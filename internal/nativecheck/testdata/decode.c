@@ -71,10 +71,11 @@ static bool idle_key(zc_engine *e, const char *key, bool wide) {
 }
 
 static void idle_keys(zc_personal *personal, const zc_lm *lm, const char *settings, const char *rules) {
-    int layout,mixed,toneless,shift,all,emoji,wide;
-    assert(sscanf(settings,"%d,%d,%d,%d,%d,%d,%d",&layout,&mixed,&toneless,&shift,&all,&emoji,&wide)==7);
+    int layout,mixed,toneless,shift,all,emoji,wide,individual;
+    assert(sscanf(settings,"%d,%d,%d,%d,%d,%d,%d,%d",&layout,&mixed,&toneless,&shift,&all,&emoji,&wide,&individual)==8);
     zc_options o={.layout=(zc_layout)layout,.mixed_input=mixed!=0,.toneless=toneless!=0,
                   .shift_symbol_halfwidth=shift!=0,.all_symbols_halfwidth=all!=0,
+                  .halfwidth_backslash=individual!=0,.halfwidth_underscore=individual!=0,.halfwidth_double_quote=individual!=0,
                   .disable_emoji=!emoji,.ctrl_punct=all!=0,.vocab_keys=true};
     if (*rules) assert(zc_apply_style(&o,rules,strlen(rules)));
     zc_engine *e=zc_engine_new(personal,lm,(zc_engine_options){.session=o});

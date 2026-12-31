@@ -40,7 +40,16 @@ func TestMixedKnownAlnumThenSpace(t *testing.T) {
 func TestMixedUnknownAlnumThenSpaceKeeps(t *testing.T) {
 	checkKnownAlnum(t, []struct{ keys, want string }{
 		{"line5 ", "line之"}, {"Line5 ", "Line之"}, {"bug5 u ", "bug之一"}, {"mini0 ", "mini安"}, {"A8 ", "A阿"}, {"A5 ", "A之"},
+		{"A5", "A5"}, {"A5 u ", "A之一"},
 	})
+	// 5 加空白是一聲，選回原鍵時連同分隔空白一起保留。
+	s := openMixed(t, knownAlnumData)
+	s.typeKeys("A5 ")
+	s.key(proto.KeyDown)
+	s.key("2")
+	if got := s.key(proto.KeyEnter).Commit; got != "A5 " {
+		t.Errorf("A5␣ 選回原按鍵後提交 %q", got)
+	}
 }
 
 // #249 第二項：字母與數字混打接空白組成的一聲只有罕用字時照字面（2k␣ 不是嘚）。打到一半的畫面（ㄉㄜ）不變，2k7 照舊是的。
@@ -71,6 +80,7 @@ func TestMixedKnownAlnumThenDigitKeys(t *testing.T) {
 func TestMixedKnownAlnumThenDigitKeysKeeps(t *testing.T) {
 	checkKnownAlnum(t, []struct{ keys, want string }{
 		{"DDR55600", "DDR55600"}, {"F12 ", "F12 "}, {"RX104", "RX辦"},
+		{"M354", "M354"}, {"M454", "M454"}, {"I354", "I354"}, {"I754", "I754"}, {"MP354", "MP3至"},
 		{"SATA2k7", "SATA的"}, {"PS2u04", "PS電"}, {"Q2k7", "Q的"},
 	})
 	for _, keys := range []string{"B504", "Q187"} {

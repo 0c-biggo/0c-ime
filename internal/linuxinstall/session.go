@@ -153,12 +153,29 @@ func fcitxOnBus() (owned, known bool) {
 		}
 		return false, false
 	}
-	if which("dbus-send") {
-		out, err := run(10*time.Second, "dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus",
-			"org.freedesktop.DBus.NameHasOwner", "string:org.fcitx.Fcitx5")
-		if err == nil && out.Code == 0 {
-			return strings.Contains(out.Stdout, "boolean true"), true
-		}
+	return fcitxOwnerViaDBusSend()
+}
+
+// 安裝前檢查與安裝後 Refresh 共用。查詢失敗或回覆不明時，兩邊都不能假定名稱的狀態（#102）。
+func fcitxOwnerViaDBusSend() (owned, known bool) {
+	if !which("dbus-send") {
+		return false, false
+	}
+	out, err := run(10*time.Second, "dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus",
+		"org.freedesktop.DBus.NameHasOwner", "string:org.fcitx.Fcitx5")
+	if err != nil || out.Code != 0 {
+		return false, false
+	}
+	// --print-reply 會在布林值前印出一行 method return 標頭。
+	reply := pyStrip(out.Stdout)
+	if header, body, ok := strings.Cut(reply, "\n"); ok && strings.HasPrefix(header, "method return ") {
+		reply = pyStrip(body)
+	}
+	switch reply {
+	case "boolean true":
+		return true, true
+	case "boolean false":
+		return false, true
 	}
 	return false, false
 }
@@ -499,17 +516,13 @@ func refreshFcitx() bool {
 			"org.fcitx.Fcitx.Controller1", "Refresh")
 		return err == nil && out.Code == 0
 	}
-	if which("dbus-send") {
-		owner, err := run(10*time.Second, "dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus",
-			"org.freedesktop.DBus.NameHasOwner", "string:org.fcitx.Fcitx5")
-		if err != nil || !strings.Contains(owner.Stdout, "boolean true") {
-			return false
-		}
-		out, err := run(10*time.Second, "dbus-send", "--session", "--print-reply", "--dest=org.fcitx.Fcitx5", "/controller",
-			"org.fcitx.Fcitx.Controller1.Refresh")
-		return err == nil && out.Code == 0
+	owned, known := fcitxOwnerViaDBusSend()
+	if !known || !owned {
+		return false
 	}
-	return false
+	out, err := run(10*time.Second, "dbus-send", "--session", "--print-reply", "--dest=org.fcitx.Fcitx5", "/controller",
+		"org.fcitx.Fcitx.Controller1.Refresh")
+	return err == nil && out.Code == 0
 }
 
 // reportFcitxAddon 在安裝後核對執行中的 Fcitx5 是否載入了外殼；還沒載入就請它載入，載不到時說明怎麼重新啟動。

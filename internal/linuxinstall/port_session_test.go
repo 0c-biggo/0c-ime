@@ -774,42 +774,54 @@ func TestRunningFcitxIsAskedToLoadTheNewAddon(t *testing.T) {
 
 // 對應 test_release.py 的 test_refresh_never_starts_another_fcitx_over_dbus
 func TestRefreshNeverStartsAnotherFcitxOverDbus(t *testing.T) {
-	newFixture(t)
-	var calls [][]string
-	owner := false
-	run = func(_ time.Duration, name string, args ...string) (result, error) {
-		cmd := append([]string{name}, args...)
-		calls = append(calls, cmd)
-		owned := "boolean true"
-		if !owner {
-			owned = "boolean false"
-		}
-		if slices.Contains(cmd, "org.freedesktop.DBus.NameHasOwner") {
-			return result{Stdout: owned}, nil
-		}
-		return result{}, nil
-	}
-	// 沒有 busctl（例如精簡的 Ubuntu 容器）時改用 dbus-send，名稱沒有人持有就不呼叫，免得 D-Bus 另外啟動 Fcitx5。
-	lookPath = func(name string) (string, error) {
-		if name == "busctl" {
-			return "", errNoProgram
-		}
-		return "/usr/bin/" + name, nil
-	}
-	if refreshFcitx() {
-		t.Fatal("名稱沒有人持有時不應成功")
-	}
-	for _, c := range calls {
-		if slices.Contains(c, "org.fcitx.Fcitx.Controller1.Refresh") {
-			t.Fatalf("名稱沒有人持有卻呼叫了 Refresh：%q", c)
-		}
-	}
-	owner = true
-	if !refreshFcitx() {
-		t.Fatal("名稱有人持有時應成功")
-	}
-	if !slices.Contains(calls[len(calls)-1], "org.fcitx.Fcitx.Controller1.Refresh") {
-		t.Fatalf("最後的命令 %q 不是 Refresh", calls[len(calls)-1])
+	f := newFixture(t)
+	// #102：沒有 busctl 時，已載入外殼的 Fcitx5 只有確知沒持有名稱才允許覆蓋，
+	// 也只有確知持有名稱才能送 Refresh，避免 D-Bus 另外啟動一個 Fcitx5。
+	lookPath = pcWhichOnly("dbus-send")
+	maps := "7f00-7f10 r-xp 00000000 08:02 1 " + filepath.Join(f.home, addonLibrary+".so") + "\n"
+	pcShow(f, pcProcess(f, "fcitx5", "", maps))
+	const header = "method return time=1798731017.899456 sender=org.freedesktop.DBus -> destination=:1.0 serial=3 reply_serial=2\n"
+	for _, tc := range []struct {
+		name                  string
+		reply                 result
+		err                   error
+		allowInstall, refresh bool
+	}{
+		{name: "有持有者", reply: result{Stdout: header + "   boolean true\n"}, refresh: true},
+		{name: "無持有者", reply: result{Stdout: header + "   boolean false\n"}, allowInstall: true},
+		{name: "只有真值", reply: result{Stdout: "boolean true"}, refresh: true},
+		{name: "只有假值", reply: result{Stdout: "boolean false"}, allowInstall: true},
+		{name: "空白", reply: result{Stdout: " \n"}},
+		{name: "不明回覆", reply: result{Stdout: "unknown"}},
+		{name: "殘缺", reply: result{Stdout: header}},
+		{name: "夾雜文字", reply: result{Stdout: "unexpected boolean true"}},
+		{name: "矛盾", reply: result{Stdout: header + "   boolean true\n   boolean false\n"}},
+		{name: "結束碼非零仍有真值", reply: result{Code: 1, Stdout: "boolean true"}},
+		{name: "結束碼非零仍有假值", reply: result{Code: 1, Stdout: "boolean false"}},
+		{name: "無法執行", err: errNoProgram},
+		{name: "逾時仍有真值", reply: result{Stdout: "boolean true"}, err: os.ErrDeadlineExceeded},
+		{name: "逾時仍有假值", reply: result{Stdout: "boolean false"}, err: os.ErrDeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refreshed := false
+			run = func(_ time.Duration, name string, args ...string) (result, error) {
+				switch {
+				case name == "dbus-send" && slices.Contains(args, "org.freedesktop.DBus.NameHasOwner"):
+					return tc.reply, tc.err
+				case name == "dbus-send" && slices.Contains(args, "org.fcitx.Fcitx.Controller1.Refresh"):
+					refreshed = true
+					return result{}, nil
+				}
+				t.Fatalf("非預期命令 %s %q", name, args)
+				return result{}, nil
+			}
+			if err := requireDesktopStopped(true, "覆蓋"); (err == nil) != tc.allowInstall {
+				t.Errorf("應允許覆蓋 %v，實際錯誤 %v", tc.allowInstall, err)
+			}
+			if got := refreshFcitx(); got != tc.refresh || refreshed != tc.refresh {
+				t.Errorf("Refresh 呼叫 %v、回傳 %v，兩者應為 %v", refreshed, got, tc.refresh)
+			}
+		})
 	}
 }
 

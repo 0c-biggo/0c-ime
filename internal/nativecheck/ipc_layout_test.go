@@ -3,10 +3,16 @@
 package nativecheck
 
 import (
+	"os"
+	"reflect"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/core/emoji"
+	"github.com/0c-biggo/0c-ime/core/english"
 	"github.com/0c-biggo/0c-ime/core/layout"
+	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/core/zhuyin"
 	"github.com/0c-biggo/0c-ime/internal/sessiontest"
 )
 
@@ -111,6 +117,213 @@ func TestETenDisablesEmojiEquals(t *testing.T) {
 	// 組字中也一樣。
 	if snap := s.typeKeys("=4"); snap.Candidates != nil || len([]rune(snap.Text())) != 2 {
 		t.Fatalf("組字中的 = 也是 ㄦ：%+v", snap)
+	}
+}
+
+// #467：只有用反引號開啟的倚天符號表能用等號進入 Emoji，等號本身仍是 ㄦ。
+func TestETenEmojiFromSymbolMenu(t *testing.T) {
+	s := etenSession(t)
+	if snap := s.press("=", proto.KeyTab); snap.Text() != "ㄦ" || snap.Candidates != nil {
+		t.Fatalf("= Tab 保留原注音：%+v", snap)
+	}
+	s.key(proto.KeyEscape)
+	open := s.press("`", "=")
+	if !open.Handled || open.Text() != "" || open.Commit != "" || !reflect.DeepEqual(open.Candidates, newSession(t).key("=").Candidates) {
+		t.Fatalf("倚天符號表轉入的選單應與標準排列按等號相同：%+v", open.Candidates)
+	}
+	if got := s.send(proto.Request{Type: proto.Select, Index: emoji.ID("😂")}); got.Commit != "😂" || !got.PersonalChanged {
+		t.Fatalf("沒有組字時選取後直接送出：%+v", got)
+	}
+	if c := s.press("`", "=").Candidates; c == nil || len(c.Items) < 2 || c.Items[0].ID != emoji.EqualsID || c.Items[1].Text != "😂" {
+		t.Fatalf("保留等號首項與最近使用的表情：%+v", c)
+	}
+	if snap := s.key("="); snap.Commit != "=" || snap.PersonalChanged || snap.Candidates != nil {
+		t.Fatalf("再按等號只送出一個等號：%+v", snap)
+	}
+}
+
+// 正式詞庫直接檢查 C 引擎的讀音提示、候選與提交文字。
+func TestMixedLayoutPack(t *testing.T) {
+	data := os.Getenv("ZC_NATIVE_DATA")
+	if data == "" {
+		t.Skip("未指定完整資料包")
+	}
+	eten := mixedDataBox(t, data, ipcMixedInput|ipcEtenLayout, false, "")
+	checkETenMixedEquals(t, eten)
+	for _, tc := range []struct{ key, reading string }{{".", "ㄔ"}, {",", "ㄓ"}} {
+		snap := eten.typeKeys("ne3" + tc.key)
+		if snap.ReadingHint == nil || snap.ReadingHint.Text != tc.reading {
+			t.Errorf("倚天 %q 讀音提示 %v，要 %s", tc.key, snap.ReadingHint, tc.reading)
+		}
+		// 倚天兩鍵都是聲母，原按鍵不應排在第二項。
+		c := eten.press(" ", proto.KeyDown).Candidates
+		if c == nil || len(c.Items) < 2 || c.Items[1].Text == tc.key+" " {
+			t.Errorf("倚天 %q 候選順序錯誤：%+v", tc.key, c)
+		}
+		eten.press(proto.KeyEscape, proto.KeyEnter)
+	}
+}
+
+// 內建英文詞典沒有 id，等號可能先開啟 Emoji。固定前綴詞表，只測排列對錯鍵切分的影響。
+func TestMixedLayoutTypoPrefix(t *testing.T) {
+	lex, sys, words := sessiontest.EnglishBoundary()
+	for _, word := range []string{"id", "version", "speed"} {
+		words = append(words, english.Word{Text: word, Weight: 65})
+	}
+	// 讓 b4 和 g 加空白都有可選的字，才測得出型號被誤切成中文。
+	for _, tc := range []struct{ word, reading string }{{"日", "ㄖˋ"}, {"師", "ㄕ"}} {
+		lex.Add(lexicon.Entry{Surface: tc.word, Reading: zhuyin.ParseReading(tc.reading), PRW: 1})
+		sys.SetUni(tc.word, 5e-4)
+	}
+	data := mixedData(t, lex, sys, words)
+	eten := mixedDataBox(t, data, ipcMixedInput|ipcEtenLayout, false, "")
+	standard := mixedDataBox(t, data, ipcMixedInput, false, "")
+	for _, tc := range []struct {
+		s          *sessionBox
+		keys, want string
+	}{
+		{eten, "id=foo3ne3", "id=foo3你"},
+		{eten, "hello'foo3ne3", "hello'foo3你"},
+		{standard, "version=v3b4", "version=v3b4"},
+		{standard, "speed=4g ", "speed=4g "},
+		{standard, "id=foo3su3", "id=foo3su3"},
+		{standard, "hello'foo3su3", "hello'foo3su3"},
+		{standard, "qji3su3", "qji3你"},
+	} {
+		tc.s.typeKeys(tc.keys)
+		if got := tc.s.key(proto.KeyEnter).Commit; got != tc.want {
+			t.Errorf("%q 送出 %q，要 %q", tc.keys, got, tc.want)
+		}
+	}
+}
+
+func TestETenMixedEquals(t *testing.T) {
+	checkETenMixedEquals(t, openBox(t, sessiontest.ETen, ipcEtenLayout|ipcMixedInput))
+}
+
+func checkETenMixedEquals(t *testing.T, s *sessionBox) {
+	t.Helper()
+	if got := s.key("="); got.Text() != "ㄦ" || got.Candidates != nil {
+		t.Errorf("倚天單按等號應顯示 ㄦ：%+v", got)
+	}
+	if got := s.key(proto.KeyEnter).Commit; got != "ㄦ" {
+		t.Errorf("倚天等號應送出 ㄦ，得到 %q", got)
+	}
+	if got := s.press("=", proto.KeyTab, proto.KeyEnter).Commit; got != "ㄦ" {
+		t.Errorf("Tab 後應送出 ㄦ，得到 %q", got)
+	}
+	if got := s.press("=", proto.KeyDown, proto.KeyEscape, "4", proto.KeyEnter).Commit; got != "二" {
+		t.Errorf("取消選單後應可接聲調組出二，得到 %q", got)
+	}
+	if got := s.press("=", proto.KeyDown, "1", proto.KeyEnter).Commit; got != "=" {
+		t.Errorf("手選原按鍵應送出 =，得到 %q", got)
+	}
+	s.typeKeys("xo3=")
+	s.press(proto.KeyDown, "1")
+	s.typeKeys("xo3")
+	if got := s.key(proto.KeyEnter).Commit; got != "我=我" {
+		t.Errorf("選回等號後應能繼續打注音，得到 %q", got)
+	}
+	if got := s.press("2", "=", proto.KeyDown, "2", "4", proto.KeyEnter).Commit; got != "2二" {
+		t.Errorf("數字後手選 ㄦ 仍可接聲調，得到 %q", got)
+	}
+	for _, keys := range []string{"= ", "hello=world", "hello = world", "1=", "2=(1+1)", "2=4", "3=", "4="} {
+		s.typeKeys(keys)
+		if got := s.key(proto.KeyEnter).Commit; got != keys {
+			t.Errorf("倚天 %q 應保留等號，得到 %q", keys, got)
+		}
+	}
+}
+
+// 即使用混打，倚天也只從符號表進入 Emoji，直接打 =4 仍是「二」。
+func TestETenMixedEmojiFromSymbolMenu(t *testing.T) {
+	s := openBox(t, sessiontest.ETen, ipcEtenLayout|ipcMixedInput)
+	if got := s.typeKeys("=4"); got.Text() != "二" || got.Candidates != nil {
+		t.Fatalf("=4 應組出二：%+v", got)
+	}
+	if got := s.press("`", "="); got.Candidates == nil || got.Candidates.Kind != "emoji" {
+		t.Fatalf("符號表按 = 應開啟 Emoji：%+v", got)
+	}
+	if got := s.key(proto.KeyEscape); got.Text() != "二" || got.Candidates != nil {
+		t.Fatalf("取消應保留原本的組字：%+v", got)
+	}
+}
+
+func TestETenEmojiKeepsComposition(t *testing.T) {
+	s := etenSession(t)
+	s.typeKeys("xo3ce03") // 我想
+	before := s.key(proto.KeyLeft)
+	if snap := s.press("`", proto.KeyTab, "=", proto.KeyEscape); snap.Text() != "我想" || snap.Cursor != before.Cursor || snap.Candidates != nil {
+		t.Fatalf("取消後保留組字與游標：%+v", snap)
+	}
+	s.press("`", "=")
+	if snap := pickSymbol(t, s, "😂"); snap.Text() != "我😂想" || snap.Commit != "" {
+		t.Fatalf("在游標處插入表情：%+v", snap)
+	}
+	s.key("x")
+	if snap := s.press("`", "=", proto.KeyEscape); snap.Text() != "我😂ㄨ想" {
+		t.Fatalf("取消後保留未完成的注音：%+v", snap)
+	}
+	if snap := s.press("`", "=", "="); snap.Text() != "我😂ㄨ=想" || snap.Commit != "" {
+		t.Fatalf("未完成注音後插入等號：%+v", snap)
+	}
+}
+
+func TestETenEmojiTabs(t *testing.T) {
+	s := openBox(t, sessiontest.ETen, ipcEtenLayout|ipcHideEquals)
+	addSpacingPhrases(t, s, "我的片語")
+	if c := s.press("`", proto.KeyTab, "=").Candidates; c == nil || c.Kind != "emoji" || len(c.Items) == 0 || c.Items[0].Text == "=" {
+		t.Fatalf("符號表換過頁也能轉入 Emoji，沿用隱藏等號：%+v", c)
+	}
+	if c := s.key(proto.KeyTab).Candidates; c == nil || c.Kind != "kaomoji" {
+		t.Fatalf("Tab 切到顏文字：%+v", c)
+	}
+	if snap := s.press(proto.KeyTab, "1"); snap.Commit != "我的片語" {
+		t.Fatalf("選取我的片語：%+v", snap)
+	}
+	if c := s.press("`", "=").Candidates; c == nil || c.Kind != "phrases" {
+		t.Fatalf("記得上次選用的分頁：%+v", c)
+	}
+}
+
+func TestETenEmojiLeavesOtherSymbolMenusAlone(t *testing.T) {
+	// 微軟參考的反引號是全形標點前導，沒有開符號表。
+	p := basicStyle()
+	p.Rules.Punctuation = "microsoft"
+	if snap := openStyledBox(t, sessiontest.ETen, ipcEtenLayout, p).press("`", "="); snap.Text() != "＝" || snap.Candidates != nil {
+		t.Fatalf("全形標點前導仍打全形等號：%+v", snap)
+	}
+	for _, tc := range []struct {
+		name          string
+		flags         int
+		private, edit bool
+	}{
+		{"關閉 Emoji", ipcEtenLayout | ipcNoEmoji, false, false},
+		{"私密欄位", ipcEtenLayout, true, false},
+		{"按 ↑ 修改符號", ipcEtenLayout, false, true},
+		{"標準排列", 0, false, false},
+		{"許氏排列", ipcHsuLayout, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := openBox(t, sessiontest.ETen, tc.flags)
+			key := func(k string) proto.Snapshot {
+				return s.send(proto.Request{Type: proto.Key, Key: k, Private: tc.private})
+			}
+			if tc.edit {
+				s.typeKeys("xo3<")
+				key(proto.KeyUp)
+				key(proto.KeyTab)
+			} else {
+				key("`")
+			}
+			before := s.last
+			if symbolTab(s) == "" || tc.edit && before.Candidates.Length == 0 {
+				t.Fatalf("符號表未開啟：%+v", before)
+			}
+			if snap := key("="); !snap.Handled || !reflect.DeepEqual(snap.Candidates, before.Candidates) || snap.Text() != before.Text() || snap.Commit != "" {
+				t.Fatalf("等號應留在原來的符號表：%+v", snap)
+			}
+		})
 	}
 }
 

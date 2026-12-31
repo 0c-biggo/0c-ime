@@ -30,7 +30,7 @@ test('固定風格的開關仍顯示實際開啟；無效條件與唯讀各自�
 test('被內建風格鎖住的項目可以按，複製成自訂再改；其他原因停用的不複製', () => {
   const item = { key: 'toneless', values: ['off', 'on'], value: 'off', locked: true };
   assert.equal(logic.controlState(item).copyToChange, true);
-  assert.equal(logic.controlState({ ...item, disabled: true, disabled_reason: '倚天 41 鍵時關閉' }).copyToChange, false);
+  assert.equal(logic.controlState({ ...item, disabled: true, disabled_reason: '許氏排列時關閉' }).copyToChange, false);
   assert.equal(logic.controlState(item, true).copyToChange, false, '唯讀或儲存中');
   assert.equal(logic.controlState({ ...item, locked: false }).copyToChange, false);
 });

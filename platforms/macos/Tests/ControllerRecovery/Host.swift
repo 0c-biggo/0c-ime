@@ -29,6 +29,18 @@ class IMKInputController: NSObject {
 }
 /// 蓋過 Carbon 的同名函式：控制器測試不看這台電腦當下的安全輸入狀態，由測試自己開關。
 func IsSecureEventInputEnabled() -> Bool { ControllerTestHost.secureInput }
+// #477：測試不連系統 HID，也不改這台電腦的 Caps Lock。
+enum SystemCapsLock {
+    static var isOn = false
+    static var deny = false
+    static var attempts = 0
+    static func turnOff() -> Bool {
+        attempts += 1
+        guard !deny else { return false }
+        isOn = false
+        return true
+    }
+}
 final class CandidatePanel {
     static var hints: [String] = []
     /// 游標旁還沒收掉的提示。

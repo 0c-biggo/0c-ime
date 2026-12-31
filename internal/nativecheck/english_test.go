@@ -117,6 +117,7 @@ func TestMixedPack(t *testing.T) {
 	for _, keys := range []string{"su3cl3", "hellosu3", "su3hello world", "i7", "i love you", "win10 usb4", "2026 3.5 10:30", "iphone", "su3https://hello.world/file", "su3C:\\Users\\hello", "qzfoobar test", "su3cl3hello>", "5pm 3d", "su3hello!", "20 ", "u2 ", "co6", "mp3", "5 ", "184", "su3abc123", "i7",
 		"3.4", "3.7", "3,472", "6/23", "4-6-1", "3.4ji3", "03:00", "04:30", "53,082", "84.73", "103,020", "846,000", "534,154", "04-06", "04/09", "2.7", "ji32.7",
 		"184su3", "u2/4", "k27", "20u4", "5g ", "3nm ", "4k ", "PS4 ", "hello3.4", "su3hello world", "hello123", "hello@world.com", "hello/world", "su3QzFoobar hello", "Q3su3", "abc/xyz ", "co6 ", "hellos u3", "OKa87", "GCP187", "GCPg4", "GCPwu0 ", "AIru/4", "Vxk7", "Q2h96", "CoWoSq06", "AI2842k7", "nina87", "kevin87", "GT1030", "GCP187@x", "GCP187_x", "qji3su3", ",2. ", "ji3,2. ",
+		"M354", "I754", "MP354", "A5 u ", "https://example.com/i7?q=A5",
 		// 罕用字、錯序聲母、數量詞、縮寫與數字標點。
 		"2k ", "32k ", "ji3n7", "6j ", "70u4", "30ru3", "60ej3", "302j4", "3602j4", "4.2u4",
 		"qji3y ", "iPhone1u3rul4", "apple1u3", "google5j04", "bike1u04ru6", "i16", "2u49h4", "g;4j38g6",
@@ -128,7 +129,7 @@ func TestMixedPack(t *testing.T) {
 		r.keys(s, "="+keys, "Enter")
 		r.save()
 	}
-	for _, word := range []string{"gcp187", "nina87", "su3", "20 ", "mp3", "i7", "k27", "15 jo4", "i16", "cl3k27", "30ru3"} {
+	for _, word := range []string{"gcp187", "nina87", "su3", "20 ", "mp3", "m3", "m4", "i7", "i3", "A5 ", "k27", "15 jo4", "i16", "cl3k27", "30ru3"} {
 		if numbers && word == "30ru3" {
 			continue
 		}

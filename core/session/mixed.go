@@ -465,12 +465,45 @@ func (s *Session) neutralFallback(done zhuyin.Syllable) zhuyin.Syllable {
 	return done
 }
 
+// #249：在自動切音節前辨識協定或郵件帳號後的網域。倚天的 / 也是 ㄕ，
+// 若只看切開後的前綴，https://a2 會先丟掉第二個斜線。手選仍可指定中文。
+func pendingDomain(raw string) bool {
+	i := strings.IndexAny(raw, ":@")
+	if i <= 0 {
+		return false
+	}
+	extra, host := "+-._%", raw[i+1:]
+	if raw[i] == ':' {
+		if !isASCIILetter(rune(raw[0])) || !strings.HasPrefix(raw[i:], "://") {
+			return false
+		}
+		extra, host = "+-.", raw[i+3:]
+	}
+	alnum := false
+	for _, r := range raw[:i] {
+		if isASCIILetter(r) || isASCIIDigit(r) {
+			alnum = true
+		} else if !strings.ContainsRune(extra, r) {
+			return false
+		}
+	}
+	for _, r := range host {
+		if !isASCIILetter(r) && !isASCIIDigit(r) && r != '.' && r != '-' {
+			return false
+		}
+	}
+	return alnum
+}
+
 func (s *Session) finishMixedTone(key string) bool {
 	sym, ok := s.layout.Symbol([]rune(key)[0])
 	if !ok || zhuyin.ClassOf(sym) != zhuyin.Tone || s.mixed.choice == 1 || s.mixed.accepted != "" {
 		return false
 	}
 	raw := s.mixed.raw
+	if s.mixed.choice == 0 && pendingDomain(raw) {
+		return false
+	}
 	// 使用者加的英文詞接空白照字面送出（ls␣ 不是「孬」）；英文詞裡的聲調鍵（ipv6 的 6）打到一半時也不當聲調。
 	// 英文詞以外的聲調鍵（ls3）照舊組成中文，↓ 選了注音解釋後空白也照舊完成一聲。
 	if s.mixed.choice != 2 && (key == " " && s.vocabEnglish(raw) || key != " " && s.vocabEnglishPrefix(raw+key)) {
@@ -871,6 +904,12 @@ func (s *Session) literalToken(t string) bool {
 	return english.Alnum(t) == english.AlnumLiteral || s.personalEnglishAllowed() && s.model.EnglishKnownAs(t)
 }
 
+// 只有一個字母加聲調的 keys 詞只用來排候選。不能把 M354 當成 M3＋至。
+func knownAlnumBoundary(t string) bool {
+	kind := english.Alnum(t)
+	return kind == english.AlnumLiteral || kind == english.AlnumKeysSecond && len(t) > 2
+}
+
 // mixedAfterKnownAlnum（#249）：前段是 alnum.tsv 的英數詞（DDR5、Q3、win10），後面緊接著只有數字鍵、整串不是英數詞（DDR52 不是型號）時，
 // 從詞的後面切開：DDR5＋2.␣ 是 DDR5都、Q3＋54 是 Q3至。後段照聲母、介音、韻母的順序打、組成常用字（mixedUnknownWordFloor），
 // 接空白時後段至少兩鍵（F1＋2␣ 的 F12 是按鍵名稱）。後段有字母的由 mixedAfterAlnum 切。只看最長的英數詞前段，
@@ -881,11 +920,11 @@ func (s *Session) mixedAfterKnownAlnum(raw, key string, tone rune) (int, zhuyin.
 	if key != " " {
 		whole += key
 	}
-	if english.Alnum(raw) != english.AlnumUnknown || english.Alnum(whole) != english.AlnumUnknown {
+	if knownAlnumBoundary(raw) || knownAlnumBoundary(whole) {
 		return 0, "", false
 	}
 	for at := len(raw) - 1; at >= 2; at-- {
-		if english.Alnum(raw[:at]) == english.AlnumUnknown {
+		if !knownAlnumBoundary(raw[:at]) {
 			continue
 		}
 		rest := raw[at:]
@@ -917,7 +956,7 @@ func (s *Session) knownAlnumBefore(at int) bool {
 		}
 		token = append([]byte{c}, token...)
 	}
-	return english.Alnum(string(token)) != english.AlnumUnknown
+	return knownAlnumBoundary(string(token))
 }
 
 // rareAlnumSpace（#249）：字母與數字混打的待定按鍵接空白組成的一聲只有罕用字時照字面（2k␣ 是 2k，不是 ㄉㄜ 的嘚；32k␣ 是 32k），
@@ -1520,7 +1559,7 @@ func (s *Session) literalDigitBefore() bool {
 }
 
 // digitWordKeys：at 是只用數字鍵加空白打出的中文字（#134 的 5 之、#162 的 20 單），或只用數字鍵加聲調鍵打出的字
-// （#175：54 至、53 只），或單獨一個 . , 加空白打出的字（#187：. 歐），或 mp3、mp4（#249），↓ 的原按鍵排第二個。
+// （#175：54 至、53 只），或單獨一個 . , 加空白打出的字（#187：. 歐），或英數詞表裡標成 keys 的按鍵（#249），↓ 的原按鍵排第二個。
 func (s *Session) digitWordKeys(at int) bool {
 	if at < 0 || at >= len(s.syls) || s.literals[at] {
 		return false

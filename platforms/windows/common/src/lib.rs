@@ -145,6 +145,9 @@ pub struct UiMessage {
     /// 注音組字預覽，方向鍵仍由組字區使用（#156）。
     #[serde(default)]
     pub preview: bool,
+    /// 改字的候選，按 J／K 換前後一個字（核心的 step_keys，#474）；舊 DLL 沒送時為 false，不提示。
+    #[serde(default)]
+    pub step_keys: bool,
     #[serde(default)]
     pub kind: String,
     #[serde(default)]

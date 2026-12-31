@@ -62,7 +62,7 @@ Rust 的 `profile_command(action,id,name)` 只允許 `select`、`copy`、`rename
 
 側欄順序：總覽、中英切換、選字、鍵盤與符號、輸出設定、我的詞彙、模型、更新、問題排解、關於。「輸出設定」（`output`）照舊獨立。契約裡不在任何一頁的新項目（較新的 0c-update 才有）畫在「選字」最後，所以新增設定不必先改畫面；要放別頁再加進 `INPUT_PAGES`。舊的頁名 `input`（0.2.5 以前的 `0c-update open-settings input`、說明文件）照樣接受，畫面導到側欄第一頁「中英切換」（`PAGE_ALIAS`；Go 與 Rust 的白名單也保留它，舊版設定程式照舊開輸入設定）。三份頁名清單由 `internal/settingsapp` 的 `TestPageNamesMatchTheSettingsApp` 核對。總覽的「有設定已儲存、尚未套用」帶到第一個尚未套用的項目所在的那一頁。
 
-契約的項目帶 `disabled` 時（倚天 41 鍵時的 Emoji 選單與等號首項，許氏時的中英混打，#183；漢語拼音時的中英混打，#324；小鶴雙拼時的中英混打，#370；不用 Shift 時的開始模式，#184）開關反灰、畫成關閉，名稱旁顯示 `disabled_reason`，不在 Tab 順序裡；設定檔的值不動，切回標準排列照原值顯示（#83）。造成停用的那一項（`disabled_by`）在別頁時，說明下面多一個「到「鍵盤與符號」修改「鍵盤排列」」，按了切到那一頁並把焦點放在那一項（例如中英混打在「中英切換」、鍵盤排列在「鍵盤與符號」）；在同一頁（開始模式就在中英切換鍵下面）不另外放。
+契約的項目帶 `disabled` 時（許氏時的中英混打，#183；漢語拼音時的中英混打，#324；小鶴雙拼時的中英混打，#370；不用 Shift 時的開始模式，#184）開關反灰、畫成關閉，名稱旁顯示 `disabled_reason`，不在 Tab 順序裡；設定檔的值不動，切回標準排列照原值顯示（#83）。造成停用的那一項（`disabled_by`）在別頁時，說明下面多一個「到「鍵盤與符號」修改「鍵盤排列」」，按了切到那一頁並把焦點放在那一項（例如中英混打在「中英切換」、鍵盤排列在「鍵盤與符號」）；在同一頁（開始模式就在中英切換鍵下面）不另外放。
 
 Emoji 選單以一個開關控制（`emoji-shortcut`：off／equals），預設開啟，保留使用者明確關閉的設定。另有 `emoji-equals-first` 開關（預設 on），可取消第一項的等號；設定說明寫明開或關都可以連按兩下 = 打出等號（想單按 = 打出等號要關閉 Emoji 選單，寫在設定說明頁）（GitHub 0c-ime#89）。模糊音顯示一列總開關，預設開啟（四組 select），開啟時以同一次設定交易將四組近音都設為 select，關閉時全部設 off；沒有逐組控制或自動修正單選。舊設定只啟用部分配對或使用 auto 時，畫面視為開啟，載入不改寫；關閉再開啟才統一成四組 select。CLI 的逐組設定與原有檔案格式仍保留，未知欄位與唯讀保護沿用既有契約。
 
@@ -267,6 +267,8 @@ Windows 完整更新視窗驗收另有 `test/settings-update-test.ps1`：在沒�
 
 「標點寬度」（`shift-symbol-halfwidth`，`settings.json` 的 `shift_symbol_halfwidth` 與 `all_symbols_halfwidth`，#258、#282）三選一，預設「全形標點」，排在 Ctrl＋標點打全形之後：半形用 Shift 或所有符號鍵、全形用 Ctrl。「Shift＋符號打半形」時注音模式按 Shift＋符號鍵打半形標點（Shift＋, 是半形逗號、Shift＋9 是 `(`；< > 在 ↓ 裡），未按 Shift 的 [ ] 照舊打「」；「所有符號鍵打半形」時每個符號鍵都打按鍵上的字（Shift＋- 是 `_`、[ 是 `[`），這時 Ctrl＋標點固定開啟，標準注音的「不打聲調也能選字」暫停。三個選項列在下拉選單裡。不屬於輸入習慣風格，選用內建風格時也能開關。引擎讀設定，套用後生效。
 
+注音版「標點寬度」下面的三個開關（#145）可分別指定反斜線、Shift＋減號與 Shift＋單引號照鍵帽輸出。選「所有符號鍵打半形」時三項都固定開啟，改回其他寬度後恢復使用者的選擇。舊版更新器未列出這三項時不顯示。
+
 「單按 Shift 的時限」（`shift-tap-ms`，`settings.json` 的 `shift_tap_ms`，#319）是一組單選：0.2／0.3／0.4／0.5／0.6 秒（選項名稱在 `value_labels`），預設 0.3 秒，排在「中英切換鍵」之後。中英切換鍵選「不用 Shift」時反灰，寫「不用 Shift 切換時不作用」。不屬於輸入習慣風格。引擎讀設定、在 health 的 `shift_tap_ms` 回報，套用（引擎重啟）後外殼下一次單按 Shift 就照新的時限。
 
 「自動加空格」（`cjk-latin-space`，`settings.json` 的 `cjk_latin_space` 與 `cjk_digit_space`，#273、#365）三選一，預設「關閉」，排在「標點寬度」之後，畫成一組單選（Tab 一站、方向鍵換選項，同「標點寬度」）。「中英文之間」（`on`）：送出的文字裡，中文字和英文字母直接相連處補一個半形空格（「用Python寫」送出「用 Python 寫」），數字旁不補。「中英文與數字之間」（`all`）：中文字和半形數字相連處也補（「第2版」送出「第 2 版」）。組字區照打的顯示，已有空格與標點旁不補，只看這一次送出的字；數字要在組字裡打才補得到；「我的片語」的內容照原樣送出。說明只有一句，兩個選項各一句提示，細節在設定參考文件。不屬於輸入習慣風格。引擎讀設定，套用後生效。
@@ -277,7 +279,11 @@ Windows 完整更新視窗驗收另有 `test/settings-update-test.ps1`：在沒�
 
 輸入設定的「Caps Lock 開著時直接打英文」（`caps-lock-english`，`settings.json` 的 `caps_lock_english`）預設關閉，放在「中英切換」頁最後（#207），只有 Windows、Linux 有：macOS 開 Caps Lock 一律切到英文大寫（#84），`0c-update settings` 不列這一項，設定程式就不顯示。開啟時 Caps Lock 是暫時的英文模式（字母大寫、數字與符號半形，正在打的字先送出，關掉回到注音；先用 Shift 切到英文時只改大小寫）；關閉時注音模式不理 Caps Lock（#173、#168）。引擎讀設定，套用（引擎重啟）後生效；外殼依 health／open 的 `caps_lock_english` 決定要不要回報 Caps Lock 狀態。
 
+「切回注音時關閉 Caps Lock」（`caps-lock-off-on-zhuyin`，#477）在「中英切換」頁，預設關閉，僅靈犀注音提供。各外殼依 `open` 的 `caps_lock_off_on_zhuyin` 判斷，只有手動切回注音時才解除系統大寫鎖定。這個開關獨立於輸入習慣與「Caps Lock 開著時直接打英文」。macOS 限使用 Shift 切回注音時，Linux 限本機 X11 桌面。
+
 「切換中英時在游標旁提示」（`mode-switch-hint`，`settings.json` 的 `mode_switch_hint`，#388）預設開啟，只有 macOS 有（`settings.ModeSwitchHintSetting`），排在「中英切換」頁的「英文模式自動補字」之後、輸入習慣的規則之前（macOS 沒有 Caps Lock 那一項）。關閉時單按 Shift 切換、開關 Caps Lock 不在游標旁畫「中」「英」。Windows、Linux 的 `0c-update settings` 不列這一項，設定程式就不顯示。macOS 外殼依 health／open 的 `mode_switch_hint` 決定，套用（引擎重啟）或回到 App 後的背景 health 就是新值；舊引擎沒有這一項時照舊提示。不屬於輸入習慣風格。
+
+「多排的排數」（`candidate-rows`，`settings.json` 的 `candidate_rows`，#474）三選一：兩排（預設，照每頁候選數）、四排、六排，只有 macOS、Windows 的靈犀注音有，排在「選字」頁的「選字排列」下面。選字排列不是多排時反灰並附原因。排列預覽照排數顯示整頁，選字鍵只標前兩排（反白在第一個字）。引擎讀設定，套用後生效，外殼依快照的候選數排格子，不必改。不屬於輸入習慣風格。
 
 「候選字大小」（`candidate-size`，`settings.json` 的 `candidate_size`，#396）三選一：標準（預設，原本的 18 點）、大（24）、特大（32），只有 macOS、Windows 有（`settings.CandidateSizeSetting`），排在「選字」頁的「選字排列」下面。Linux 的 `0c-update settings` 不列這一項，設定程式就不顯示（Fcitx5、IBus 的候選窗字型在它們自己的設定）。選了之後照常執行 `0c-update set candidate-size <值> -apply -json`，引擎重啟後在 health／open 回報 `candidate_font_size`，外殼下一次顯示候選窗就照新的字級。不屬於輸入習慣風格。
 

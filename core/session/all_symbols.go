@@ -6,6 +6,12 @@ import (
 	"github.com/0c-biggo/0c-ime/core/layout"
 )
 
+// keycapHalfwidth 以實際按出的字元套用單鍵設定，不佔用未按 Shift 的單引號（#145）。
+func (s *Session) keycapHalfwidth(k string) bool {
+	return s.AllSymbolsHalfwidth || k == `\` && s.HalfwidthBackslash ||
+		k == "_" && s.HalfwidthUnderscore || k == `"` && s.HalfwidthDoubleQuote
+}
+
 // allSymbolsKey（#282，設定「標點寬度：所有符號鍵打半形」）：注音模式半形時，排列有全形標點的鍵不論有沒有按 Shift，
 // 都打鍵帽上的半形字元（Shift＋- 是 _、Shift＋, 是 <、[ 是 [）。
 //   - 沒在組字時交還應用程式（同 @ #；引擎的 idle_keys 也拿掉這些鍵）。
@@ -16,7 +22,7 @@ import (
 // 全形標點用 Ctrl＋符號（#168，宿主在這個設定開著時固定打開 CtrlPunct）。照舊的有：英文模式、全形（Shift＋空白切的字寬）、
 // 候選窗開著時、微軟參考的反引號前導。設定排在輸入習慣的標點規則之前：選了這個值，所有風格的符號鍵都打半形。
 func (s *Session) allSymbolsKey(k string) (handled bool, commit string, done bool) {
-	if !s.AllSymbolsHalfwidth || s.english || s.fullWidth || s.symbolPrefix || s.cand != nil || len(k) != 1 {
+	if !s.keycapHalfwidth(k) || s.english || s.fullWidth || s.symbolPrefix || s.cand != nil || len(k) != 1 {
 		return false, "", false
 	}
 	p, ok := s.layout.Punct(rune(k[0]))

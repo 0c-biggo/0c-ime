@@ -509,22 +509,32 @@ func (d *Decoder) Best(lat input.Lattice, locks map[int]Lock, prefix bool) ([]Se
 	if n == 0 {
 		return nil, 0
 	}
-	return d.finish(lat, locks, prefix, d.forward(lat, locks), nil)
+	return d.finish(lat, locks, prefix, d.forward(lat, locks), nil, nil)
+}
+
+// DecodeLone 在單音節的完整單字與長詞前綴競爭時，讓呼叫端用同一次解碼的結果複核（#380）。
+// full 是對勝出前綴貢獻最大的完整詞。
+func (d *Decoder) DecodeLone(lat input.Lattice, prefer func(single, head, full string) bool) []Seg {
+	d.prepareMass(lat)
+	path, _ := d.finish(lat, nil, true, d.forward(lat, nil), nil, prefer)
+	return path
 }
 
 // finish 從前向狀態挑出最佳路徑；prefix 時尾端可以是更長的詞的前綴。dead 非 nil 時，回報 true 的起點確定沒有走到
 // 音節格終點的讀音（增量搜尋已經知道），不必列舉尾端詞條；結果跟列舉了相同。
-func (d *Decoder) finish(lat input.Lattice, locks map[int]Lock, prefix bool, best [][]state, dead func(int) bool) ([]Seg, float64) {
+func (d *Decoder) finish(lat input.Lattice, locks map[int]Lock, prefix bool, best [][]state, dead func(int) bool, prefer func(single, head, full string) bool) ([]Seg, float64) {
 	n := len(lat)
 	var winner *state
-	consider := func(st state) {
+	var full string
+	consider := func(st state, word string) {
 		if winner == nil || st.score > winner.score {
-			winner = &st
+			winner, full = &st, word
 		}
 	}
 	for _, st := range best[n] {
-		consider(st)
+		consider(st, "")
 	}
+	complete := winner
 	if prefix {
 		topB := d.TopB
 		if topB == 0 {
@@ -553,7 +563,7 @@ func (d *Decoder) finish(lat input.Lattice, locks map[int]Lock, prefix bool, bes
 						}
 						seg := Seg{Word: t.display, Start: i, End: n, Partial: true, Matched: partialMatched(lat, i, t, deref(g.cuts)), Cuts: g.cuts}
 						sc := d.repeatScore(lat, locks, st.path.last(), i, n, t.display, math.Log(d.evidenceMass(i, n, st.last, t.display, t.mass)), deref(g.cuts))
-						consider(state{t.display, st.score + sc, st.path.push(seg)})
+						consider(state{t.display, st.score + sc, st.path.push(seg)}, t.best.Surface)
 					}
 				}
 			}
@@ -561,6 +571,10 @@ func (d *Decoder) finish(lat input.Lattice, locks map[int]Lock, prefix bool, bes
 	}
 	if winner == nil {
 		return nil, math.Inf(-1)
+	}
+	if prefer != nil && n == 1 && full != "" && complete != nil && complete.score+1 >= winner.score &&
+		complete.last != winner.last && prefer(complete.last, winner.last, full) {
+		winner = complete
 	}
 	return winner.path.segs(), winner.score
 }

@@ -97,6 +97,8 @@ SAN_FLAGS = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-san
 SAN_BUILD = $(BUILD)/asan
 SAN_PRELOAD = $(shell $(CC) -print-file-name=libasan.so) $(shell $(CC) -print-file-name=libubsan.so)
 FUZZ_SECONDS ?= 40
+# test-asan 與 fuzz 的子 make 共用物件檔。平行建置時先讓函式庫編完，避免連結時另一邊還在寫同一份 .o。
+$(SAN_BUILD)/0c-neural: | $(SAN_BUILD)/libqsel.so
 $(SAN_BUILD)/libqsel.so $(SAN_BUILD)/0c-neural: $(WORKER_SOURCES)
 	$(MAKE) BUILD=$(SAN_BUILD) CFLAGS='$(SAN_FLAGS)' LDLIBS='-lm -lpthread -fsanitize=address,undefined' $@
 

@@ -103,6 +103,36 @@ func TestNativeCLI(t *testing.T) {
 		args = append(args, "-data", dir)
 		check("領先 19.0 ≥ 門檻 9.0")
 	})
+	t.Run("record-candidate-grid", func(t *testing.T) {
+		for _, rows := range []string{"2", "4", "6"} {
+			record := filepath.Join(t.TempDir(), "grid.jsonl")
+			run(t, "g4\n:k Down\n:k PageDown\n1\n\n:q\n", "-candidate-layout", "grid", "-candidate-rows", rows, "-record", record)
+			b, err := os.ReadFile(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(b), "-candidate-layout grid -candidate-rows "+rows+"\n") {
+				t.Errorf("%s 排缺少重播參數：%s", rows, b)
+			}
+		}
+	})
+	t.Run("individual-halfwidth", func(t *testing.T) {
+		record := filepath.Join(t.TempDir(), "symbols.jsonl")
+		flags := []string{"-halfwidth-backslash", "-halfwidth-underscore", "-halfwidth-double-quote"}
+		got := run(t, "ji3\\_\"<\n\n:q\n", append(flags, "-record", record)...)
+		if !strings.Contains(got, `提交：我\_"，`) {
+			t.Fatal(got)
+		}
+		b, err := os.ReadFile(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range flags {
+			if !bytes.Contains(b, []byte(f)) {
+				t.Errorf("重播說明沒有 %s", f)
+			}
+		}
+	})
 	// 倚天與拼音不必用標準注音的切字鍵，所有符號半形不應取消聲調選填。
 	t.Run("toneless-all-symbols-halfwidth", func(t *testing.T) {
 		for _, tc := range []struct{ layout, keys, want string }{
@@ -200,7 +230,8 @@ func TestNativeCLI(t *testing.T) {
 		snaps := run(t, "", "-user", src, "-replay", record, "-candidate-layout", "grid", "-fuzzy", "en-eng")
 		lines := strings.Split(strings.TrimSpace(snaps), "\n")
 		var last struct{ Commit string }
-		if len(lines) != 15 || !strings.HasPrefix(lines[0], "# ") || json.Unmarshal([]byte(lines[len(lines)-1]), &last) != nil || last.Commit != "親子丼" {
+		if len(lines) != 16 || !strings.Contains(lines[0], "-candidate-layout grid -candidate-rows 2") ||
+			!strings.Contains(lines[1], "-fuzzy en-eng") || json.Unmarshal([]byte(lines[len(lines)-1]), &last) != nil || last.Commit != "親子丼" {
 			t.Fatal(snaps)
 		}
 		after, err := os.ReadFile(src)

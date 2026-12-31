@@ -42,3 +42,32 @@ func TestTypingPack(t *testing.T) {
 	}
 	r.run()
 }
+
+// #382 同一次單打聲母，預覽、開啟選單和送出都以正式詞庫對照。
+func TestLoneInitialPack(t *testing.T) {
+	r, _ := packReplay(t)
+	x := spatialSession(r, session.SpatialOptions{}, true, false)
+	for _, ch := range "ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ" {
+		x.typeTouch(string(ch), "preview", "Down", "2", "commit")
+	}
+	r.run()
+}
+
+// #380 比對單打的組字、補全、候選及提交，包含強勢詞頭與混打應保留的字。
+func TestTonedPrefixPack(t *testing.T) {
+	r, dict := packReplay(t)
+	s := typingSession(r, false, 0, 0)
+	for _, reading := range []string{
+		"ㄅㄧㄢ", "ㄅㄧㄥˇ", "ㄆㄧㄝ", "ㄇㄧㄢˊ", "ㄌㄩㄢˊ", "ㄎㄨㄤˋ", "ㄏㄠˊ", "ㄐㄧㄚ", "ㄑㄧ", "ㄒㄧ", "ㄗㄨㄥ",
+		"ㄉㄧˋ", "ㄓㄤˇ", "ㄓㄢˋ", "ㄉㄧㄠˋ", "ㄑㄧˋ", "ㄏㄨ",
+	} {
+		r.keys(s, standardKeys(reading), "Down", "Escape", "Enter")
+	}
+	s = session.New(r.m)
+	s.MixedInput, s.English = true, dict
+	r.add("s\t0\t2", "0")
+	for _, keys := range []string{"fu chill", "fu chu", "ru8 2", "ru8 chill"} {
+		r.keys(s, "="+keys, "Enter")
+	}
+	r.run()
+}

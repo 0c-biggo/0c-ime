@@ -185,7 +185,10 @@ final class EngineSession {
         self.connection = connection
         self.inputAllowed = inputAllowed
     }
-    func reset() { id = nil; digitPassed = false; refused = false; connection.disconnect() }
+    func reset() { id = nil; digitPassed = false; refused = false; capsLockOffOnZhuyin = false; connection.disconnect() }
+
+    /// #477：會改系統鍵盤狀態，只採用這次 open 明確開啟的設定，不沿用別的欄位或舊引擎的值。
+    private(set) var capsLockOffOnZhuyin = false
 
     private(set) var kind = InputKind.current
     /// 這條連線的引擎開不了 `kind`：按鍵一律交還 App，不用注音代打。連線保留著，引擎換掉（連線被關）就重新確認。
@@ -319,6 +322,7 @@ final class EngineSession {
             if id == nil {
                 let reply = try open()
                 let opened = reply.session
+                capsLockOffOnZhuyin = kind == .zhuyin && reply.info?["caps_lock_off_on_zhuyin"] == "true"
                 if let info = reply.info { Self.update(from: info, kind: kind) }
                 id = opened
                 if contextEnabled, let opened {

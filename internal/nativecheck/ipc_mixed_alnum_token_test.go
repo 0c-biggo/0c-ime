@@ -24,6 +24,8 @@ func alnumTokenData(t *testing.T) string {
 		{"我", "ㄨㄛˇ", 2e-3}, {"的", "ㄉㄜ˙", 1.6e-2}, {"個", "ㄍㄜ˙", 2e-3}, {"天", "ㄊㄧㄢ", 1e-3}, {"手", "ㄕㄡˇ", 5e-4},
 		{"運", "ㄩㄣˋ", 4e-4}, {"韻", "ㄩㄣˋ", 2e-5}, {"動", "ㄉㄨㄥˋ", 3e-4}, {"運動", "ㄩㄣˋ ㄉㄨㄥˋ", 3e-4},
 		{"允", "ㄩㄣˇ", 4e-5}, {"隕", "ㄩㄣˇ", 2e-6}, {"許", "ㄒㄩˇ", 2e-4}, {"允許", "ㄩㄣˇ ㄒㄩˇ", 2e-4},
+		{"與", "ㄩˇ", 2e-3}, {"雨", "ㄩˇ", 1e-4}, {"預", "ㄩˋ", 4e-4}, {"玉", "ㄩˋ", 1e-4},
+		{"哦", "ㄛ", 1e-4}, {"嚄", "ㄛˇ", 1e-6}, {"\uE000", "ㄛˇ", 1e-7}, // 模擬 ㄛˇ 多一個同音字
 		{"嫩", "ㄋㄣˋ", 2e-5}, {"枘", "ㄋㄣˋ", 1e-7}, {"低", "ㄉㄧ", 2e-4}, {"刀", "ㄉㄠ", 5e-5}, {"杯", "ㄅㄟ", 5e-5}, {"拉", "ㄌㄚ", 1e-4},
 		{"博", "ㄅㄛˊ", 1.4e-4}, {"播", "ㄅㄛˋ", 3e-5}, {"幹", "ㄍㄢˋ", 1.9e-4}, {"剌", "ㄌㄚˊ", 5e-7}, {"嘎", "ㄍㄚˇ", 5e-7}, {"班", "ㄅㄢ", 2e-4}, {"度", "ㄉㄨˋ", 5e-4}, {"物", "ㄨˋ", 2e-4}, {"了", "ㄌㄜ˙", 5e-3}, {"億", "ㄧˋ", 5e-4}, {"幾", "ㄐㄧˇ", 5e-4}, {"股", "ㄍㄨˇ", 3e-4},
 		{"思", "ㄙ˙", 3e-6}, {"子", "ㄗ˙", 2e-4}, {"意思", "ㄧˋ ㄙ˙", 3e-4}, {"意", "ㄧˋ", 2e-4}, {"喔", "ㄛ", 9e-4}, {"呃", "ㄜ", 2e-5},
@@ -58,6 +60,8 @@ func TestMixedSingleCapitalThenDigitInitialReading(t *testing.T) {
 // 只有罕用字（x86 是 ㄌㄚˊ）、靠輕聲退回一聲才有字（n7）的，真的在打注音時不會這樣打。
 func TestMixedAlnumTokenStaysLiteral(t *testing.T) {
 	for _, keys := range []string{
+		// 大千的等號、單引號不是注音鍵，前段不算打錯的注音，不能從聲調鍵後面切出「與」。
+		"hello=foo3m3", "hello'foo3m3",
 		// 反序：字母接數字
 		"u2", "l2", "o1", "8x", "9x", "8z", "u2 ", "l2 ", "o1 ", "8x ", "9x ", "hello u2", "hello u2 ",
 		// 反序：組得成音節也不組（句首、空白、英文後），比照 #175 的 813、017
@@ -122,23 +126,37 @@ func TestMixedAlnumTokenKeepsChinese(t *testing.T) {
 	}
 }
 
-// #249：mp3、mp4 先出中文，字上按 ↓ 第二項就是原按鍵，選了變回英數。
+// #249：跟注音撞鍵的型號、格式先出中文，字上按 ↓ 第二項就是原按鍵，選了變回英數。
 func TestMixedKnownTokenKeysSecond(t *testing.T) {
-	for _, tc := range []struct{ keys, shown string }{{"mp3", "允"}, {"mp4", "運"}} {
+	for _, tc := range []struct{ keys, shown string }{
+		{"mp3", "允"}, {"mp4", "運"}, {"m3", "與"}, {"m4", "預"}, {"i7", "喔"}, {"i3", "嚄"},
+	} {
 		s := openMixed(t, alnumTokenData)
-		s.typeKeys(tc.keys)
+		if got := s.typeKeys(tc.keys).Text(); got != tc.shown {
+			t.Errorf("%q 組字顯示 %q，要 %q", tc.keys, got, tc.shown)
+		}
 		snap := s.key(proto.KeyDown)
 		got := itemTexts(snap)
 		if len(got) < 2 || got[0] != tc.shown || got[1] != tc.keys {
-			t.Fatalf("%q 的 ↓：%q", tc.keys, got)
+			t.Errorf("%q 的 ↓：%q", tc.keys, got)
+			continue
 		}
 		s.send(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[1].ID})
 		if commit := s.key(proto.KeyEnter).Commit; commit != tc.keys {
 			t.Errorf("%q 選原按鍵後提交 %q", tc.keys, commit)
 		}
 	}
-	// 一般的字不受影響：原按鍵照舊排在同音字後面。
+	// 在中文後選回型號，接著還能打中文。
 	s := openMixed(t, alnumTokenData)
+	s.typeKeys("ji3m3")
+	s.key(proto.KeyDown)
+	s.key("2")
+	s.typeKeys("2k7")
+	if got := s.key(proto.KeyEnter).Commit; got != "我m3的" {
+		t.Errorf("選回 m3 後續打中文提交 %q", got)
+	}
+	// 一般的字不受影響：原按鍵照舊排在同音字後面。
+	s = openMixed(t, alnumTokenData)
 	s.typeKeys("sp4")
 	got := itemTexts(s.key(proto.KeyDown))
 	if len(got) < 2 || got[1] == "sp4" {

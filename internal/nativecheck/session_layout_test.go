@@ -101,7 +101,7 @@ func TestHsuAmbiguousKeyFollowsContext(t *testing.T) {
 }
 
 // 許氏沒有標點以外的數字鍵：沒在組字時數字、- / 交還應用程式；, . ; 打「，。；」，' \ 是頓號，= 照舊開 Emoji 選單。
-// 中英混打設定開著也停用（同倚天），空白在沒有注音時照舊交還應用程式。
+// 許氏排列即使開啟中英混打也不生效，空白在沒有注音時照舊交還應用程式。
 func TestHsuIdleKeysAndPunct(t *testing.T) {
 	s := openProbe(t, sessiontest.Hsu, "s\t2\t2")
 	for _, k := range []string{"1", "3", "4", "6", "7", "0", "-", "/", " ", "A"} {

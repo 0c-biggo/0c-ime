@@ -180,6 +180,48 @@ static size_t near_pool(zc_decoder *d, size_t count) {
     return n;
 }
 
+static void add_completion(void *ctx, const char *word, size_t bytes, double p) {
+    (void)word;
+    (void)bytes;
+    *(double *)ctx+=p;
+}
+
+// 單打一個省調聲母時，單字詞頻漏算了「好像」「台灣」等詞的開頭。
+// 讓單字和詞首各自競爭，避免把常出現在詞尾的字也往前排（#382）。
+static void rank_initial(zc_decoder *d, size_t count) {
+    // 候選首排通常看得到五至八個字。固定查前十個，避免翻頁設定影響名次。
+    enum { POOL=10, FRONT=8 };
+    if (count<=5) return;
+    zc_candidate *items=d->candidates;
+    double scores[POOL];
+    size_t best=1, n=1;
+    for (; n<count && n<POOL && !items[n].entry.rare; ++n) {
+        zc_entry e=items[n].entry;
+        double mass=0;
+        zc_lm_completions(d->lm,e.surface,e.bytes,1,add_completion,&mass);
+        scores[n]=items[n].score;
+        if (mass>0) {
+            double score=zc_arc_log(d,0,d->rows[0].items[0].id,zc_bos(),e,mass,0,
+                                    zc_score_log(e.prw),items[n].cost);
+            scores[n]=fmax(scores[n],score);
+        }
+        if (scores[n]>scores[best]) best=n;
+    }
+    // 首選不動。若第二名仍在原本前五格，保留整列位置。前八格最多換進一字。
+    if (best<5) return;
+    // 同分維持原順序。整筆搬移，手選後仍能用勝出的讀音學習。
+    for (size_t i=2; i<n && i<FRONT; ++i) {
+        size_t from=i==FRONT-1 && best>=FRONT ? best : i;
+        zc_candidate c=items[from];
+        double score=scores[from];
+        size_t j=i;
+        while (j>1 && score>scores[j-1]) { scores[j]=scores[j-1]; --j; }
+        scores[j]=score;
+        memmove(items+j+1,items+j,(from-j)*sizeof(c));
+        items[j]=c;
+    }
+}
+
 zc_decode_status zc_candidates_in_context(zc_decoder *d, const zc_syllable *input, size_t n,
                                           const char *left, size_t beam, size_t start,
                                           size_t end, zc_candidates *out) {
@@ -247,6 +289,9 @@ zc_decode_status zc_candidates_in_context(zc_decoder *d, const zc_syllable *inpu
         count=used;
     }
     qsort(items, count, sizeof(*items), ranked);
+    if (n==1 && !d->candidate_mode && d->lattice && d->lattice->abbreviated &&
+        !d->lone_bases && strlen(d->lone.text)==3 && !zc_legal(&d->lone))
+        rank_initial(d,count);
     *out = (zc_candidates){items, count};
     return ZC_DECODE_OK;
 }

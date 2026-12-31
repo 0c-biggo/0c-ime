@@ -85,7 +85,7 @@
 .candidate-example.extra-large { font-size: 26px; }
 .candidate-example span { padding: 1px 6px; white-space: nowrap; }
 .candidate-example span:first-child { border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
-.candidate-example small { color: var(--muted); margin-right: 6px; font-size: 13px; }
+.candidate-example small { display: inline-block; min-width: 8px; color: var(--muted); margin-right: 6px; font-size: 13px; }
 @container (max-width: 610px) {
   .input-page .row:has(.segments, .setting-select) { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .input-page .segments span { padding-inline: 6px; }

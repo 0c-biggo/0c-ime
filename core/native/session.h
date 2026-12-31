@@ -8,6 +8,8 @@
 
 // 每個輸入框獨立持有組字和選字狀態。詞庫、語言模型及個人模型由宿主維護。
 typedef struct zc_session zc_session;
+enum { ZC_PAGE_MAX=30 }; // 一頁最多幾個候選：六排、每排五個
+
 typedef struct {
     double margin, short_extra, per_extra, neural_extra;
 } zc_auto_policy;
@@ -54,6 +56,7 @@ typedef struct {
     bool right_accepts_rewrite; // 句尾 → 也接受已顯示的改字建議，預設關閉
     bool error_hint, english_autocomplete, caps_lock_english, no_learning;
     bool shift_symbol_halfwidth, all_symbols_halfwidth, ctrl_punct;
+    bool halfwidth_backslash, halfwidth_underscore, halfwidth_double_quote; // 只有指定的鍵照鍵帽打半形（#145）
     bool disable_emoji, hide_equals; // 預設等號開啟 Emoji，第一項可選回等號
     bool mixed_input, vocab_keys; // vocab_keys 對應 Preview02 的組字加詞與反悔鍵
     const zc_english *dictionary;
@@ -72,6 +75,7 @@ typedef struct {
     unsigned candidate_columns; // 0 或 1 直排，2..5 多排，大於 5（目前傳 10，快照回報每頁個數 8、9 或 10）橫排
     bool candidate_before_cursor;
     unsigned candidate_page_size; // 8、9 或預設 10
+    unsigned candidate_rows; // 中文多排一頁幾排：4 或 6，其他值照每頁個數排（兩排，每排四個時三排）
     const zc_punctuator *punct; // 借用至 session 結束，NULL 表示停用補標點
     const zc_rerank_options *rerank; // 借用唯讀設定與字表，NULL 時只用統計解碼
     const zc_auto_policy *auto_policy; // 借用至 session 結束，NULL 使用預設近音門檻
@@ -142,9 +146,9 @@ typedef struct {
     size_t page, pages, start, length, count, first_id;
     int highlight; // 反白的候選在這一頁的位置，-1 是沒有
     const char *kind; // emoji、kaomoji、phrases、start，其他為 NULL
-    size_t ids[10]; // 選取用的固定 ID，first_id 僅代表本頁在清單中的起點
-    const char *items[10], *notes[10], *labels[10];
-    char keys[10]; // 每項的 ASCII 選字鍵，英文補全為 0；空白是空白鍵，'\1' 表示現在按不到
+    size_t ids[ZC_PAGE_MAX]; // 選取用的固定 ID，first_id 僅代表本頁在清單中的起點
+    const char *items[ZC_PAGE_MAX], *notes[ZC_PAGE_MAX], *labels[ZC_PAGE_MAX];
+    char keys[ZC_PAGE_MAX]; // 每項的 ASCII 選字鍵，英文補全為 0；空白是空白鍵，'\1' 表示現在按不到
     const char *title;
     unsigned columns;
     bool step_keys; // 可用 j／k 移到相鄰詞

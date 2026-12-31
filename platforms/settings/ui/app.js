@@ -509,7 +509,7 @@
 
   function control(item, locked) {
     const values = item.values || [];
-    // item.disabled：另一個設定讓這一項不起作用（倚天 41 鍵時的混打與 Emoji，#83；許氏時的混打，#183；不用 Shift 時的開始模式，#184）。開關顯示實際狀態（關閉），
+    // item.disabled：另一個設定讓這一項不起作用（許氏時的混打，#183；不用 Shift 時的開始模式，#184）。開關顯示實際狀態（關閉），
     // 設定檔中的值不動，條件解除後照舊。
     const view = window.ZcInputStylesLogic.controlState(item, locked || state.profileBusy || state.busy.has(item.key));
     // 被內建風格鎖住（#275）：標著由哪個風格決定，但按得到；按了直接複製成自訂並改這一項（#318）。
@@ -624,22 +624,23 @@
   function inputPage(title, groups) {
     return { title, groups, keys: groups.flatMap((group) => group.keys) };
   }
+  const SYMBOL_KEYS = ['halfwidth-backslash', 'halfwidth-underscore', 'halfwidth-double-quote'];
   const inputPages = () => ({
     mode: inputPage('中英切換', [
       { keys: ['toggle-key', 'shift-tap-ms'] },
       { title: '輸入模式', keys: ['start-mode', 'mode-memory'] },
-      { title: '英文輸入', keys: ['mixed-input', 'english-autocomplete', 'caps-lock-english', 'mode-switch-hint'] },
+      { title: '英文輸入', keys: ['mixed-input', 'english-autocomplete', 'caps-lock-english', 'caps-lock-off-on-zhuyin', 'mode-switch-hint'] },
       { title: '組合鍵', keys: ['style-shift-letter', 'style-caps-letter'] },
     ]),
     candidates: inputPage('選字', product.candidateGroups || [
-      { title: '候選窗', keys: ['candidate-layout', 'candidate-size', 'selection-keys', 'style-page-size'] },
+      { title: '候選窗', keys: ['candidate-layout', 'candidate-rows', 'candidate-size', 'selection-keys', 'style-page-size'] },
       { title: '選字與修改', keys: ['selection', 'document-context', 'space-selects', 'candidate-cursor', 'advance-after-select', 'chinese-completion', 'right-accepts-rewrite', 'esc-clear', 'auto-candidates'] },
       { title: '聲調與學習', keys: ['toneless', 'zhuyin-error-hint', 'personal-learning'] },
       { title: '按鍵操作', keys: ['style-tab', 'style-up', 'style-candidate-tab', 'style-candidate-space', 'style-candidate-enter', 'style-candidate-navigation'] },
     ]),
     keyboard: inputPage('鍵盤與符號', [
       { keys: ['keyboard-layout'] },
-      { title: '標點與空格', keys: ['ctrl-punctuation', 'shift-symbol-halfwidth', 'cjk-latin-space', 'punctuation'] },
+      { title: '標點與空格', keys: ['ctrl-punctuation', 'shift-symbol-halfwidth', ...SYMBOL_KEYS, 'cjk-latin-space', 'punctuation'] },
       { title: '表情符號', keys: ['emoji-shortcut', 'emoji-equals-first'] },
       { title: '按鍵操作', keys: ['style-punctuation', 'style-shift-space', 'style-shift-delete'] },
       ...(product.keyboardGroups || []),
@@ -706,16 +707,31 @@
       root.append(h('p', { class: 'lead' }, SAVE_NOTE + '修改風格指定的項目時，會先複製成自訂習慣。'));
     } else root.append(h('p', { class: 'lead' }, product.leads[name] + SAVE_NOTE));
     root.append(...fileNotices(settings));
-    const emoji = items.find((item) => item.key === 'emoji-shortcut');
-    const equalsFirst = items.find((item) => item.key === 'emoji-equals-first');
-    const mine = itemsOnPage(name, items).filter((item) => !(emoji && item === equalsFirst));
+    // 按契約實際提供的鍵分組。舊版更新器和字根版沒有逐鍵選項。
+    const ordered = itemsOnPage(name, items);
+    const groups = new Map();
+    const children = new Set();
+    function nest(parent, keys) {
+      if (!ordered.some((item) => item.key === parent)) return;
+      const options = ordered.filter((item) => keys.includes(item.key));
+      groups.set(parent, options);
+      for (const option of options) children.add(option);
+    }
+    nest('shift-symbol-halfwidth', SYMBOL_KEYS);
+    nest('emoji-shortcut', ['emoji-equals-first']);
+    const mine = ordered.filter((item) => !children.has(item));
     function settingRow(item) {
-      const parent = itemRow(item, locked ||
-        (item.key === 'emoji-shortcut' && state.busy.has('emoji-equals-first')));
-      if (item.key !== 'emoji-shortcut' || !equalsFirst) return parent;
-      const child = itemRow(equalsFirst, locked || item.value !== 'equals' || !!item.disabled || state.busy.has(item.key));
-      child.classList.add('suboption');
-      return h('div', { class: 'setting-group', role: 'group', 'aria-labelledby': 'label-' + item.key }, parent, child);
+      const options = groups.get(item.key);
+      if (!options?.length) return itemRow(item, locked);
+      const parent = itemRow(item, locked || options.some((option) => state.busy.has(option.key)));
+      const lockChildren = locked || state.busy.has(item.key) ||
+        (item.key === 'emoji-shortcut' && (item.value !== 'equals' || !!item.disabled));
+      const rows = options.map((option) => {
+        const child = itemRow(option, lockChildren);
+        child.classList.add('suboption');
+        return child;
+      });
+      return h('div', { class: 'setting-group', role: 'group', 'aria-labelledby': 'label-' + item.key }, parent, ...rows);
     }
     // 新版 0c-update 多出來的項目仍在選字頁最後一組列出。
     const extraKeys = mine.map((item) => item.key).filter((key) => !spec.keys.includes(key));
