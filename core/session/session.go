@@ -331,13 +331,16 @@ func (s *Session) SetLayout(l layout.Layout) {
 	s.layout = l
 }
 
-// mixedInput：中英混打對「哪些數字、標點是注音鍵」的判斷依標準排列寫成，其他排列先停用（#83）；
+// mixedInput：中英混打的判斷以注音字符為準（layout.Symbol 的符號與類別），不對應鍵位表，
+// 所以一鍵一個符號的標準排列與倚天 41 鍵都能用（#158）；許氏、拼音、雙拼的字母另有用途，仍停用。
 // 使用者的設定保留，切回標準排列就照舊。
 func (s *Session) mixedInput() bool {
-	return mixedInputActive(s.MixedInput && (!s.toneless() || s.MixedWithToneless), s.layout == layout.Standard) // 聲調選填與混打預設二選一（#150）
+	return mixedInputActive(s.MixedInput && (!s.toneless() || s.MixedWithToneless), mixedLayout(s.layout)) // 聲調選填與混打預設二選一（#150）
 }
 
-func mixedInputActive(on, standardLayout bool) bool { return on && standardLayout }
+func mixedInputActive(on, mixedLayout bool) bool { return on && mixedLayout }
+
+func mixedLayout(l layout.Layout) bool { return l == layout.Standard || l == layout.ETen }
 
 // emojiEquals：= 開 Emoji 選單；排列把 = 當注音鍵（倚天的 ㄦ）時停用，= 一律是注音（#83）。
 func (s *Session) emojiEquals() bool {
@@ -2082,7 +2085,7 @@ func (s *Session) commit() string {
 	if learn && len(ev.Path) > 0 {
 		s.lastLearn = s.model.Undoable(func() { s.model.Learn(ev) })
 	}
-	// 英文學習跟著混打或英文模式自動補字走（#247）：許氏、倚天、聲調選填不支援混打，英文模式一樣要學得到。
+	// 英文學習跟著混打或英文模式自動補字走（#247）：許氏、聲調選填不支援混打，英文模式一樣要學得到。
 	if (s.mixedInput() || s.EnglishAutocomplete) && learn && !s.localBlocked {
 		s.model.LearnEnglish(s.contextualEnglish())
 	}

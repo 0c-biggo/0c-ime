@@ -1113,6 +1113,21 @@ func capsThenDigits(raw string) bool {
 	return len(raw) >= 3 && raw[0] >= 'A' && raw[0] <= 'Z' && strings.Trim(raw[1:], "0123456789") == ""
 }
 
+// toneDigitKey：這個鍵在目前排列是聲調鍵、而且是數字鍵（標準排列的 3 4 6 7、倚天 41 鍵的 1 2 3 4）。
+// 混打判斷看的是注音字符（聲調符號），不是鍵位表：哪個數字鍵帶聲調由排列的符號決定（#158）。
+func (s *Session) toneDigitKey(r rune) bool {
+	if r < '0' || r > '9' {
+		return false
+	}
+	sym, ok := s.layout.Symbol(r)
+	return ok && zhuyin.ClassOf(sym) == zhuyin.Tone
+}
+
+// endsWithToneDigit：按鍵串的最後一鍵是聲調數字鍵。
+func (s *Session) endsWithToneDigit(keys string) bool {
+	return keys != "" && s.toneDigitKey(rune(keys[len(keys)-1]))
+}
+
 // keyIsInitial：這個鍵在目前的鍵盤排列是聲母。
 func (s *Session) keyIsInitial(r rune) bool {
 	sym, ok := s.layout.Symbol(r)
@@ -1250,7 +1265,7 @@ func (s *Session) literalTokenPrefix(prefix string) bool {
 	if s.personalEnglishAllowed() && s.model.EnglishKnownAs(prefix) {
 		return true
 	}
-	return english.Alnum(prefix) == english.AlnumLiteral && strings.ContainsAny(prefix[len(prefix)-1:], "3467")
+	return english.Alnum(prefix) == english.AlnumLiteral && s.endsWithToneDigit(prefix)
 }
 
 // mixedCapsThenLower（#241）：兩個以上大寫接一個小寫（AIr）不是英文字：字典不分大小寫，AI 後面打的 ru/4 不能切成 air＋應。
@@ -1337,6 +1352,9 @@ func (s *Session) punctKeyWord(raw string) bool {
 	if raw != "." && raw != "," {
 		return false
 	}
+	if sym, ok := s.layout.Symbol(rune(raw[0])); !ok || zhuyin.ClassOf(sym) != zhuyin.Final {
+		return false // 倚天 41 鍵的 . , 是聲母 ㄔ ㄓ，不是韻母，照標點（#158）
+	}
 	if s.cursor == 0 || !s.literals[s.cursor-1] || s.syls[s.cursor-1] == "" {
 		return true
 	}
@@ -1417,7 +1435,7 @@ func (s *Session) reviseDigitWord(k string) {
 	keys := s.mixedKeys[at]
 	afterChinese := at > 0 && !s.literals[at-1]
 	if at < 0 || s.literals[at] || afterChinese && (colon || raw == "-" || at < end-1) || len(keys) < 2 ||
-		strings.Trim(keys, "0123456789") != "" || !strings.ContainsAny(keys[len(keys)-1:], "3467") {
+		strings.Trim(keys, "0123456789") != "" || !s.endsWithToneDigit(keys) {
 		return
 	}
 	for start, lock := range s.locks {
@@ -1448,7 +1466,7 @@ func (s *Session) tokenDigitWord() (string, bool) {
 	}
 	at := s.cursor - 1
 	keys := s.mixedKeys[at]
-	if s.literals[at] || len(keys) < 2 || strings.Trim(keys, "0123456789") != "" || !strings.ContainsAny(keys[len(keys)-1:], "3467") {
+	if s.literals[at] || len(keys) < 2 || strings.Trim(keys, "0123456789") != "" || !s.endsWithToneDigit(keys) {
 		return "", false
 	}
 	if prev := s.syls[at-1]; !s.literals[at-1] || len(prev) != 1 || !unicode.IsLetter(rune(prev[0])) && !s.knownAlnumBefore(at) {
@@ -1473,7 +1491,7 @@ func (s *Session) restoreTokenDigits(keys string) {
 // 把那個字改回原按鍵，比照 #176 的 reviseDigitWord。1 2 5 是聲母（AI大＋2u,6 是「AI大跌」），8 9 自己常是下一個字（A啊啊、OP大啊），都不改。
 // 0 也是 ㄢ，要看再下一鍵，見 settleTokenAn。
 func (s *Session) reviseTokenDigits(k string) {
-	if len(k) != 1 || !strings.Contains("3467@_", k) || s.mixed.raw != "" {
+	if len(k) != 1 || !(s.toneDigitKey(rune(k[0])) || k == "@" || k == "_") || s.mixed.raw != "" {
 		return
 	}
 	if keys, ok := s.tokenDigitWord(); ok {
@@ -1512,7 +1530,7 @@ func (s *Session) digitWordKeys(at int) bool {
 		return true
 	}
 	digits, ok := strings.CutSuffix(keys, " ")
-	if !ok && len(keys) > 1 && strings.ContainsAny(keys[len(keys)-1:], "3467") {
+	if !ok && len(keys) > 1 && s.endsWithToneDigit(keys) {
 		digits, ok = keys, true
 	}
 	return ok && digits != "" && (strings.Trim(digits, "0123456789") == "" || digits == "." || digits == ",")

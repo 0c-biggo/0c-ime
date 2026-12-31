@@ -128,8 +128,8 @@ func TestKeyboardLayoutHints(t *testing.T) {
 			t.Errorf("%s 的提示要有 %q：%q", value, want, item.ValueHints[value])
 		}
 	}
-	if !strings.Contains(item.ValueHints[LayoutETen], "Emoji 選單與中英混打") {
-		t.Errorf("倚天 41 鍵時沒有 Emoji 選單與中英混打：%q", item.ValueHints[LayoutETen])
+	if !strings.Contains(item.ValueHints[LayoutETen], "沒有 Emoji 選單") || strings.Contains(item.ValueHints[LayoutETen], "中英混打") {
+		t.Errorf("倚天 41 鍵時沒有 Emoji 選單、混打照常：%q", item.ValueHints[LayoutETen])
 	}
 }
 

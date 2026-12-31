@@ -68,7 +68,7 @@ func TestKeyboardLayoutUnknownValueKept(t *testing.T) {
 }
 
 // 倚天 41 鍵時，中英混打與 Emoji 選單（含子選項）標為停用並附原因；值保留，切回標準排列就照舊可改。
-func TestETenDisablesMixedAndEmojiItems(t *testing.T) {
+func TestETenDisablesEmojiItemsOnly(t *testing.T) {
 	s := Default()
 	s.MixedInput = true
 	s.Set("toggle-key", ToggleRight) // macOS 預設不用 Shift，開始模式另外停用（#184）；這裡只看倚天
@@ -81,7 +81,7 @@ func TestETenDisablesMixedAndEmojiItems(t *testing.T) {
 		}
 		return out
 	}
-	// 標準排列時混打起作用，只有空白鍵選字（#288）與打錯注音時提示（#300）停用；倚天時混打停用，兩者恢復。
+	// 標準排列時混打起作用，只有空白鍵選字（#288）與打錯注音時提示（#300）停用；倚天混打照常（#158），只停用 Emoji。
 	if d := disabled(s); len(d) != 2 || d["space-selects"] != mixedSpaceReason || d["zhuyin-error-hint"] != zhuyinHintMixedReason {
 		t.Fatalf("標準排列只有空白鍵選字與打錯注音時提示因混打停用：%v", d)
 	}
@@ -89,8 +89,8 @@ func TestETenDisablesMixedAndEmojiItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := disabled(s)
-	if len(d) != 3 || d["mixed-input"] != "倚天 41 鍵時關閉" || d["emoji-shortcut"] != "倚天 41 鍵時關閉" || d["emoji-equals-first"] == "" {
-		t.Fatalf("倚天停用混打與 Emoji：%v", d)
+	if len(d) != 4 || d["mixed-input"] != "" || d["emoji-shortcut"] != "倚天 41 鍵時關閉" || d["emoji-equals-first"] == "" || d["space-selects"] != mixedSpaceReason || d["zhuyin-error-hint"] != zhuyinHintMixedReason {
+		t.Fatalf("倚天只停用 Emoji，混打照常：%v", d)
 	}
 	for _, it := range s.Items() {
 		if it.Key == "mixed-input" && it.Value != "on" || it.Key == "emoji-shortcut" && it.Value != "equals" {

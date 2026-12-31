@@ -131,7 +131,7 @@ zc_session *zc_session_new(zc_personal *p, const zc_lm *lm, zc_options options) 
     s->py_toneless=options.layout>=ZC_PINYIN && options.toneless;
     s->opt.toneless=toneless_zhuyin(&options);
     s->opt.abbreviation &= s->opt.toneless;
-    s->opt.mixed_input &= options.layout==ZC_STANDARD && (!s->opt.toneless || options.mixed_with_toneless);
+    s->opt.mixed_input &= (options.layout==ZC_STANDARD || options.layout==ZC_ETEN) && (!s->opt.toneless || options.mixed_with_toneless); // 混打判斷以注音字符為準（#158）
     s->opt.fuzzy_auto &= 15;
     s->opt.fuzzy_select=(options.fuzzy_select|options.fuzzy_auto)&15;
     s->d = zc_decoder_new(p->lex,lm);
@@ -466,7 +466,7 @@ static mixed_context mixed_before(zc_session *s) {
     if (prev_start!=SIZE_MAX && s->cells[prev_start].prefix) {
         // 試讀詞頭時用獨立的暫存，不覆蓋游標右側的讀音。
         s->trial[0]=s->cells[prev_start].reading;
-        return (mixed_context){.d=s->d,.english=english_view(s),.left=s->trial,.n=1};
+        return (mixed_context){.d=s->d,.layout=s->opt.layout,.english=english_view(s),.left=s->trial,.n=1};
     }
     for (size_t i=at; i<s->cursor; ++i) s->input[i]=s->cells[i].reading;
     s->input[s->cursor]=s->cursor<s->n ? s->cells[s->cursor].reading : (zc_syllable){0};
@@ -486,7 +486,7 @@ static mixed_context mixed_before(zc_session *s) {
         }
         malformed |= separator;
     }
-    return (mixed_context){.d=s->d,.english=english_view(s),.left=s->input+at,.n=s->cursor-at,
+    return (mixed_context){.d=s->d,.layout=s->opt.layout,.english=english_view(s),.left=s->input+at,.n=s->cursor-at,
         .number_before=number,.digit_before=ascii && *prev>='0' && *prev<='9',
         .ascii_before=ascii,.malformed_number=malformed};
 }
@@ -520,7 +520,7 @@ static void restore_token_digits(zc_session *s) {
     size_t at=s->cursor-1;
     cell c=s->cells[at];
     size_t n=strlen(c.keys);
-    if (*c.literal || *c.fixed || n<2 || strspn(c.keys,"0123456789")!=n || !strchr("3467",c.keys[n-1])) return;
+    if (*c.literal || *c.fixed || n<2 || strspn(c.keys,"0123456789")!=n || !mixed_tone_digit(s->opt.layout,c.keys[n-1])) return;
     const char *prev=s->cells[at-1].literal;
     if (!*prev || prev[1]) return;
     if ((*prev|32)<'a' || (*prev|32)>'z') {
@@ -2284,7 +2284,7 @@ static bool candidates(zc_session *s, size_t at, size_t len) {
             const char *keys=s->cells[i].keys;
             if (!*keys) { bytes=0; break; }
             bytes+=strlen(keys);
-            if (mixed_keys_second(keys,len==1) ||
+            if (mixed_keys_second(s->opt.layout,keys,len==1) ||
                 (len==1 && at && *keys>='0' && *keys<='9' && digit_cell(&s->cells[at-1]))) second=true;
         }
         if (bytes) {
@@ -2355,14 +2355,14 @@ static bool mixed_menu(zc_session *s) {
             s->retyped_count=s->options-before;
         }
     }
-    zc_syllable y=mixed_spelling(s->latin,0);
+    zc_syllable y=mixed_spelling(s->opt.layout,s->latin,0);
     if (!offer_mixed(s,y.text)) return false;
     size_t n=strlen(s->latin);
-    if (n>=2 && n<=4 && strchr("3467",s->latin[n-1])) {
+    if (n>=2 && n<=4 && mixed_tone_digit(s->opt.layout,s->latin[n-1])) {
         char base[4];
         memcpy(base,s->latin,n-1);
         base[n-1]=0;
-        y=mixed_spelling(base,s->latin[n-1]);
+        y=mixed_spelling(s->opt.layout,base,s->latin[n-1]);
         if (!offer_mixed(s,y.text)) return false;
     }
     zc_english_candidate items[5];
@@ -2747,7 +2747,7 @@ static bool pick_key_symbol(zc_session *s, option o) {
     } else {
         if (!old->keys[0] || old->keys[1]!=' ' || old->keys[2]) return false;
         c.keys[0]=old->keys[0];
-        c.reading=mixed_spelling(c.keys,' ');
+        c.reading=mixed_spelling(s->opt.layout,c.keys,' ');
         c.keys[1]=' ';
     }
     if (strcmp(c.reading.text,o.word)) return false;
@@ -2778,7 +2778,7 @@ static bool choose_item(zc_session *s, size_t id) {
         s->accepted[0]=0;
         s->choice=AS_TYPED;
         if (strcmp(o.word,s->latin)) {
-            if (!strcmp(o.word,mixed_spelling(s->latin,0).text)) s->choice=PHONETIC;
+            if (!strcmp(o.word,mixed_spelling(s->opt.layout,s->latin,0).text)) s->choice=PHONETIC;
             else strcpy(s->accepted,o.word);
         }
     } else if (o.physical) {
@@ -2970,7 +2970,7 @@ static void revise_digits(zc_session *s, char k) {
     bool colon=!*s->latin && !strcmp(s->cells[s->cursor-1].literal,"：");
     if (!colon) {
         if (!*s->latin || s->latin[1] || !strchr(".,/-",*s->latin)) return;
-        if (strchr("3467",k)) {
+        if (mixed_tone_digit(s->opt.layout,k)) {
             zc_syllable y;
             size_t cut;
             bool raw;
@@ -2983,7 +2983,7 @@ static void revise_digits(zc_session *s, char k) {
     cell c=s->cells[--at];
     size_t len=strlen(c.keys);
     if (*c.literal || *c.fixed || len<2 || strspn(c.keys,"0123456789")!=len ||
-        !strchr("3467",c.keys[len-1])) return;
+        !mixed_tone_digit(s->opt.layout,c.keys[len-1])) return;
     if (at && !*s->cells[at-1].literal && (colon || *s->latin=='-' || at+1<end)) return;
     if (colon) {
         zc_erase_cell(s,end);
@@ -3123,10 +3123,16 @@ static void restore_retyped_token(zc_session *s, char k) {
     const cell *c=&s->cells[s->cursor-1];
     if (!c->retyped || *c->fixed || *c->literal) return;
     size_t n=strlen(c->keys);
-    if (!n || !strchr("3467",c->keys[n-1]) || strspn(c->keys,"abcdefghijklmnopqrstuvwxyz0123456789")!=n) return;
+    if (!n || !mixed_tone_digit(s->opt.layout,c->keys[n-1]) || strspn(c->keys,"abcdefghijklmnopqrstuvwxyz0123456789")!=n) return;
     memcpy(s->latin,c->keys,n);
     strcpy(s->latin+n,".");
     zc_erase_cell(s,s->cursor-1);
+}
+
+static bool mixed_has_tone_digit(zc_session *s) {
+    for (const char *p=s->latin; *p; ++p)
+        if (mixed_tone_digit(s->opt.layout,*p)) return true;
+    return false;
 }
 
 static void type_mixed(zc_session *s, char k) {
@@ -3136,13 +3142,13 @@ static void type_mixed(zc_session *s, char k) {
         flush_latin(s,false);
         n=0;
     }
-    if (s->choice==PHONETIC && !strchr(" 6347",k)) {
+    if (s->choice==PHONETIC && k!=' ' && !mixed_tone_digit(s->opt.layout,k)) {
         char joined[66];
         memcpy(joined,s->latin,n);
         joined[n]=k;
         joined[n+1]=0;
-        if (!*mixed_spelling(joined,0).text) {
-            cell c={.reading=mixed_spelling(s->latin,' ')};
+        if (!*mixed_spelling(s->opt.layout,joined,0).text) {
+            cell c={.reading=mixed_spelling(s->opt.layout,s->latin,' ')};
             if (*c.reading.text && n<=3) {
                 strcpy(c.keys,s->latin);
                 raw_syllable(s,c);
@@ -3155,11 +3161,11 @@ static void type_mixed(zc_session *s, char k) {
         revise_digits(s,k);
         n=strlen(s->latin);
     }
-    if (!n && strchr("3467@_",k)) {
+    if (!n && (mixed_tone_digit(s->opt.layout,k) || k=='@' || k=='_')) {
         restore_token_digits(s);
         n=strlen(s->latin);
     }
-    if (strchr(" 6347",k)) {
+    if (k==' ' || mixed_tone_digit(s->opt.layout,k)) {
         size_t split;
         zc_syllable y;
         bool raw=false;
@@ -3184,7 +3190,7 @@ static void type_mixed(zc_session *s, char k) {
             mixed_retype mode=retry_split ? RETYPE_SPLIT : RETYPE_AUTO;
             zc_syllable corrected;
             // 已判斷為原文的聲調數字不在下一鍵重試。
-            if ((result==MIXED_NO_MATCH || retry_split) && s->choice==AUTO && !strpbrk(s->latin,"6347") &&
+            if ((result==MIXED_NO_MATCH || retry_split) && s->choice==AUTO && !mixed_has_tone_digit(s) &&
                 mixed_retyped_reading(context,joined,mode,&corrected)) {
                 y=corrected;
                 retyped=true;
@@ -3216,7 +3222,7 @@ static void type_mixed(zc_session *s, char k) {
         restore_token_digits(s);
         n=strlen(s->latin);
     }
-    const char *punct=zc_punct(ZC_STANDARD,k);
+    const char *punct=zc_punct(s->opt.layout,k);
     if (punct && !(n && strchr("_^",k))) {
         bool as_typed=n && latin_text(s)==s->latin;
         bool join=n && strchr(":\\'",k) && (as_typed || zc_english_has(english_view(s),s->latin));
@@ -3890,7 +3896,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         size_t n=strlen(s->latin);
         if (!n) restore_pending(s);
         if (printable && !*zc_pending(&s->comp).text && *k!='`' && (active || *k!=' ')) {
-            if (!active && strchr("=+*%$#@|",*k)) return true;
+            if (!active && !zc_phonetic_key(s->opt.layout,*k) && strchr("=+*%$#@|",*k)) return true; // 倚天的 = 是 ㄦ，照注音鍵收（#158）
             out->handled=true;
             type_mixed(s,*k);
             return true;

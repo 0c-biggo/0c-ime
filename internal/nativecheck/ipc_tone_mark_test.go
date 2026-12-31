@@ -170,9 +170,9 @@ func TestETenLoneToneKeyPlusSpace(t *testing.T) {
 			t.Fatalf("倚天 %s＋空白應為 %s：%+v", k, want, snap)
 		}
 	}
-	// 中英混打在倚天排列下停用，設定開著也一樣有聲調符號。
+	// 中英混打在倚天排列下照常（#158），落單聲調鍵同標準排列混打，是數字。
 	s := openBox(t, sessiontest.ETen, ipcMixedInput|ipcEtenLayout)
-	if snap := s.press("3", " "); snap.Text() != "ˇ" {
+	if snap := s.press("3", " "); snap.Text() != "3 " {
 		t.Fatalf("倚天＋混打設定：%q", snap.Text())
 	}
 	s = etenSession(t)
@@ -182,7 +182,7 @@ func TestETenLoneToneKeyPlusSpace(t *testing.T) {
 }
 
 // #153：中英混打開著時，落單的聲調鍵照舊是數字（#78、#110、#134），↓ 的第一個候選仍是數字，
-// 第二個給這個鍵的聲調符號，讓混打的人也能單獨打出 ˊ。沒開混打（含倚天排列，混打在倚天下停用）
+// 第二個給這個鍵的聲調符號，讓混打的人也能單獨打出 ˊ。沒開混打
 // 還沒按空白就按 ↓ 也一樣。前後緊接著數字、英文的聲調鍵是數字或英數的一部分，不加聲調符號。
 
 func hasToneMark(items []string) bool {
