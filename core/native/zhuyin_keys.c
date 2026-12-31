@@ -16,7 +16,7 @@ zc_syllable zc_lone_key(const zc_session *s, size_t at) {
         if (zc_class_of(tone)==ZC_TONE && tone!=0x2c9)
             return (zc_syllable){.text={(char)0xcb,(char)(0x80|(tone&63))}};
     }
-    return s->opt.mixed_input ? mixed_spelling(w,' ') : (zc_syllable){0};
+    return s->opt.mixed_input ? mixed_spelling(s->opt.layout,w,' ') : (zc_syllable){0};
 }
 
 static bool left_char(const zc_session *s, size_t at, char left[5]) {
@@ -55,7 +55,7 @@ bool zc_prefer_key(zc_session *s, zc_syllable *y) {
     zc_personal *p=s->model;
     if (!p->fields[ZHUYIN_KEYS].used || s->choice!=AUTO || s->privacy || s->paused ||
         s->local_blocked || s->english || *s->accepted || !*s->latin || s->latin[1]) return false;
-    *y=mixed_spelling(s->latin,' ');
+    *y=mixed_spelling(s->opt.layout,s->latin,' ');
     char left[5], key[18];
     if (!*y->text || !left_char(s,s->cursor,left)) return false;
     make_key(key,left,y->text);
@@ -79,7 +79,7 @@ bool zc_learn_keys(zc_session *s) {
             raw[0]=*c->literal;
             decline=true;
         }
-        zc_syllable y=mixed_spelling(raw,' ');
+        zc_syllable y=mixed_spelling(s->opt.layout,raw,' ');
         if (!*y.text || !left_char(s,i,left)) continue;
         if (c->zhuyin_key && strcmp(decline ? c->reading.text : c->literal,y.text)) continue;
         make_key(key,left,y.text);

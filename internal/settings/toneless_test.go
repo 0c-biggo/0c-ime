@@ -97,7 +97,7 @@ func TestTonelessDisabledMixedInputNamesItsCause(t *testing.T) {
 // 倚天與標準排列都能開聲調選填，許氏停用，設定值保留。
 func TestTonelessByLayout(t *testing.T) {
 	for _, tc := range []struct{ layout, reason, mixedReason string }{
-		{LayoutETen, "", "倚天 41 鍵時關閉"},
+		{LayoutETen, "", "不打聲調時關閉"},
 		{LayoutHsu, "許氏排列時關閉", "許氏排列時關閉"},
 		{LayoutStandard, "", "不打聲調時關閉"},
 	} {

@@ -18,7 +18,7 @@ func TestSpaceSelectsDisabledWhileMixedInputIsActive(t *testing.T) {
 		{"混打", true, false, LayoutStandard, "off", true},
 		{"混打＋所有符號鍵打半形（聲調選填暫停，混打照常）", true, true, LayoutStandard, "all", true},
 		{"混打＋不打聲調（混打停用）", true, true, LayoutStandard, "off", false},
-		{"混打＋倚天 41 鍵（混打停用）", true, false, LayoutETen, "off", false},
+		{"混打＋倚天 41 鍵（混打照常）", true, false, LayoutETen, "off", true},
 		{"混打＋許氏（混打停用）", true, false, LayoutHsu, "off", false},
 		{"只開不打聲調", false, true, LayoutStandard, "off", false},
 	} {
@@ -28,8 +28,8 @@ func TestSpaceSelectsDisabledWhileMixedInputIsActive(t *testing.T) {
 				s.MixedInput, s.Toneless, s.KeyboardLayout, s.SpaceSelects = tc.mixed, tc.toneless, tc.layout, spaceSelects
 				s.ShiftSymbolHalfwidth, s.AllSymbolsHalfwidth = tc.width != "off", tc.width == "all"
 				name := fmt.Sprintf("%s／空白鍵選字 %v／%s", tc.name, spaceSelects, goos)
-				// 引擎的判斷（core/session 的 mixedInput）：混打開、標準排列、實際沒開聲調選填。
-				if active := s.MixedInput && s.KeyboardLayout == LayoutStandard && !s.EffectiveToneless(); active != tc.disabled {
+				// 引擎的判斷（core/session 的 mixedInput）：混打開、標準或倚天排列、實際沒開聲調選填。
+				if active := s.MixedInput && (s.KeyboardLayout == LayoutStandard || s.KeyboardLayout == LayoutETen) && !s.EffectiveToneless(); active != tc.disabled {
 					t.Fatalf("%s：表格跟引擎的混打判斷不一致", name)
 				}
 				reason := s.disabledReasonOn(goos, "space-selects")

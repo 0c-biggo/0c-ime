@@ -878,7 +878,8 @@ func (s Settings) EffectiveToneless() bool {
 }
 
 // disabledReason 回報某一項目前是否因其他設定而不起作用，以及給人讀的原因；空字串表示可用。
-// 中英混打與 = 開 Emoji 選單依標準排列設計，倚天 41 鍵時停用（#83）；許氏的聲調在字母鍵上，也停用混打，
+// 中英混打的判斷以注音字符為準，標準排列與倚天 41 鍵都能用（#158）；= 開 Emoji 選單在倚天停用（= 是 ㄦ，#83）。
+// 許氏的聲調在字母鍵上，停用混打，
 // = 不是注音鍵，Emoji 選單照舊（#183）。已儲存的值不動，切回標準排列就照舊。
 func (s Settings) disabledReason(key string) string {
 	return s.disabledReasonOn(runtime.GOOS, key)
@@ -890,7 +891,7 @@ func (s Settings) disabledReasonOn(goos, key string) string {
 	}
 	switch key {
 	case "mixed-input", "emoji-shortcut", "emoji-equals-first":
-		if s.KeyboardLayout == LayoutETen {
+		if s.KeyboardLayout == LayoutETen && key != "mixed-input" {
 			return "倚天 41 鍵時關閉"
 		}
 		if s.KeyboardLayout == LayoutHsu && key == "mixed-input" {
@@ -918,7 +919,7 @@ func (s Settings) disabledReasonOn(goos, key string) string {
 		}
 	case "space-selects":
 		// 混打實際開著時，注音打完的空白一律是空白、↓ 選字（#78），這一項開或關都沒作用（#288）。
-		// 混打本身停用（倚天、許氏、不打聲調、輸入習慣衝突）時引擎不混打，空白鍵選字照常。
+		// 混打本身停用（許氏、不打聲調、輸入習慣衝突）時引擎不混打，空白鍵選字照常。
 		if s.MixedInput && s.disabledReasonOn(goos, "mixed-input") == "" {
 			return mixedSpaceReason
 		}
@@ -932,7 +933,7 @@ func (s Settings) disabledReasonOn(goos, key string) string {
 		}
 	case "zhuyin-error-hint":
 		// 聲調選填（#150）與中英混打（#78）有自己處理沒有字的注音的方式，這一項不作用（#300）。
-		// 兩者本身停用（倚天、許氏、所有符號鍵打半形、輸入習慣衝突）時照常；聲調選填開著時混打也停用，原因寫聲調選填。
+		// 兩者本身停用（許氏、所有符號鍵打半形、輸入習慣衝突）時照常；聲調選填開著時混打也停用，原因寫聲調選填。
 		if s.Toneless && s.disabledReasonOn(goos, "toneless") == "" && !s.pinyinFamily() {
 			return "不打聲調時關閉" // 漢語拼音與小鶴雙拼不打聲調時照樣用它提示收不成音節的聲調（#324）
 		}
@@ -1231,7 +1232,7 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 	case "keyboard-layout":
 		return map[string]string{
 			LayoutStandard: "大千式，最常見的注音鍵盤。",
-			LayoutETen:     "= 是 ㄦ、' 是 ㄘ，頓號改按 \\，可補聲調分音，沒有 Emoji 選單與中英混打。",
+			LayoutETen:     "= 是 ㄦ、' 是 ㄘ，頓號改按 \\，可補聲調分音，沒有 Emoji 選單。",
 			LayoutHsu:      "只用字母鍵，聲調是 d f j s，一聲按空白；這時沒有中英混打。",
 			LayoutPinyin:   "ni3hao3 是「你好」，1–4 是四聲、5 是輕聲，ü 打 v；這時沒有中英混打。",
 			LayoutXiaohe:   "每兩鍵一個音節，nihc 是「你好」；這時沒有中英混打。",
@@ -1373,7 +1374,7 @@ type Item struct {
 	Value        string   `json:"value"` // 設定檔中的值（讀不懂的值顯示為預設值）
 	Label        string   `json:"label"`
 	Description  string   `json:"description"`
-	// Disabled：這一項目前因其他設定而不起作用（例如倚天 41 鍵時的中英混打），介面顯示為不能改，
+	// Disabled：這一項目前因其他設定而不起作用（例如倚天 41 鍵時的 Emoji 選單），介面顯示為不能改，
 	// 旁邊顯示 DisabledReason。Value 仍是設定檔中的值，條件解除後照舊生效。舊版介面忽略這兩個欄位。
 	Disabled       bool   `json:"disabled,omitempty"`
 	DisabledReason string `json:"disabled_reason,omitempty"`

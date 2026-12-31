@@ -40,8 +40,8 @@ type toneKeyPending struct {
 
 // ToneMarkKeys 回報這個設定下，沒在組字時的聲調鍵是否由輸入法處理（先留在組字區等空白）。
 // 外殼若自己判斷閒置按鍵要不要交給核心（Windows 的 TestKeyDown），依這個答案決定聲調鍵。
-func ToneMarkKeys(mixedInput, standardLayout bool) bool {
-	return !mixedInputActive(mixedInput, standardLayout)
+func ToneMarkKeys(mixedInput, mixedLayout bool) bool {
+	return !mixedInputActive(mixedInput, mixedLayout)
 }
 
 // toneKey 處理注音暫存是空的時按下的聲調鍵（空白的一聲不算）：數字照字面留在游標處；

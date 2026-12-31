@@ -188,3 +188,28 @@ func TestHsuBackspaceAfterRetype(t *testing.T) {
 		t.Fatalf("許氏改韻母後按退格應還原前一鍵的讀音，得到 %+v", snap)
 	}
 }
+
+// #158：倚天 41 鍵中英混打。判斷以注音字符為準：聲調在 1 2 3 4、= 是 ㄦ、. , 是聲母。
+func TestETenMixedInput(t *testing.T) {
+	for _, c := range []struct{ keys, want string }{
+		{"ne3hz3", "你好"},
+		{"/4", "是"},
+		{"dr1", "的"},
+		{"=4", "二"},
+		{"hello ", "hello "},
+		{"hellone3", "hello你"},
+		{"hello/4", "hello是"},
+		{"hello ne3hz3", "hello 你好"},
+		{"win10 ", "win10 "},
+		{"mp3", "mp3"},
+		{"2026 ", "2026 "},
+		{". ", ". "},
+		{"kevin87", "kevin87"},
+	} {
+		s := mixedDataBox(t, englishBoundaryData(t), ipcMixedInput|ipcEtenLayout, false, "")
+		s.typeKeys(c.keys)
+		if got := s.key(proto.KeyEnter).Commit; got != c.want {
+			t.Errorf("倚天混打 %q：%q，要 %q", c.keys, got, c.want)
+		}
+	}
+}

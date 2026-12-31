@@ -19,7 +19,7 @@ func IdleKeys(l layout.Layout, mixedInput bool, emojiShortcut string) string {
 	if l == nil {
 		l = layout.Standard
 	}
-	mixed := mixedInputActive(mixedInput, l == layout.Standard)
+	mixed := mixedInputActive(mixedInput, mixedLayout(l))
 	_, equalsPhonetic := l.Symbol('=')
 	var b strings.Builder
 	for r := rune(0x21); r <= 0x7e; r++ {

@@ -370,13 +370,13 @@ func TestOpenSessionCarriesLayout(t *testing.T) {
 	}
 }
 
-// #135、#150：標準排列開啟混打才交由混打處理聲調鍵。倚天及聲調選填會停用一般混打。
+// #135、#150、#158：標準與倚天排列開啟混打才交由混打處理聲調鍵。聲調選填會停用一般混打。
 func TestToneMarkKeysFollowMixedInputAndLayout(t *testing.T) {
 	for _, tc := range []struct {
 		flags int
 		want  string
 	}{
-		{0, "true"}, {ipcMixedInput, "false"}, {ipcEtenLayout | ipcMixedInput, "true"}, {ipcToneOptional | ipcMixedInput, "true"},
+		{0, "true"}, {ipcMixedInput, "false"}, {ipcEtenLayout | ipcMixedInput, "false"}, {ipcToneOptional | ipcMixedInput, "true"},
 	} {
 		e := newEngineIPC(t, tc.flags)
 		if got := e.info()["tone_mark_keys"]; got != tc.want {
