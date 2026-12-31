@@ -461,6 +461,29 @@ static zc_root_result choose(zc_session *s, const char *k, bool send, zc_snapsho
     return zc_turns_page(s,k) ? ZC_ROOT_MENU : ZC_ROOT_DONE;
 }
 
+static bool erased_within(const zc_session *s, unsigned ms) {
+    return s->erased_at && s->now_ms-s->erased_at<=ms;
+}
+
+static zc_root_result erase(zc_session *s, bool all) {
+    if (!all && erased_within(s,s->opt.double_backspace_ms)) {
+        s->spare_erases=s->py_n-1;
+        all=true;
+    }
+    s->py_n=all ? 0 : s->py_n-1;
+    s->py[s->py_n]=0;
+    s->erased_at=s->opt.double_backspace_ms ? s->now_ms : 0;
+    return result(list_words(s,false));
+}
+
+// 習慣一個一個刪的人會多按幾下。碼已經清掉了，每下隔 0.3 秒內就不動作，免得刪到前面打好的字。
+static bool absorb_erase(zc_session *s) {
+    if (!s->spare_erases || !erased_within(s,300)) return false;
+    --s->spare_erases;
+    s->erased_at=s->now_ms;
+    return true;
+}
+
 static zc_root_result choosing_key(zc_session *s, const char **key, zc_snapshot *out) {
     const zc_table *t=s->opt.table;
     const char *k=*key, *digit=zc_menu_digit(k);
@@ -471,11 +494,7 @@ static zc_root_result choosing_key(zc_session *s, const char **key, zc_snapshot 
         return ZC_ROOT_MENU;
     }
     if (!strcmp(k," ") || !strcmp(k,"Enter")) return result(zc_cangjie_pick(s,id));
-    if (!strcmp(k,"Backspace") || !strcmp(k,"Escape")) {
-        s->py_n=*k=='B' ? s->py_n-1 : 0;
-        s->py[s->py_n]=0;
-        return result(list_words(s,false));
-    }
+    if (!strcmp(k,"Backspace") || !strcmp(k,"Escape")) return erase(s,*k=='E');
     const char *at=digit || !k[1] ? strchr(s->keys,digit ? *digit : *k) : NULL;
     if (at) {
         id=id/size*size+(size_t)(at-s->keys);
@@ -563,12 +582,8 @@ zc_root_result zc_cangjie_key(zc_session *s, const char **key, zc_snapshot *out)
         if (s->py_n==longest) return refuse(s,out);
         return result(zc_root_append(s,*k) && list_words(s,false));
     }
-    if (!s->py_n) return ZC_ROOT_PASS;
-    if (!strcmp(k,"Backspace") || !strcmp(k,"Escape")) {
-        s->py_n=*k=='B' ? s->py_n-1 : 0;
-        s->py[s->py_n]=0;
-        return result(list_words(s,false));
-    }
+    if (!s->py_n) return !strcmp(k,"Backspace") && absorb_erase(s) ? ZC_ROOT_DONE : ZC_ROOT_PASS;
+    if (!strcmp(k,"Backspace") || !strcmp(k,"Escape")) return erase(s,*k=='E');
     if (s->options) {
         if (pick) return ZC_ROOT_MENU;
         if (digit && (!t || strchr(s->keys,*digit))) { *key=digit; return ZC_ROOT_MENU; }

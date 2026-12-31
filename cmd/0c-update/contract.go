@@ -276,6 +276,13 @@ func runningValues(info map[string]string) map[string]string {
 	case "false":
 		out["dayi-keys"] = "punctuation"
 	}
+	switch ms := info["double_backspace_ms"]; ms { // 只有靈犀字根的引擎回報
+	case "":
+	case "0":
+		out["double-backspace"] = "off"
+	default:
+		out["double-backspace"] = ms
+	}
 	switch info["cjk_latin_space"] { // #273
 	case "true":
 		out["cjk-latin-space"] = "on"

@@ -146,7 +146,7 @@ class ProductTests:
         groups = self.js("""Array.from(document.querySelectorAll('#page-candidates .card')).map((card) =>
           [card.previousElementSibling.textContent, Array.from(card.querySelectorAll('.label')).map((n) => n.textContent)])""")
         self.assertEqual([(title, set(labels) - {"候選字大小"}) for title, labels in groups], [
-            ("全部輸入法", {"選字排列", "每頁候選數", "打錯字根時提示", "依前文選字", "顯示中文補全提示", "記住常用詞", "候選窗的空白鍵", "候選方向鍵"}),
+            ("全部輸入法", {"選字排列", "每頁候選數", "打錯字根時提示", "依前文選字", "顯示中文補全提示", "記住常用詞", "連按兩次 Backspace 清除字根", "候選窗的空白鍵", "候選方向鍵"}),
             ("倉頡、速成", {"選字鍵"}),
             ("只有速成", {"空白鍵選字", "修改字詞的位置", "選字後游標移到下一個字", "按 Esc 清除整段組字",
                       "組字時的 Tab", "組字時的 ↑", "候選窗的 Tab", "候選窗的 Enter"})])

@@ -4,6 +4,7 @@ package settings
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestZigenItems(t *testing.T) {
 			t.Errorf("Keys 還有 %s", key)
 		}
 	}
-	for goos, want := range map[string]int{"linux": 35, "windows": 36, "darwin": 36} {
+	for goos, want := range map[string]int{"linux": 36, "windows": 37, "darwin": 37} {
 		items := s.itemsOn(goos)
 		if len(items) != want {
 			t.Errorf("%s 有 %d 項，應為 %d", goos, len(items), want)
@@ -137,5 +138,56 @@ func TestZigenEveryItemCanBeSaved(t *testing.T) {
 		if it.Value != want[it.Key] {
 			t.Errorf("%s 讀回 %s，存的是 %s", it.Key, it.Value, want[it.Key])
 		}
+	}
+}
+
+// 連按兩次 Backspace：預設關閉，只收選單裡的間隔。舊檔的怪值原樣留著。
+func TestZigenDoubleBackspace(t *testing.T) {
+	if v, _ := Default().Value("double-backspace"); v != "off" {
+		t.Fatalf("預設 %q", v)
+	}
+	for _, goos := range helpGOOS {
+		for _, it := range Default().itemsOn(goos) {
+			if it.Key == "double-backspace" && strings.Contains(it.Description, "多按會刪到前面的字") != (goos == "windows") {
+				t.Errorf("%s 的說明 %q", goos, it.Description)
+			}
+		}
+	}
+	path := filepath.Join(t.TempDir(), FileName)
+	for value, ms := range map[string]int{"100": 100, "130": 130, "150": 150, "170": 170, "200": 200, "off": 0} {
+		s := Default()
+		if err := s.Set("double-backspace", value); err != nil {
+			t.Fatal(err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		back, err := Load(path)
+		if v, _ := back.Value("double-backspace"); err != nil || v != value || back.DoubleBackspaceMS != ms {
+			t.Errorf("存 %s 讀回 %s（%d 毫秒）%v", value, v, back.DoubleBackspaceMS, err)
+		}
+	}
+	for _, bad := range []string{"250", "300", `"200"`, "-1", "null", "true"} {
+		if err := os.WriteFile(path, []byte(`{"schema":2,"double_backspace_ms":`+bad+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if err != nil || s.DoubleBackspaceMS != 0 {
+			t.Fatalf("%s：%d %v", bad, s.DoubleBackspaceMS, err)
+		}
+		if bad == "null" {
+			continue // JSON 的 null 等於沒有設定
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(path); !strings.Contains(string(b), `"double_backspace_ms": `+bad) {
+			t.Errorf("沒有保留 %s：%s", bad, b)
+		}
+	}
+	s := Default()
+	var se *SetError
+	if err := s.Set("double-backspace", "250"); !errors.As(err, &se) || se.Code != CodeInvalidValue {
+		t.Errorf("250：%v", err)
 	}
 }
