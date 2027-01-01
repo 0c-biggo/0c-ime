@@ -287,6 +287,7 @@ func TestStyleRulesDisableOnlyConflictingFeatures(t *testing.T) {
 }
 
 // 「倉頡參考」只有靈犀字根有；注音版的 Shift＋' 用 halfwidth-double-quote。
+// 注音版的選單不提供 classic，但設定檔裡有時照樣讀，行為等同 0c，可以和聲調選填並用。
 func TestZhuyinHasNoCangjiePunctuation(t *testing.T) {
 	if product.Zigen {
 		t.Skip("靈犀字根有這個選項")
@@ -294,5 +295,33 @@ func TestZhuyinHasNoCangjiePunctuation(t *testing.T) {
 	s := Default()
 	if err := s.Set("style-punctuation", "classic"); err == nil {
 		t.Fatal("注音版接受了 classic")
+	}
+	if err := s.ProfileAction("copy", "0c", "custom"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set("toneless", "on"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), FileName)
+	if err := Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := strings.ReplaceAll(string(b), `"punctuation": "0c"`, `"punctuation": "classic"`)
+	if stored == string(b) {
+		t.Fatal("設定檔沒有標點操作")
+	}
+	if err := os.WriteFile(path, []byte(stored), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Load(path)
+	if err != nil || s.ReadOnly() || s.ProfileRules().Punctuation != "classic" {
+		t.Fatalf("讀入 classic：%v，唯讀 %v，%q", err, s.ReadOnly(), s.ProfileRules().Punctuation)
+	}
+	if v, _ := s.Value("toneless"); v != "on" || s.disabledReason("toneless") != "" {
+		t.Fatalf("聲調選填 %q，停用原因 %q", v, s.disabledReason("toneless"))
 	}
 }
