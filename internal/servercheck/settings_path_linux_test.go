@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 真引擎先載入舊設定，再經真更新器修改；重啟後必須載入新路徑。
@@ -17,8 +18,8 @@ import (
 func TestLinuxSettingsPathMigrationAcrossEngineRestart(t *testing.T) {
 	binary := serverBinary(t)
 	home := t.TempDir()
-	updater := filepath.Join(filepath.Dir(binary), "0c-update")
-	base := filepath.Join(home, ".local", "share", "zuin")
+	updater := filepath.Join(filepath.Dir(binary), product.ID+"-update")
+	base := filepath.Join(home, product.LinuxData)
 	if err := os.MkdirAll(base, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +65,18 @@ func TestLinuxSettingsPathMigrationAcrossEngineRestart(t *testing.T) {
 				t.Fatalf("migrated=%v: runtime settings %+v", migrated, r.Info)
 			}
 		}()
+		// 靈犀字根的設定一直和個人詞庫同目錄，更新器直接改同一個檔案，不另建目錄。
+		if product.Zigen {
+			if b, err := os.ReadFile(old); err != nil || (string(b) != body) != migrated {
+				t.Fatalf("migrated=%v: %s %v", migrated, b, err)
+			}
+			for _, name := range []string{"0c", "zuin"} {
+				if _, err := os.Stat(filepath.Join(home, ".local", "share", name)); !os.IsNotExist(err) {
+					t.Fatalf("must not touch %s: %v", name, err)
+				}
+			}
+			continue
+		}
 		if b, err := os.ReadFile(old); err != nil || string(b) != body {
 			t.Fatalf("old settings changed: %s %v", b, err)
 		}

@@ -42,7 +42,7 @@ func TestIPCBackend(t *testing.T) {
 					}
 				}
 				got := frame(t, c, step.Input)
-				if !reflect.DeepEqual(comparableFrame(t, got), comparableFrame(t, step.Output)) {
+				if !reflect.DeepEqual(comparableFrame(t, got), p.productFrame(step.Output)) {
 					t.Fatalf("第 %d 筆 %s，預期 %s", i+1, got, step.Output)
 				}
 			}

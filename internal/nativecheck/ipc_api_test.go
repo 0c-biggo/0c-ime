@@ -21,6 +21,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
 	"github.com/0c-biggo/0c-ime/internal/datapack"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/vocabapi"
 	"github.com/0c-biggo/0c-ime/internal/vocabtest"
 )
@@ -31,7 +32,7 @@ type httpHost struct {
 	client           *http.Client
 }
 
-func apiDir(root string) string { return filepath.Join(root, ".local/share/zuin") }
+func apiDir(root string) string { return filepath.Join(root, product.LinuxData) }
 
 func apiPort(t *testing.T) net.Listener {
 	t.Helper()
@@ -140,6 +141,33 @@ func comparableAPI(t *testing.T, raw []byte) any {
 	return v
 }
 
+// productAPI 在靈犀字根把固定回覆裡各層的詞庫數量與上限換成字根版的。
+func productAPI(t *testing.T, raw []byte, dir string) any {
+	t.Helper()
+	if product.Zigen {
+		raw = bytes.ReplaceAll(raw, []byte("靈犀注音"), []byte(product.Name))
+	}
+	v := comparableAPI(t, raw)
+	var walk func(any)
+	walk = func(x any) {
+		switch x := x.(type) {
+		case []any:
+			for _, y := range x {
+				walk(y)
+			}
+		case map[string]any:
+			zigenVocab(t, x, filepath.Join(dir, "vocab.json"))
+			for _, y := range x {
+				walk(y)
+			}
+		}
+	}
+	if product.Zigen {
+		walk(v)
+	}
+	return v
+}
+
 func TestIPCAPIReplay(t *testing.T) {
 	data, _ := dataFixture(t)
 	h := startAPI(t, nativeHost(t), data, hostDir(t))
@@ -177,7 +205,7 @@ func TestIPCAPIReplay(t *testing.T) {
 	var store json.RawMessage
 	for i, q := range steps {
 		reply := h.call(q.path, q.body, q.code)
-		if !reflect.DeepEqual(comparableAPI(t, golden[i].Reply), comparableAPI(t, reply)) {
+		if !reflect.DeepEqual(productAPI(t, golden[i].Reply, h.dir), comparableAPI(t, reply)) {
 			t.Fatalf("第 %d 步 %s 預期 %.600s C %.600s", i, q.path, golden[i].Reply, reply)
 		}
 		if golden[i].Store != nil {
@@ -195,7 +223,7 @@ func TestIPCAPIReplay(t *testing.T) {
 		t.Fatal("API 沒有記錄使用時間")
 	}
 	v := exchange(t, h.c, ipc.Envelope{Op: "vocab", Vocab: &proto.VocabRequest{Op: "list"}}).Vocab
-	if v == nil || v.Count != 3 || len(v.Words) != 3 || v.Words[2].Text != "npm" || v.Words[2].Source != "assistant" {
+	if v == nil || v.Count != vocabCount(3) || v.Stored != 3 || len(v.Words) != 3 || v.Words[2].Text != "npm" || v.Words[2].Source != "assistant" {
 		t.Fatal(v)
 	}
 	v = exchange(t, h.c, ipc.Envelope{Op: "vocab", Vocab: &proto.VocabRequest{Op: "add", Words: []vocab.Entry{{Text: "third"}}}}).Vocab
@@ -452,7 +480,7 @@ func TestIPCAPICommands(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !reflect.DeepEqual(comparableAPI(t, res.Vocab), comparableAPI(t, want)) {
+				if !reflect.DeepEqual(comparableAPI(t, res.Vocab), productAPI(t, want, filepath.Dir(h.user))) {
 					t.Fatalf("第 %d 筆 %s 回覆 %s，預期 %s", i+1, step.Request.Op, res.Vocab, want)
 				}
 			}

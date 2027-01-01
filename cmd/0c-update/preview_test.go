@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 )
 
@@ -61,7 +63,11 @@ func TestSetPreview02IsRetired(t *testing.T) {
 // vocab、api 子指令列在用法裡，也不再因為設定檔沒打開開關而拒絕。
 func TestVocabCommandsListedAndOpen(t *testing.T) {
 	err := run(nil)
-	if err == nil || !strings.Contains(err.Error(), "|vocab|api|") {
+	commands := "|vocab|api|"
+	if product.Zigen {
+		commands = "|vocab|personal|" // 靈犀字根不列 api
+	}
+	if err == nil || !strings.Contains(err.Error(), commands) {
 		t.Fatalf("用法要列出 vocab 與 api：%v", err)
 	}
 	if runtime.GOOS != "linux" {
@@ -70,7 +76,7 @@ func TestVocabCommandsListedAndOpen(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	// 這裡只核對功能開關。沒有常駐引擎時由一次性服務回答 status。
-	exe := filepath.Join(os.Getenv("HOME"), ".local/bin/0c-server")
+	exe := filepath.Join(os.Getenv("HOME"), ".local/bin", enginedir.Executable())
 	if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ package nativecheck
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/internal/filelock"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 )
 
@@ -47,7 +49,7 @@ func runHost(t *testing.T, bin, root, data string, extra ...string) *ipcHost {
 }
 
 func newHost(t *testing.T, root, data string) *ipcHost {
-	return &ipcHost{T: t, root: root, data: data, done: make(chan struct{}), user: filepath.Join(root, ".local/share/zuin/user.json"), current: ipcName(root, "0c"), legacy: ipcName(root, "zuin")}
+	return &ipcHost{T: t, root: root, data: data, done: make(chan struct{}), user: filepath.Join(root, product.LinuxData, "user.json"), current: ipcName(root, "0c"), legacy: ipcName(root, "zuin")}
 }
 
 func (h *ipcHost) args() []string {
@@ -97,12 +99,27 @@ func (h *ipcHost) connect() {
 			t.Fatalf("服務提前結束 %v %s", h.err, h.log.String())
 		case <-time.After(10 * time.Millisecond):
 		}
-		if c, err := ipcDial(h.legacy); err == nil {
+		if c, err := ipcDial(cmp.Or(h.legacy, h.current)); err == nil {
 			h.c = c
 			return
 		}
 	}
 	t.Fatal("未能連上服務")
+}
+
+// defaultLegacy 是沒有指定 -legacy-socket 時的舊連線。靈犀字根沒有舊名稱，不開這個端點。
+func defaultLegacy(root string) string {
+	if product.Zigen {
+		return ""
+	}
+	return filepath.Join(root, "zuin/zuin.sock")
+}
+
+func (h *ipcHost) endpoints() []string {
+	if h.legacy == "" {
+		return []string{h.current}
+	}
+	return []string{h.current, h.legacy}
 }
 
 func (h *ipcHost) wait() {
@@ -115,7 +132,7 @@ func (h *ipcHost) wait() {
 	case <-time.After(10 * time.Second):
 		h.Fatal("服務未結束")
 	}
-	for _, path := range []string{h.current, h.legacy} {
+	for _, path := range h.endpoints() {
 		(&ipcProbe{T: h.T}).endpoint(path, false)
 	}
 }
@@ -146,7 +163,7 @@ func nativeHost(t *testing.T) string {
 
 func hostSettings(t *testing.T, root string, raw []byte) string {
 	t.Helper()
-	path := settings.Path(filepath.Join(root, ".local/share/zuin/user.json"))
+	path := settings.Path(filepath.Join(root, product.LinuxData, "user.json"))
 	if raw != nil {
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
@@ -207,7 +224,7 @@ func TestIPCHostLifecycle(t *testing.T) {
 		t.Fatal("檢查資料包不應建立個人檔案或端點", files, err)
 	}
 	h := &ipcHost{T: t, root: root, done: make(chan struct{}),
-		current: filepath.Join(root, "0c/0c.sock"), legacy: filepath.Join(root, "zuin/zuin.sock")}
+		current: filepath.Join(root, product.LinuxRuntime), legacy: defaultLegacy(root)}
 	args := []string{"-data=" + data, "-idle-exit=500ms"}
 	if runtime.GOOS == "windows" {
 		// 預設名稱含登入者 SID，測試不接觸桌面正在使用的管道。
@@ -215,8 +232,11 @@ func TestIPCHostLifecycle(t *testing.T) {
 		args = append(args, "-socket", h.current, "-legacy-socket", h.legacy)
 	}
 	h.start(nativeHost(t), args...)
+	if _, err := os.Lstat(filepath.Join(root, "zuin")); product.Zigen && !os.IsNotExist(err) {
+		t.Fatal("靈犀字根不應建立靈犀注音的連線目錄", err)
+	}
 	// 只連得上其中一個端點時，新啟動的程序也應讓位。
-	for _, path := range []string{h.current, h.legacy} {
+	for _, path := range h.endpoints() {
 		check("-socket", path, "-data", filepath.Join(root, "absent"))
 	}
 	select {
@@ -297,7 +317,12 @@ func TestIPCHostSettings(t *testing.T) {
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
-			profile, ok := golden.Profiles[name]
+			// 還沒有設定檔時，靈犀注音選「0c」輸入習慣；靈犀字根沒有輸入習慣，和空設定檔一樣用 legacy。
+			recorded := name
+			if product.Zigen && name == "missing" {
+				recorded = "legacy"
+			}
+			profile, ok := golden.Profiles[recorded]
 			if !ok {
 				t.Fatalf("缺少設定案例 %s", name)
 			}
@@ -322,6 +347,12 @@ func TestIPCHostSettings(t *testing.T) {
 						delete(actual, key)
 					}
 				}
+				if info, ok := want["info"].(map[string]any); ok && product.Zigen {
+					info = maps.Clone(info) // 子測試共用同一份預期值
+					want["info"] = info
+					actual, _ := got["info"].(map[string]any)
+					zigenInfo(t, info, actual)
+				}
 				if !reflect.DeepEqual(want, got) {
 					expected, _ := json.Marshal(want)
 					t.Fatalf("第 %d 筆 %s %+v\n預期 %s\nC %s", count, env.Op, env.Req, expected, raw)
@@ -335,7 +366,7 @@ func TestIPCHostSettings(t *testing.T) {
 			}
 			compare(ipc.Envelope{Op: "open"}, map[string]any{"ok": true, "info": opened, "session": json.Number("1")})
 			snapshots := golden.Keys[profile.Keys]
-			if platform, ok := golden.Keys[runtime.GOOS+"-"+name]; ok {
+			if platform, ok := golden.Keys[runtime.GOOS+"-"+recorded]; ok {
 				snapshots = platform
 			}
 			keys := []string{"j", "i", "3", "Down", "Right", "Tab", "Escape", "Enter", "ShiftSpace", "A", "Enter", ""}
@@ -461,7 +492,10 @@ func TestIPCHostPaths(t *testing.T) {
 			want := "legacy"
 			switch name {
 			case "legacy":
-				want = "mcbopomofo"
+				// 靈犀字根從一開始就有自己的目錄，不讀靈犀注音的設定。
+				if !product.Zigen {
+					want = "mcbopomofo"
+				}
 			case "new":
 				hostSettings(t, root, profileData(t, "microsoft"))
 				want = "microsoft"

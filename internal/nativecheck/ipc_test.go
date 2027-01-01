@@ -24,6 +24,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/userlock"
 )
 
@@ -160,6 +161,16 @@ func comparableFrame(t *testing.T, raw json.RawMessage) map[string]any {
 	return r
 }
 
+// productFrame 在靈犀字根把固定回覆裡的詞庫數量與上限換成字根版的。
+func (p *ipcProbe) productFrame(raw json.RawMessage) map[string]any {
+	p.Helper()
+	want := comparableFrame(p.T, raw)
+	if v, ok := want["vocab"].(map[string]any); ok && product.Zigen {
+		zigenVocab(p.T, v, filepath.Join(filepath.Dir(p.user), "vocab.json"))
+	}
+	return want
+}
+
 func (p *ipcProbe) compare(flags int) func(ipc.Envelope) ipc.Reply {
 	return p.compareWith(flags, nil)
 }
@@ -178,7 +189,11 @@ func (p *ipcProbe) compareWith(flags int, check func(ipc.Envelope, ipc.Reply)) f
 		p.Helper()
 		count++
 		a, b := p.want.reply(env), frame(p.T, conn, env)
-		want, got := comparableFrame(p.T, a), comparableFrame(p.T, b)
+		want, got := p.productFrame(a), comparableFrame(p.T, b)
+		if info, ok := want["info"].(map[string]any); ok && product.Zigen {
+			actual, _ := got["info"].(map[string]any)
+			zigenInfo(p.T, info, actual)
+		}
 		if !reflect.DeepEqual(want, got) {
 			a, _ := json.Marshal(want)
 			b, _ := json.Marshal(got)
@@ -791,7 +806,7 @@ func TestIPCVocab(t *testing.T) {
 			ask(proto.VocabRequest{Op: "list", Offset: 1, Limit: 2})
 			if scenario == "over" {
 				last := ask(proto.VocabRequest{Op: "list", Offset: 9999, Limit: 1001})
-				if status.Count != 10000 || status.Stored != 10002 || status.Limit != 10000 || len(status.Notes) != 2 || last.Total != 10000 || len(last.Words) != 1 || last.Words[0].Text != "w9999" {
+				if status.Count != vocabCount(10000) || status.Stored != 10002 || status.Limit != vocabLimit() || len(status.Notes) != 2 || last.Total != 10000 || len(last.Words) != 1 || last.Words[0].Text != "w9999" {
 					t.Fatalf("超量詞庫 %+v %+v", status, last)
 				}
 			}

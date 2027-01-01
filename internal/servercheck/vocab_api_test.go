@@ -20,6 +20,7 @@ import (
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/vocab"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 	"github.com/0c-biggo/0c-ime/internal/vocabapi"
 )
@@ -349,6 +350,8 @@ func TestVocabRemoveRewritesUserStoreWithoutTyping(t *testing.T) {
 			t.Fatalf("%s 提交後 user.json 要有這個詞的使用紀錄：%v %s", via, err, b)
 		}
 
+		before, _ := os.ReadFile(user)
+
 		// 重啟後只刪詞，不打字就結束（SIGTERM）。
 		server, c = start()
 		if via == "api" {
@@ -359,6 +362,17 @@ func TestVocabRemoveRewritesUserStoreWithoutTyping(t *testing.T) {
 			ipcVocab(c, proto.VocabRequest{Op: proto.VocabRemove, Texts: []string{"麻婆"}})
 		}
 		stop(server, c)
+		// 靈犀字根的自訂詞只改 vocab.json，不動學習紀錄。
+		if product.Zigen {
+			if b, err := os.ReadFile(user); err != nil || !bytes.Equal(b, before) {
+				t.Fatalf("%s 刪詞不應改動 user.json：%v %s", via, err, b)
+			}
+			var v struct{ Words []vocab.Word }
+			if b, err := os.ReadFile(filepath.Join(dir, "vocab.json")); err != nil || json.Unmarshal(b, &v) != nil || len(v.Words) != 0 {
+				t.Fatalf("%s 刪詞後 vocab.json 不應留下詞條：%v %s", via, err, b)
+			}
+			continue
+		}
 		if b, err := os.ReadFile(user); err != nil || bytes.Contains(b, []byte(`麻婆"`)) {
 			t.Fatalf("%s 刪詞後 user.json 要重寫、不留指向它的學習資料：%v %s", via, err, b)
 		}

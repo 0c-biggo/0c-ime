@@ -97,7 +97,7 @@ func TestDataPackDirAfterPersonalUninstall(t *testing.T) {
 func TestVocabOfflineDoesNotReplayUncertainWrite(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	exe := filepath.Join(home, ".local/bin/0c-server")
+	exe := filepath.Join(home, ".local/bin", enginedir.Executable())
 	writeExe(t, exe)
 	for _, end := range []string{"exit 1", "echo '{'", "echo '{\"vocab\":{}}'"} {
 		const prefix = "#!/bin/sh\ncat >/dev/null\necho attempt >>\"$HOME/attempts\"\n"

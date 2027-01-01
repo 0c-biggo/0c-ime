@@ -3,11 +3,14 @@
 package servercheck
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 )
 
@@ -27,15 +30,32 @@ func TestPinyinCandidateSpaceInServer(t *testing.T) {
 						t.Fatalf("%s=%s: %v", key, value, err)
 					}
 				}
-				set("selection", "statistical")
-				set("keyboard-layout", layout)
-				set("toneless", "on")
-				set("shift-symbol-halfwidth", "all")
+				if product.Zigen {
+					// 靈犀字根的設定程式不列注音鍵盤，引擎仍認得這些欄位。
+					s.Selection, s.KeyboardLayout, s.Toneless = "statistical", layout, true
+					s.ShiftSymbolHalfwidth, s.AllSymbolsHalfwidth = true, true
+				} else {
+					set("selection", "statistical")
+					set("keyboard-layout", layout)
+					set("toneless", "on")
+					set("shift-symbol-halfwidth", "all")
+				}
 				if action == "select" {
 					set("style-candidate-space", action)
 				}
-				if err := settings.Save(filepath.Join(dir, settings.FileName), s); err != nil {
+				path := filepath.Join(dir, settings.FileName)
+				if err := settings.Save(path, s); err != nil {
 					t.Fatal(err)
+				}
+				if product.Zigen {
+					// 聲調選填另外存在輸入習慣裡，以輸入習慣的值為準。
+					raw, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, bytes.ReplaceAll(raw, []byte(`"toneless": "off"`), []byte(`"toneless": "on"`)), 0600); err != nil {
+						t.Fatal(err)
+					}
 				}
 				sock := filepath.Join(dir, "p.sock")
 				startServer(t, serverBinary(t), "-data", toyData, "-user", filepath.Join(dir, "user.json"), "-socket", sock, "-legacy-socket", "")

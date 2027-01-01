@@ -99,7 +99,7 @@ func TestVocabOverIPCPersistsAndRespectsGate(t *testing.T) {
 
 	run(false, func(call func(ipc.Envelope) ipc.Reply) {
 		r := call(ipc.Envelope{Op: ipc.OpVocab, Vocab: add})
-		if !r.OK || r.Vocab == nil || !r.Vocab.OK || r.Vocab.Count != 1 {
+		if !r.OK || r.Vocab == nil || !r.Vocab.OK || r.Vocab.Count != wordCount(1) || r.Vocab.Stored != 1 {
 			t.Fatalf("%+v", r)
 		}
 		if _, err := os.Stat(vocabPath); err != nil {
@@ -119,7 +119,7 @@ func TestVocabOverIPCPersistsAndRespectsGate(t *testing.T) {
 		}
 		// #146：英文詞經 IPC 新增，立即存檔。
 		en := call(ipc.Envelope{Op: ipc.OpVocab, Vocab: &proto.VocabRequest{Op: proto.VocabAdd, Words: []vocab.Entry{{Text: "ls"}}}})
-		if !en.OK || en.Vocab == nil || !en.Vocab.OK || en.Vocab.Count != 2 {
+		if !en.OK || en.Vocab == nil || !en.Vocab.OK || en.Vocab.Count != wordCount(2) || en.Vocab.Stored != 2 {
 			t.Fatalf("%+v", en)
 		}
 	})
@@ -128,7 +128,7 @@ func TestVocabOverIPCPersistsAndRespectsGate(t *testing.T) {
 		if !l.OK || l.Vocab == nil || l.Vocab.Total != 1 || !l.Vocab.Words[0].English() {
 			t.Fatalf("重啟後英文詞還在：%+v", l)
 		}
-		if r := call(ipc.Envelope{Op: ipc.OpVocab, Vocab: &proto.VocabRequest{Op: proto.VocabRemove, Texts: []string{"ls"}}}); !r.OK || r.Vocab.Count != 1 {
+		if r := call(ipc.Envelope{Op: ipc.OpVocab, Vocab: &proto.VocabRequest{Op: proto.VocabRemove, Texts: []string{"ls"}}}); !r.OK || r.Vocab.Count != wordCount(1) || r.Vocab.Stored != 1 {
 			t.Fatalf("%+v", r)
 		}
 	})

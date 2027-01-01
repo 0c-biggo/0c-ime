@@ -107,6 +107,14 @@ func nativeVocabHome(t *testing.T) string {
 	return base
 }
 
+// nativeWordCount 是引擎加入 n 個自訂詞後應回報的 count。靈犀字根只計片語，自訂詞不計入。
+func nativeWordCount(n int) int {
+	if product.Zigen {
+		return 0
+	}
+	return n
+}
+
 func TestVocabOffline(t *testing.T) {
 	base := nativeVocabHome(t)
 	var buf bytes.Buffer
@@ -129,7 +137,7 @@ func TestVocabOffline(t *testing.T) {
 	if !strings.Contains(buf.String(), "陳怡君\tㄔㄣˊ ㄧˊ ㄐㄩㄣ") {
 		t.Fatal(buf.String())
 	}
-	if r, err := vocabDo(noEngine, base, proto.VocabRequest{Op: proto.VocabAdd, Words: []vocab.Entry{{Text: "世傑", Readings: []string{"ㄕˋ ㄐㄧㄝˊ"}}}}); err != nil || !r.OK || r.Count != 2 {
+	if r, err := vocabDo(noEngine, base, proto.VocabRequest{Op: proto.VocabAdd, Words: []vocab.Entry{{Text: "世傑", Readings: []string{"ㄕˋ ㄐㄧㄝˊ"}}}}); err != nil || !r.OK || r.Count != nativeWordCount(2) || r.Stored != 2 {
 		t.Fatalf("離線加詞：%+v %v", r, err)
 	}
 	if r, _ := vocabDo(noEngine, base, proto.VocabRequest{Op: proto.VocabList}); r.Total != 2 {
@@ -179,7 +187,7 @@ func TestVocabOfflineEnglish(t *testing.T) {
 	base := nativeVocabHome(t)
 	got, _ := addArgs([]string{"ls", "陳怡君", "ㄔㄣˊ ㄧˊ ㄐㄩㄣ", "kubectl"})
 	r, err := vocabDo(noEngine, base, proto.VocabRequest{Op: proto.VocabAdd, Words: got})
-	if err != nil || !r.OK || r.Count != 3 {
+	if err != nil || !r.OK || r.Count != nativeWordCount(3) || r.Stored != 3 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	r, _ = vocabDo(noEngine, base, proto.VocabRequest{Op: proto.VocabList})
@@ -188,7 +196,7 @@ func TestVocabOfflineEnglish(t *testing.T) {
 	if !strings.Contains(buf.String(), "ls\t（英文）\n") || !strings.Contains(buf.String(), "kubectl\t（英文）\n") {
 		t.Fatal(buf.String())
 	}
-	if r, err := vocabDo(noEngine, base, proto.VocabRequest{Op: proto.VocabRemove, Texts: []string{"ls"}}); err != nil || !r.OK || r.Count != 2 {
+	if r, err := vocabDo(noEngine, base, proto.VocabRequest{Op: proto.VocabRemove, Texts: []string{"ls"}}); err != nil || !r.OK || r.Count != nativeWordCount(2) || r.Stored != 2 {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
@@ -260,6 +268,7 @@ func TestVocabOfflineReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	var times []string
+	phrases := 0
 	check := func(op string, got, want []byte) {
 		t.Helper()
 		var a, b any
@@ -269,6 +278,10 @@ func TestVocabOfflineReference(t *testing.T) {
 		expected := strings.NewReplacer(times...).Replace(string(want))
 		if err := json.Unmarshal([]byte(expected), &b); err != nil {
 			t.Fatal(err)
+		}
+		// 靈犀字根只計片語，上限也是片語的；存檔沒有 limit，不受影響。
+		if m, ok := b.(map[string]any); ok && product.Zigen && m["limit"] != nil {
+			m["count"], m["limit"] = float64(phrases), float64(vocab.MaxPhrases)
 		}
 		if !reflect.DeepEqual(a, b) {
 			t.Fatalf("%s 得到 %s，預期 %s", op, got, expected)
@@ -306,6 +319,9 @@ func TestVocabOfflineReference(t *testing.T) {
 				t.Fatalf("%s: 缺批次時間", req.Op)
 			}
 			times = append(times, fmt.Sprintf(`"@time%d"`, got.Batch.ID), strconv.FormatInt(got.Batch.Time, 10))
+		}
+		if req.Op == proto.VocabPhraseAdd {
+			phrases += len(req.Texts)
 		}
 		reply, err := json.Marshal(got)
 		if err != nil {
