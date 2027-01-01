@@ -1348,9 +1348,11 @@ func (s *Session) digitWord(raw string, tone rune) bool {
 // 一樣接空白出一聲的字（標準排列 . ㄡ 歐，. 5. tk 是歐洲車），要標點按 Enter，出字後 ↓ 第二個候選是原按鍵。緊接在字面的英文字、
 // 數字或半形標點後面（Tab 補完的 hello 後打的句點、3. 1, 的編號）照舊是標點。韻母只有標準排列的 . , 比照：; ㄤ（骯）、/ ㄥ（鞥）是罕用字，
 // 「A / B」「a ; b」與程式碼常見；- ㄦ 是條列（「- 我」）。字典裡沒有這個一聲字時（, 在內附字典沒有 ㄝ）照舊是標點。
-// 聲母在標點鍵上的排列（倚天 41 鍵 . ㄔ、, ㄓ、; ㄗ、/ ㄕ、' ㄘ，#170 後續）比照辦理，但一聲要是常用字
-// （mixedUnknownWordFloor）：.␣ 吃、,␣ 之、;␣ 資照位置組字，. f84 是吃飯、; lez4 是資料，不是「. 范」「; 廖」；
-// / ㄕ 一聲的詩、' ㄘ 一聲的疵不到門檻，照舊是標點，除法與引號不受影響。
+// 聲母在標點鍵上的排列（倚天 41 鍵 . ㄔ、, ㄓ、; ㄗ、/ ㄕ、' ㄘ，#170 後續）比照辦理：未按 Shift 時
+// 這些鍵是聲母，標點靠 Shift 取得，取得方式不變；空白是一聲鍵（之是 ㄓ 加空白），不拿空白當標點分界。
+// 入格看注音身分不看詞頻：字典有這個一聲讀音就入格（.␣ 吃、,␣ 之、;␣ 資、/␣ 詩、'␣ 疵），
+// . f84 是吃飯、; lez4 是資料，不是「. 范」「; 廖」；選哪個字由解碼依前後文權重決定，跟其他聲母鍵一樣。
+// 代價：「A / B」兩邊留空白的斜線會組出詩，要字面斜線按 Enter，或出字後 ↓ 選原按鍵。
 func (s *Session) punctKeyWord(raw string) bool {
 	if len(raw) != 1 {
 		return false
@@ -1368,9 +1370,8 @@ func (s *Session) punctKeyWord(raw string) bool {
 		if unicode.IsLetter(rune(raw[0])) || unicode.IsDigit(rune(raw[0])) {
 			return false
 		}
-		done, ok := s.mixedReading(raw, zhuyin.Tone1)
-		if !ok || s.mixedSyllableScore(done) < mixedUnknownWordFloor {
-			return false
+		if _, ok := s.mixedReading(raw, zhuyin.Tone1); !ok {
+			return false // 字典沒有這個一聲讀音（或接不上前文的詞）才照字面
 		}
 	default:
 		return false

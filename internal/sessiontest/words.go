@@ -62,8 +62,8 @@ func ETen() (*lexicon.Mem, *lm.Mem) {
 	return lex, sys
 }
 
-// ETenMixed 是 #170 後續四例的詞庫：標點聲母一聲（吃、資、之）、檔案展示、x264 的無，
-// 詩與疵的機率刻意低於常用門檻，/ 與 ' 照舊是標點。
+// ETenMixed 是 #170 後續四例的詞庫：標點聲母一聲（吃、資、之、詩、疵）、檔案展示、x264 的無，
+// 之後接一、意的前後文案例（之一、之意）。詩與疵的機率刻意壓低，證明入格不看詞頻、只看注音身分。
 func ETenMixed() (*lexicon.Mem, *lm.Mem) {
 	lex, sys := lexicon.NewMem(), lm.NewMem()
 	for _, e := range []struct {
@@ -76,6 +76,7 @@ func ETenMixed() (*lexicon.Mem, *lm.Mem) {
 		{"展", "ㄓㄢˇ", 3e-4}, {"示", "ㄕˋ", 5e-4}, {"展示", "ㄓㄢˇ ㄕˋ", 8e-4},
 		{"無", "ㄨˊ", 1e-3}, {"之", "ㄓ", 1e-3}, {"詩", "ㄕ", 2e-5}, {"疵", "ㄘ", 1e-6},
 		{"是", "ㄕˋ", 1e-2}, {"我", "ㄨㄛˇ", 1e-2},
+		{"一", "ㄧ", 5e-3}, {"意", "ㄧˋ", 2e-3}, {"之一", "ㄓ ㄧ", 1e-3}, {"之意", "ㄓ ㄧˋ", 8e-4},
 	} {
 		lex.Add(lexicon.Entry{Surface: e.w, Reading: zhuyin.ParseReading(e.r), PRW: 1})
 		sys.SetUni(e.w, e.p)

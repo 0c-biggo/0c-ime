@@ -51,8 +51,10 @@ func TestETenMixedPunctInitialAndAlnum(t *testing.T) {
 		{". ", "吃"},
 		{", ", "之"},
 		{"; ", "資"},
-		{"/ ", "/ "},
-		{"' ", "' "},
+		{"/ ", "詩"},
+		{"' ", "疵"},
+		{", e ", "之一"},
+		{", e4", "之意"},
 		{"04,10", "04,10"},
 	} {
 		s := openProbe(t, sessiontest.ETenMixed, "s\t1\t2")

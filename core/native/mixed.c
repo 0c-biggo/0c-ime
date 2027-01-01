@@ -525,12 +525,12 @@ mixed_tone_result mixed_tone(mixed_context ctx, const char *raw, char tone, mixe
             if (ctx.digit_before && n==1 && alpha && reading(ctx,raw,tone,out) && score(ctx,*out)<1e-4) return MIXED_KEEP;
             if (n==1 && (*raw|32)=='a' && word(ctx,raw)) return MIXED_KEEP;
             if (!alpha && !ctx.n) {
-                // 標點注音鍵一聲：標準排列 . ㄡ、, ㄝ 韻母照舊；聲母在標點鍵上的排列（倚天 . ㄔ、, ㄓ、; ㄗ）
-                // 一聲是常用字時也組字（. f84 吃飯、; lez4 資料），/ ㄕ 詩、' ㄘ 疵不到門檻照舊是標點（#170 後續）。
+                // 標點注音鍵一聲：標準排列 . ㄡ、, ㄝ 韻母照舊；聲母在標點鍵上的排列（倚天 . ㄔ、, ㄓ、; ㄗ、/ ㄕ、' ㄘ）
+                // 入格看注音身分不看詞頻，字典有這個一聲讀音就組字（. f84 吃飯、; lez4 資料、/ 詩、' 疵，#170 後續）；
+                // 未按 Shift 時這些鍵是聲母，標點靠 Shift 取得，空白是一聲鍵，不拿空白當標點分界。
                 bool punct=n==1 && !ctx.ascii_before &&
                     ((strchr(".,",*raw) && slot(ctx.layout,*raw)==ZC_FINAL) ||
-                     (slot(ctx.layout,*raw)==ZC_INITIAL && !letter(*raw) && !digit(*raw) &&
-                      score(ctx,mixed_spelling(ctx.layout,raw,' '))>=1e-4));
+                     (slot(ctx.layout,*raw)==ZC_INITIAL && !letter(*raw) && !digit(*raw)));
                 zc_syllable first=mixed_spelling(ctx.layout,raw,' ');
                 bool digit_word=false;
                 if ((digits || punct) && !ctx.number_before && ordered(ctx.layout,raw)) {
