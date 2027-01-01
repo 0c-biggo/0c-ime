@@ -25,7 +25,7 @@ func TestZigenItems(t *testing.T) {
 			t.Errorf("Keys 還有 %s", key)
 		}
 	}
-	for goos, want := range map[string]int{"linux": 36, "windows": 37, "darwin": 37} {
+	for goos, want := range map[string]int{"linux": 37, "windows": 38, "darwin": 38} {
 		items := s.itemsOn(goos)
 		if len(items) != want {
 			t.Errorf("%s 有 %d 項，應為 %d", goos, len(items), want)
@@ -189,5 +189,29 @@ func TestZigenDoubleBackspace(t *testing.T) {
 	var se *SetError
 	if err := s.Set("double-backspace", "250"); !errors.As(err, &se) || se.Code != CodeInvalidValue {
 		t.Errorf("250：%v", err)
+	}
+}
+
+// 「打錯字根時自動送出猜測的字」預設關，讀不懂的值當關閉，存檔時保留原文。
+func TestZigenGuessAutoCommit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	for _, c := range []struct{ raw, want string }{{"true", "on"}, {"false", "off"}, {`"on"`, "off"}, {"1", "off"}} {
+		if err := os.WriteFile(path, []byte(`{"schema":1,"guess_auto_commit":`+c.raw+`}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if got, _ := s.Value("guess-auto-commit"); err != nil || got != c.want {
+			t.Fatalf("%s 讀成 %q %v", c.raw, got, err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(path); !strings.Contains(string(b), `"guess_auto_commit": `+c.raw) {
+			t.Errorf("存檔後沒有保留 %s：%s", c.raw, b)
+		}
+	}
+	s := Default()
+	if got, _ := s.Value("guess-auto-commit"); got != "off" {
+		t.Errorf("預設 %q", got)
 	}
 }

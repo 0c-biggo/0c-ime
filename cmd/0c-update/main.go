@@ -110,6 +110,8 @@ func listSettings(w io.Writer, r settings.Report, path string) {
 		fmt.Fprintf(w, "dayi-keys=%s（大易沒在打字時的 ' [ ] - \\ `：punctuation 打 ，。？、；：；address 打 號路街鄉鎮巷）\n", dayiKeys)
 		erase, _ := s.Value("double-backspace")
 		fmt.Fprintf(w, "double-backspace=%s（打字根時連按兩次 Backspace 清掉整個碼：off 關閉；100、130、150、170 或 200 是兩次之間最多隔幾毫秒；速成不適用）\n", erase)
+		guess, _ := s.Value("guess-auto-commit")
+		fmt.Fprintf(w, "guess-auto-commit=%s（打錯字根、列出猜測後，打下一個字就送出反白的字；on 時碼打滿沒有字就直接列出猜測；速成不適用）\n", guess)
 	}
 	cjkSpace, _ := s.Value("cjk-latin-space")
 	fmt.Fprintf(w, "cjk-latin-space=%s（自動加空格：off 不補；on 送出時在中文字和英文字母相連處補半形空格，例如「用Python寫」送出「用 Python 寫」，數字旁不補；all 數字旁也補，例如「第2版」送出「第 2 版」、「有50%%的人」送出「有 50%% 的人」。已有空格與標點旁不補，也不跟前面已送出的字補；數字要在組字裡打才補得到；「我的片語」照原樣送出）\n", cjkSpace)

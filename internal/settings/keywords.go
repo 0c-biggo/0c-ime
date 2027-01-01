@@ -78,6 +78,8 @@ func keywords(key string) []string {
 		return []string{"地址鍵", "標點", "號路街鄉鎮巷", "引號", "中括號"}
 	case "double-backspace":
 		return []string{"退格", "倒退", "刪除", "清空", "重打"}
+	case "guess-auto-commit":
+		return []string{"猜測", "錯碼", "自動選字", "打錯"}
 	case "cjk-latin-space":
 		return []string{"空白", "間距", "排版", "盤古"}
 	case "zhuyin-error-hint":

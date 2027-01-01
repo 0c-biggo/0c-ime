@@ -283,6 +283,12 @@ func runningValues(info map[string]string) map[string]string {
 	default:
 		out["double-backspace"] = ms
 	}
+	switch info["guess_auto_commit"] {
+	case "true":
+		out["guess-auto-commit"] = "on"
+	case "false":
+		out["guess-auto-commit"] = "off"
+	}
 	switch info["cjk_latin_space"] { // #273
 	case "true":
 		out["cjk-latin-space"] = "on"

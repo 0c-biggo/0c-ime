@@ -167,6 +167,7 @@ struct zc_session {
     uint64_t now_ms; // 這次請求的時間（zc_request.at_ms）
     uint64_t erased_at; // 上一次用 Backspace 刪字根的時間，中間有別的操作就歸零
     size_t spare_erases; // 連按清掉整個碼時多清了幾個字根，接著連按的 Backspace 最多這麼多次不動作
+    bool root_after_guess; // 正在打的碼接在自動送出的猜測後面
     bool root_choosing; // 按過空白，正在同碼的字裡選
     bool root_quick; // 列出的是行列的簡碼
     zc_syllable root_recalled; // 用 * 查到的字的碼，字送出後提示

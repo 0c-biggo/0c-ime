@@ -155,6 +155,7 @@ static bool input_info(const zc_options *o, zc_ipc_info *out) {
 #ifdef ZC_PRODUCT_ZIGEN
         zc_ipc_info_set(out,"dayi_address",boolean(o->dayi_address)) &&
         zc_ipc_info_set(out,"double_backspace_ms",erase) &&
+        zc_ipc_info_set(out,"guess_auto_commit",boolean(o->guess_auto_commit)) &&
 #endif
         zc_ipc_info_set(out,"cjk_latin_space",boolean(o->cjk_latin_space)) &&
         zc_ipc_info_set(out,"cjk_digit_space",boolean(o->cjk_digit_space)) &&
