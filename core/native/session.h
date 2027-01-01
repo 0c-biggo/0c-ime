@@ -28,7 +28,7 @@ typedef struct {
 // 對應 core/inputstyle.Rules。全零沿用未指定輸入樣式的行為。
 typedef struct {
     unsigned version;
-    enum { ZC_PUNCT_DEFAULT, ZC_PUNCT_MS, ZC_PUNCT_STANDARD, ZC_PUNCT_CHEWING } punctuation;
+    enum { ZC_PUNCT_DEFAULT, ZC_PUNCT_MS, ZC_PUNCT_STANDARD, ZC_PUNCT_CHEWING, ZC_PUNCT_CLASSIC } punctuation;
     enum { ZC_SHIFT_DISABLED, ZC_SHIFT_WIDTH, ZC_SHIFT_SPACE, ZC_SHIFT_SINGLE } shift_space;
     enum { ZC_LETTER_INLINE, ZC_LETTER_COMMIT, ZC_LETTER_LOWER } shift_letter;
     enum { ZC_TAB_DEFAULT, ZC_TAB_CYCLE, ZC_TAB_SEGMENT } tab;
@@ -57,6 +57,7 @@ typedef struct {
     bool error_hint, english_autocomplete, caps_lock_english, no_learning;
     bool shift_symbol_halfwidth, all_symbols_halfwidth, ctrl_punct;
     bool halfwidth_backslash, halfwidth_underscore, halfwidth_double_quote; // 只有指定的鍵照鍵帽打半形（#145）
+    bool title_marks; // Shift＋, 和 Shift＋. 打《》，只由 zc_root_options 設定
     bool disable_emoji, hide_equals; // 預設等號開啟 Emoji，第一項可選回等號
     bool mixed_input, vocab_keys; // vocab_keys 對應 Preview02 的組字加詞與反悔鍵
     const zc_english *dictionary;

@@ -3018,7 +3018,7 @@ static bool menu_key(zc_session *s, const char *k) {
             return zc_open_palette(s,false,s->cursor,0);
         }
         if ((s->menu_kind==PALETTE_MENU && !strcmp(k,"=")) ||
-            (s->menu_kind==SYMBOL_MENU && s->opt.style.punctuation==ZC_PUNCT_DEFAULT && !s->menu[0].length && !strcmp(k,"`"))) {
+            (s->menu_kind==SYMBOL_MENU && (s->opt.style.punctuation==ZC_PUNCT_DEFAULT || s->opt.style.punctuation==ZC_PUNCT_CLASSIC) && !s->menu[0].length && !strcmp(k,"`"))) {
             zc_close_menu(s);
             flush_latin(s,false);
             if (!flush_pending(s)) return false;
@@ -3455,6 +3455,12 @@ static bool mark_key(zc_session *s, const char *k, zc_snapshot *out, bool *used)
     return true;
 }
 
+static const char *punct_of(const zc_session *s, char key) {
+    if (s->opt.title_marks && key=='<') return "《";
+    if (s->opt.title_marks && key=='>') return "》";
+    return zc_punct(s->opt.layout,key);
+}
+
 // 組字中保留被寬度設定替換掉的按鍵，↓ 可換回原標點或鍵帽字元。
 // 1 已處理，0 交給後續按鍵流程，-1 為記憶體不足。
 static int width_key(zc_session *s, char key, const char *punct, zc_snapshot *out) {
@@ -3861,7 +3867,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
     }
     if (s->opt.style.version) {
         if (zc_keycap_halfwidth(&s->opt,*k) && !s->english && !s->full_width && !s->symbol_prefix && !s->options && !k[1]) {
-            const char *p=zc_punct(s->opt.layout,*k);
+            const char *p=punct_of(s,*k);
             int handled=p ? width_key(s,*k,p,out) : 0;
             if (handled) return handled>0;
         }
@@ -3985,7 +3991,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
     // 非 ASCII 按鍵不交給注音或英文拼字，先把游標前的暫存按畫面順序收下。
     if (active && (unsigned char)*k>=128 && zc_print_key(k)) return style_literal(s,k);
     if (printable && !s->english && !s->full_width && (s->opt.shift_symbol_halfwidth || zc_keycap_halfwidth(&s->opt,*k))) {
-        const char *punct=zc_punct(s->opt.layout,*k);
+        const char *punct=punct_of(s,*k);
         int handled=punct ? width_key(s,*k,punct,out) : 0;
         if (handled) return handled>0;
     }
@@ -4134,7 +4140,7 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
             if (!repeat) literal(s,k);
             s->tone_done = s->dropped = repeat;
         } else {
-            const char *punct = zc_punct(s->opt.layout,*k);
+            const char *punct = punct_of(s,*k);
             if (!punct && !active) { out->handled = false; return true; }
             if (!flush_pending(s)) return false;
             if (!insert_text(s,punct ? punct : k)) return false;

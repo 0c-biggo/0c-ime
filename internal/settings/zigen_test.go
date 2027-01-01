@@ -5,6 +5,7 @@ package settings
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -97,6 +98,7 @@ func TestZigenSymbolTextsNameTheExceptions(t *testing.T) {
 		items["style-candidate-space"].Description:         "大易一律選字",
 		items["dayi-keys"].Description:                     "符號選單按 = 再按 Shift＋Tab",
 		items["style-punctuation"].ValueHints["microsoft"]: "大易除外",
+		items["style-punctuation"].ValueHints["0c"]:        "其他同靈犀",
 		items["shift-symbol-halfwidth"].ValueHints["all"]:  "字根以外的符號鍵",
 		items["dayi-keys"].ValueHints["punctuation"]:       "打逗號",
 		all["dayi-keys"].ValueHints["punctuation"]:         "現在打鍵盤上印的符號",
@@ -108,6 +110,31 @@ func TestZigenSymbolTextsNameTheExceptions(t *testing.T) {
 	}
 	if address := items["dayi-keys"].ValueHints["address"]; address == "" || address != all["dayi-keys"].ValueHints["address"] {
 		t.Errorf("地址的提示 %q、%q", address, all["dayi-keys"].ValueHints["address"])
+	}
+}
+
+// 預設的 0c 在字根版是「倉頡參考」，「靈犀」另外存 classic；存檔後讀得回來。
+func TestZigenCangjiePunctuation(t *testing.T) {
+	s, path := Default(), filepath.Join(t.TempDir(), FileName)
+	punctuation := func(s Settings) Item {
+		items := s.Items()
+		return items[slices.IndexFunc(items, func(it Item) bool { return it.Key == "style-punctuation" })]
+	}
+	it := punctuation(s)
+	if it.Value != "0c" || !slices.Equal(it.Values, []string{"0c", "classic", "microsoft", "standard", "chewing"}) ||
+		it.ValueLabels["0c"] != "倉頡參考" || it.ValueLabels["classic"] != "靈犀" {
+		t.Fatalf("%+v", it)
+	}
+	for _, value := range []string{"classic", "0c"} {
+		if err := s.Set("style-punctuation", value); err != nil {
+			t.Fatal(err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		if back, err := Load(path); err != nil || punctuation(back).Value != value {
+			t.Fatalf("讀回 %v %+v", err, punctuation(back))
+		}
 	}
 }
 
