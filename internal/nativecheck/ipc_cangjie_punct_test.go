@@ -11,6 +11,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/sessiontest"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 )
@@ -136,6 +137,9 @@ func TestCangjiePunctuationLeavesImportedTables(t *testing.T) {
 
 // 設定檔存 classic 時和 0c 一樣能與聲調選填並用，引擎不會把設定當成不相容而退回唯讀。
 func TestCangjiePunctuationClassicKeepsToneless(t *testing.T) {
+	if product.Zigen {
+		t.Skip("靈犀字根沒有聲調選填")
+	}
 	s := settings.Default()
 	if err := s.ProfileAction("copy", "0c", "custom"); err != nil {
 		t.Fatal(err)
