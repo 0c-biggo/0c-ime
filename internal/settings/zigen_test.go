@@ -214,4 +214,31 @@ func TestZigenGuessAutoCommit(t *testing.T) {
 	if got, _ := s.Value("guess-auto-commit"); got != "off" {
 		t.Errorf("預設 %q", got)
 	}
+	var se *SetError
+	if err := s.Set("guess-auto-commit", "yes"); !errors.As(err, &se) || se.Code != CodeInvalidValue {
+		t.Errorf("yes：%v", err)
+	}
+	// 從讀不懂的值開始改，原文不留下。
+	for _, c := range []struct{ value, raw string }{{"on", "true"}, {"off", "false"}} {
+		if err := os.WriteFile(path, []byte(`{"schema":2,"guess_auto_commit":1}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Set("guess-auto-commit", c.value); err != nil {
+			t.Fatal(err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		back, err := Load(path)
+		if got, _ := back.Value("guess-auto-commit"); err != nil || got != c.value {
+			t.Errorf("存 %s 讀回 %q %v", c.value, got, err)
+		}
+		if b, _ := os.ReadFile(path); strings.Contains(string(b), `"guess_auto_commit": 1`) {
+			t.Errorf("改成 %s 後還留著原文：%s", c.value, b)
+		}
+	}
 }

@@ -68,7 +68,7 @@ static void reset(zc_session *s) {
     clear_latin(s);
     if (s->nine) s->nine->count=0;
     s->py_n=s->sp_at=0;
-    s->root_quick=s->root_choosing=s->root_failed=false;
+    s->root_quick=s->root_choosing=s->root_failed=s->root_after_guess=false;
     zc_clear_tails(s);
     zc_forget_repair(s);
     s->repair_length=0;
@@ -3837,9 +3837,12 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         if (zc_by_char(s->opt.kind) && s->suggestion && !strcmp(k,"Tab")) return accept(s);
         zc_root_result r=zc_root_key(s,&k,out);
         if (r==ZC_ROOT_NEXT) {
-            bool private_input=s->privacy, blocked=s->local_blocked;
+            // 還是同一次按鍵，commit 清掉的這些要留著。
+            bool private_input=s->privacy, blocked=s->local_blocked, after_guess=s->root_after_guess;
             if (!commit(s,false)) return false;
-            if (s->root_after_guess) { s->privacy=private_input; s->local_blocked=blocked; } // 還是同一次按鍵
+            s->privacy=private_input;
+            s->local_blocked=blocked;
+            s->root_after_guess=after_guess;
             zc_join_document(s);
             r=zc_root_key(s,&k,out);
         }

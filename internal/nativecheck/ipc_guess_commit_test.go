@@ -320,12 +320,14 @@ func TestZigenGuessCommitCompletion(t *testing.T) {
 	}
 	// 大易的 = 一般會提示開 Emoji 選單，私密輸入框不能。
 	for _, private := range []bool{false, true} {
-		d := dayiSession(t, 0)
-		for _, k := range split("ccax=") {
-			d.send(proto.Request{Type: proto.Key, Key: k, Private: private})
-		}
-		if c := d.last.Candidates; d.last.Commit != "明" || c == nil || (c.Title == "") != private {
-			t.Errorf("大易私密 %v：送出 %q、候選 %+v", private, d.last.Commit, c)
+		for keys, want := range map[string]string{"ccax=": "明", "cc =": "麻"} { // 自動送出的猜測、自己選的同碼字
+			d := dayiSession(t, 0)
+			for _, k := range split(keys) {
+				d.send(proto.Request{Type: proto.Key, Key: k, Private: private})
+			}
+			if c := d.last.Candidates; d.last.Commit != want || c == nil || (c.Title == "") != private {
+				t.Errorf("大易打 %q 私密 %v：送出 %q、候選 %+v", keys, private, d.last.Commit, c)
+			}
 		}
 	}
 }
@@ -468,18 +470,32 @@ func TestZigenGuessCommitKeepsGuard(t *testing.T) {
 	hostSettings(t, root, []byte(`{"guess_auto_commit":true,"double_backspace_ms":100}`))
 	h := runHost(t, nativeHost(t), root, quickPack(t, quickWords()))
 	r := exchange(t, h.c, ipc.Envelope{Op: ipc.OpOpen, Kind: "cangjie"})
-	for _, c := range []struct {
-		gap  time.Duration
-		kept bool
-	}{{180 * time.Millisecond, true}, {400 * time.Millisecond, false}} {
+	// 回傳第二下有沒有被吃掉，以及從第一下之前到第二下之後的時間，引擎算的間隔不會更長。
+	second := func(gap time.Duration) (bool, time.Duration) {
 		if snap := h.keys(r.Session, split("yrhihv")...); snap.Commit != "謝" {
 			t.Fatalf("送出 %q", snap.Commit)
 		}
+		start := time.Now()
 		h.keys(r.Session, "Backspace")
-		time.Sleep(c.gap)
-		if snap := h.keys(r.Session, "Backspace"); snap.Handled != c.kept {
-			t.Errorf("隔 %v：handled=%v", c.gap, snap.Handled)
+		time.Sleep(gap)
+		snap := h.keys(r.Session, "Backspace")
+		return snap.Handled, time.Since(start)
+	}
+	// 機器太忙而超過 0.3 秒的那次不算，重來。
+	for try := 1; ; try++ {
+		kept, spent := second(120 * time.Millisecond)
+		if kept {
+			break
 		}
+		if spent < 300*time.Millisecond {
+			t.Fatalf("隔不到 %v 就交給程式", spent)
+		}
+		if try == 20 {
+			t.Fatalf("試了 %d 次都超過 0.3 秒", try)
+		}
+	}
+	if kept, _ := second(400 * time.Millisecond); kept {
+		t.Error("停過 0.3 秒後還在收 Backspace")
 	}
 	h.op("drain")
 	h.wait()
