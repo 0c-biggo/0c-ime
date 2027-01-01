@@ -179,6 +179,7 @@ void zc_session_free(zc_session *s) {
     free(s->corrected);
     free(s->completion);
     free(s->menu);
+    zc_free_symbol_tabs(s);
     free(s->preedit);
     free(s->styles);
     free(s->commit);
@@ -3878,12 +3879,25 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         const cell *prev=s->cursor ? s->cells+s->cursor-1 : NULL;
         bool ascii=prev && prev->tracked && prev->literal[0]>' ' && !prev->literal[1];
         if (!ascii && (!*s->latin || strcmp(latin_text(s),s->latin)))
-            return zc_open_palette(s,false,s->cursor,0);
+            return zc_open_palette(s,false,false,s->cursor,0);
     }
-    if (!s->english && !strcmp(k,"`")) {
+    // Shift＋' 開符號選單（全鍵面通用，注音種類限定）：原始定義的「；」是第一顆，後面是方向鍵符號，
+    // Tab 照舊換分類。組字中同反引號入口：插在游標處，未打完的注音先留著，選了才換掉。
+    // 衝突的既有習慣保留原行為、不觸發：微軟標點習慣（半形 "／全形「＂」，含反引號前導，
+    // 在上面的 style 處理已先接走）、「Shift＋符號打半形」、「所有符號鍵打半形」、全形模式、英文模式。
+    if (!s->english && !strcmp(k,"\"") && s->opt.kind==ZC_KIND_ZHUYIN &&
+        s->opt.symbol_menu_key!=ZC_SYMBOL_MENU_BACKTICK && !s->full_width && !s->symbol_prefix &&
+        !s->opt.shift_symbol_halfwidth && !s->opt.all_symbols_halfwidth &&
+        s->opt.style.punctuation!=ZC_PUNCT_MS) {
         flush_latin(s,false);
-        return zc_open_palette(s,true,s->cursor,0);
+        return zc_open_palette(s,true,true,s->cursor,0);
     }
+    if (!s->english && !strcmp(k,"`") && s->opt.symbol_menu_key!=ZC_SYMBOL_MENU_SHIFT_APOSTROPHE) {
+        flush_latin(s,false);
+        return zc_open_palette(s,true,false,s->cursor,0);
+    }
+    // 符號選單按鍵設成只有 Shift＋' 時，反引號不開選單，往下照一般按鍵：
+    // 組字中插字面 `，沒組字交還應用程式。微軟參考的前導與全形模式在 style 處理已先接走，不受影響。
     out->handled = active;
     // 非 ASCII 按鍵不交給注音或英文拼字，先把游標前的暫存按畫面順序收下。
     if (active && (unsigned char)*k>=128 && zc_print_key(k)) return style_literal(s,k);

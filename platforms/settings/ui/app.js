@@ -639,7 +639,7 @@
     ]),
     keyboard: inputPage('鍵盤與符號', [
       { keys: ['keyboard-layout'] },
-      { title: '標點與空格', keys: ['ctrl-punctuation', 'shift-symbol-halfwidth', 'cjk-latin-space', 'punctuation'] },
+      { title: '標點與空格', keys: ['ctrl-punctuation', 'shift-symbol-halfwidth', 'symbol-menu-key', 'cjk-latin-space', 'punctuation'] },
       { title: '表情符號', keys: ['emoji-shortcut', 'emoji-equals-first'] },
       { title: '按鍵操作', keys: ['style-punctuation', 'style-shift-space', 'style-shift-delete'] },
       ...(product.keyboardGroups || []),

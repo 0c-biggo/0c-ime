@@ -19,6 +19,7 @@ struct zc_service {
     zc_ipc_server *server;
     zc_ipc_options host;
     zc_settings settings;
+    zc_symbols_file symbols; // symbols.txt，與設定檔同層，開符號選單時重讀
     zc_idle_keys keys;
     char digest[65], weight[40], words[32];
     zc_save_schedule schedule;
@@ -41,6 +42,7 @@ void zc_service_free(zc_service *s) {
     for (size_t i=0; i<ZC_KINDS; ++i) zc_table_free(s->tables[i]);
     free(s->user_path);
     free(s->data_dir);
+    zc_symbols_file_free(&s->symbols);
     zc_writer_release(&s->writer);
     free(s);
 }
@@ -148,6 +150,8 @@ static bool input_info(const zc_options *o, zc_ipc_info *out) {
         zc_ipc_info_set(out,"ctrl_punctuation_keys",ZC_CTRL_PUNCT_KEYS) &&
         zc_ipc_info_set(out,"shift_symbol_halfwidth",boolean(o->shift_symbol_halfwidth)) &&
         zc_ipc_info_set(out,"all_symbols_halfwidth",boolean(o->all_symbols_halfwidth)) &&
+        zc_ipc_info_set(out,"symbol_menu_key",o->symbol_menu_key==ZC_SYMBOL_MENU_SHIFT_APOSTROPHE ?
+                        "shift_apostrophe" : o->symbol_menu_key==ZC_SYMBOL_MENU_BACKTICK ? "backtick" : "both") &&
 #ifdef ZC_PRODUCT_ZIGEN
         zc_ipc_info_set(out,"dayi_address",boolean(o->dayi_address)) &&
 #endif
@@ -314,6 +318,9 @@ zc_service *zc_service_open(zc_service_config cfg, const char **failed) {
     if (cfg.root_words) cfg.engine.session.root_words=s->model;
     cfg.engine.session.dictionary=zc_data_english(s->data);
     cfg.engine.session.document_weight=zc_data_document_weight(s->data);
+    zc_symbols_file_init(&s->symbols,cfg.user_file);
+    cfg.engine.session.symbol_file=zc_symbols_file_read;
+    cfg.engine.session.symbol_host=&s->symbols;
     cfg.engine.session.vocab_keys=!disabled;
     if (cfg.models) cfg.models(cfg.ipc.host,zc_data_digest(s->data),zc_service_settings(s),&cfg.engine.session);
     cfg.engine.root_lexicon=root_lexicon;

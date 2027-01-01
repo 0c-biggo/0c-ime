@@ -129,7 +129,7 @@
 ## Emoji、符號與注音文
 
 - 預設按等號開啟 Emoji 選單，第一項是等號。`disable_emoji` 可停用捷徑，`hide_equals` 只隱藏第一項的等號。倚天排列的等號仍打注音，大易的等號打符號，後面再按 Tab 才開此選單，按 Shift＋Tab 開符號選單。私密欄位不開啟此選單。Tab 和 Shift＋Tab 在 Emoji、顏文字與「我的片語」間切換。片語需要開啟 `vocab_keys` 且詞庫內有片語。
-- 反引號開啟[符號選單](palette.c)，再按一次打出反引號。游標在符號上時按 ↑ 會開啟該符號所在的分類，選取後替換原符號。↓ 列出同組寫法。`shift_symbol_halfwidth` 和 `all_symbols_halfwidth` 控制符號鍵打半形，`ctrl_punct` 允許 Ctrl＋標點鍵打全形。
+- 反引號開啟[符號選單](palette.c)，再按一次打出反引號。Shift＋'（核心收到的字元是 `"`）也開同一個選單，全鍵面通用，第一頁「常用」以原始定義的「；」打頭、後面是方向鍵符號，不列「最近」；反引號照舊從「最近」或「標點」開。`symbol_menu_key` 選呼叫鍵（`ZC_SYMBOL_MENU_BOTH` 預設、`ZC_SYMBOL_MENU_SHIFT_APOSTROPHE`、`ZC_SYMBOL_MENU_BACKTICK`），被關掉的入口照原行為。微軟標點習慣、半形設定、全形模式與英文模式下 Shift＋' 不開選單。分類可用 `symbols.txt` 自訂：宿主以 `symbol_file` 回呼提供內容（與設定檔同層，格式見 palette.c），開選單時呼叫，改檔下次開表生效；不存在、空白或格式壞掉時用內建目錄。游標在符號上時按 ↑ 會開啟該符號所在的分類，選取後替換原符號。↓ 列出同組寫法。`shift_symbol_halfwidth` 和 `all_symbols_halfwidth` 控制符號鍵打半形，`ctrl_punct` 允許 Ctrl＋標點鍵打全形。
 - 宿主顯示 `zc_snapshot.items`、`kind` 和 `columns`，選取時以 `ids[i]` 作為 `ZC_SELECT` 的 `index`。最近使用順序會改變位置，不能從頁碼推算 ID。片語標籤只顯示前 24 字以內的摘要，選取時插入完整內容。含換行的片語會連同組字直接提交。
 - Emoji 和顏文字共用 64 項紀錄，符號另存 10 項。選取分數每 14 天減半，超過前一項的 1.5 倍才往前移。宿主透過 `zc_personal_advance` 提供秒數，選單紀錄有變更時 `personal_changed` 為真。私密欄位隱藏最近使用的符號。暫停學習仍可查看順序，兩者皆不更新紀錄。
 - 組字中可直接輸入單一可列印字元，例如混打英文後接漢字或 Emoji。判斷依 Go 的 `unicode.IsPrint`，更新 Unicode 版本時在專案根目錄執行 `go run scripts/native_print_table.go > core/native/print_table.h` 重建[字元表](print_table.h)。

@@ -147,8 +147,13 @@ type Settings struct {
 	ModeSwitchHint bool `json:"mode_switch_hint"`
 	// Toneless：不打聲調也能選字（#150，聲調選填）。預設 false。開啟時沒打聲調的音節由解碼決定、有打的照聲調；
 	// 中英混打的自動判斷停用（與混打二選一），已儲存的 mixed_input 不動，關掉這一項就照舊。
-	Toneless bool  `json:"toneless"`
-	Fuzzy    Fuzzy `json:"fuzzy,omitzero"`
+	Toneless bool `json:"toneless"`
+	// SymbolMenuKey 是符號選單的呼叫鍵：shift_apostrophe（只有 Shift＋'）、backtick（只有反引號）
+	// 或 both（兩者都用，預設，缺欄位時也是）。反引號是既有習慣；Shift＋' 的原始定義「；」是選單第一顆。
+	// 被關掉的入口照原行為。符號分類可用與設定檔同層的 symbols.txt 自訂，兩個入口共用同一張表。
+	// 不屬於輸入習慣風格，任何風格都能單獨開關。
+	SymbolMenuKey string `json:"symbol_menu_key"`
+	Fuzzy         Fuzzy  `json:"fuzzy,omitzero"`
 	// 0.2.0 開發期間的內部開關 preview_0_2（#128）已拿掉：自訂詞彙、加詞按鍵、「我的片語」、本機 API 等
 	// 入口 0.2.0 起所有人都有。舊檔裡的 preview_0_2 不論值為何都忽略，存檔時移除（retiredKeys）。
 
@@ -290,7 +295,7 @@ func (s Settings) FuzzyConfig() fuzzy.Config {
 
 func Default() Settings {
 	s := Settings{Selection: Neural, Punctuation: false, DocumentContext: true, ChineseCompletion: true, CandidateCursor: defaultCandidateCursor(runtime.GOOS), CandidateLayout: "vertical", CandidateSize: SizeStandard, EmojiShortcut: "equals", EmojiEqualsFirst: true, EscClear: true, SpaceSelects: true, KeyboardLayout: LayoutStandard, SelectionKeys: SelectDigits, CtrlPunctuation: true, ZhuyinErrorHint: true, PersonalLearning: true, ModeSwitchHint: true,
-		ToggleKey: defaultToggleKey(runtime.GOOS), ShiftTapMS: DefaultShiftTapMS, ModeMemory: defaultModeMemory(runtime.GOOS), StartMode: StartZhuyin}
+		ToggleKey: defaultToggleKey(runtime.GOOS), ShiftTapMS: DefaultShiftTapMS, ModeMemory: defaultModeMemory(runtime.GOOS), StartMode: StartZhuyin, SymbolMenuKey: SymbolMenuBoth}
 	s.LeftShift = s.TogglesLeft() // 舊欄位跟著切換鍵：Windows 預設左右 Shift 時是 true（#206）
 	return s
 }
@@ -302,6 +307,13 @@ const (
 	SelectHome   = "asdfghjkl;"
 	SelectUpper  = "qwerasdfzx"
 	SelectLower  = "asdfzxcvbn"
+)
+
+// 符號選單呼叫鍵。
+const (
+	SymbolMenuShiftApostrophe = "shift_apostrophe" // 只有 Shift＋'
+	SymbolMenuBacktick        = "backtick"         // 只有反引號（既有習慣）
+	SymbolMenuBoth            = "both"             // 兩者都用（預設）
 )
 
 // 中英切換鍵（#117）。
@@ -460,6 +472,7 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 		{"toggle_key", &s.ToggleKey, []string{ToggleRight, ToggleBoth, ToggleLeft, ToggleNone}},
 		{"mode_memory", &s.ModeMemory, []string{ModeNative, ModeShared}},
 		{"start_mode", &s.StartMode, []string{StartZhuyin, StartEnglish}},
+		{"symbol_menu_key", &s.SymbolMenuKey, []string{SymbolMenuShiftApostrophe, SymbolMenuBacktick, SymbolMenuBoth}},
 	} {
 		if raw, ok := take(field.key); ok {
 			var value string
@@ -541,7 +554,7 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 	for _, field := range []struct {
 		key   string
 		value any
-	}{{"selection", s.Selection}, {"punctuation", s.Punctuation}, {"document_context", s.DocumentContext}, {"mixed_input", s.MixedInput}, {"english_autocomplete", s.EnglishAutocomplete}, {"left_shift", s.LeftShift}, {"esc_clear", s.EscClear}, {"space_selects", s.SpaceSelects}, {"candidate_cursor", s.CandidateCursor}, {"advance_after_select", s.AdvanceAfterSelect}, {"chinese_completion", s.ChineseCompletion}, {"auto_candidates", s.AutoCandidates}, {"right_accepts_rewrite", s.RightAcceptsRewrite}, {"candidate_layout", s.CandidateLayout}, {"candidate_size", s.CandidateSize}, {"emoji_shortcut", s.EmojiShortcut}, {"emoji_equals_first", s.EmojiEqualsFirst}, {"keyboard_layout", s.KeyboardLayout}, {"selection_keys", s.SelectionKeys}, {"toggle_key", s.ToggleKey}, {"shift_tap_ms", s.ShiftTapMillis()}, {"mode_memory", s.ModeMemory}, {"start_mode", s.StartMode}, {"output_simplified", s.OutputSimplified}, {"simplified_hotkey", s.SimplifiedHotkey}, {"ctrl_punctuation", s.CtrlPunctuation}, {"shift_symbol_halfwidth", s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", s.AllSymbolsHalfwidth}, {"cjk_latin_space", s.CJKLatinSpace}, {"cjk_digit_space", s.CJKDigitSpace}, {"zhuyin_error_hint", s.ZhuyinErrorHint}, {"personal_learning", s.PersonalLearning}, {"caps_lock_english", s.CapsLockEnglish}, {"mode_switch_hint", s.ModeSwitchHint}, {"toneless", s.Toneless}} {
+	}{{"selection", s.Selection}, {"punctuation", s.Punctuation}, {"document_context", s.DocumentContext}, {"mixed_input", s.MixedInput}, {"english_autocomplete", s.EnglishAutocomplete}, {"left_shift", s.LeftShift}, {"esc_clear", s.EscClear}, {"space_selects", s.SpaceSelects}, {"candidate_cursor", s.CandidateCursor}, {"advance_after_select", s.AdvanceAfterSelect}, {"chinese_completion", s.ChineseCompletion}, {"auto_candidates", s.AutoCandidates}, {"right_accepts_rewrite", s.RightAcceptsRewrite}, {"candidate_layout", s.CandidateLayout}, {"candidate_size", s.CandidateSize}, {"emoji_shortcut", s.EmojiShortcut}, {"emoji_equals_first", s.EmojiEqualsFirst}, {"keyboard_layout", s.KeyboardLayout}, {"selection_keys", s.SelectionKeys}, {"toggle_key", s.ToggleKey}, {"shift_tap_ms", s.ShiftTapMillis()}, {"mode_memory", s.ModeMemory}, {"start_mode", s.StartMode}, {"output_simplified", s.OutputSimplified}, {"simplified_hotkey", s.SimplifiedHotkey}, {"ctrl_punctuation", s.CtrlPunctuation}, {"shift_symbol_halfwidth", s.ShiftSymbolHalfwidth}, {"all_symbols_halfwidth", s.AllSymbolsHalfwidth}, {"cjk_latin_space", s.CJKLatinSpace}, {"cjk_digit_space", s.CJKDigitSpace}, {"zhuyin_error_hint", s.ZhuyinErrorHint}, {"personal_learning", s.PersonalLearning}, {"caps_lock_english", s.CapsLockEnglish}, {"mode_switch_hint", s.ModeSwitchHint}, {"toneless", s.Toneless}, {"symbol_menu_key", s.SymbolMenuKey}} {
 		if err := typed(field.key, field.value); err != nil {
 			return nil, err
 		}
@@ -601,7 +614,7 @@ func (s Settings) notes() []string {
 	if s.extra != "" {
 		_ = json.Unmarshal([]byte(s.extra), &kept)
 	}
-	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "chinese_completion", "auto_candidates", "right_accepts_rewrite", "candidate_layout", "candidate_size", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "cjk_latin_space", "cjk_digit_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "mode_switch_hint", "toneless", "dayi_address"} {
+	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "chinese_completion", "auto_candidates", "right_accepts_rewrite", "candidate_layout", "candidate_size", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "cjk_latin_space", "cjk_digit_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "mode_switch_hint", "toneless", "symbol_menu_key", "dayi_address"} {
 		if raw, ok := kept[key]; ok {
 			out = append(out, fmt.Sprintf("%s：本版不認得 %s，暫用預設值，存檔時保留原值", strings.ReplaceAll(key, "_", "-"), raw))
 			delete(kept, key)
@@ -825,6 +838,8 @@ func (s Settings) valueLabels(key string) map[string]string {
 		return map[string]string{"off": "關閉", "on": "中英文之間", "all": "中英文與數字之間"}
 	case "candidate-size": // #396
 		return map[string]string{SizeStandard: "標準", SizeLarge: "大", SizeExtraLarge: "特大"}
+	case "symbol-menu-key":
+		return map[string]string{SymbolMenuShiftApostrophe: "Shift＋'", SymbolMenuBacktick: "反引號", SymbolMenuBoth: "兩者都用"}
 	}
 	return nil
 }
@@ -1086,6 +1101,10 @@ func specsOn(goos string) []spec {
 				return "punctuation"
 			}})
 	}
+	// 符號選單呼叫鍵：同上放在最後；設定程式排在「鍵盤與符號」頁的「標點寬度」下面。
+	out = append(out, spec{"symbol-menu-key", "符號選單按鍵", "按哪個鍵開符號選單；分類可寫在 symbols.txt 自訂。", SymbolMenuBoth,
+		[]string{SymbolMenuShiftApostrophe, SymbolMenuBacktick, SymbolMenuBoth},
+		func(s Settings) string { return s.SymbolMenuKey }})
 	for _, p := range fuzzy.Pairs() {
 		out = append(out, spec{"fuzzy-" + p.ID(), "模糊音 " + p.Symbols(), "把近音的字也列進候選，原音排在前面。", DefaultFuzzy, []string{"off", "select", "auto"},
 			func(s Settings) string { return s.FuzzyConfig().Mode(p).String() }})
@@ -1241,6 +1260,12 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 		return map[string]string{
 			"punctuation": "和新版大易一樣，例如單按 ' 打逗號。",
 			"address":     "和鍵盤上印的一樣，例如單按 ' 打「號」。",
+		}
+	case "symbol-menu-key":
+		return map[string]string{
+			SymbolMenuShiftApostrophe: "Shift＋' 開選單，第一顆是「；」；反引號照一般按鍵。",
+			SymbolMenuBacktick:        "反引號開選單；Shift＋' 照舊打「；」。",
+			SymbolMenuBoth:            "Shift＋' 與反引號都能開選單。",
 		}
 	case "shift-symbol-halfwidth":
 		if product.Zigen { // 標點的分配同漢語拼音鍵盤（zc_root_options），碼表的字根鍵除外
@@ -1600,6 +1625,9 @@ func (s *Settings) set(key, value string) error {
 	case "toneless":
 		s.Toneless = value == "on"
 		s.forget("toneless")
+	case "symbol-menu-key":
+		s.SymbolMenuKey = value
+		s.forget("symbol_menu_key")
 	case "mixed-input":
 		s.MixedInput = value == "on"
 		s.forget("mixed_input")

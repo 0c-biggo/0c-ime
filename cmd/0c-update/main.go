@@ -102,6 +102,7 @@ func listSettings(w io.Writer, r settings.Report, path string) {
 	fmt.Fprintf(w, "ctrl-punctuation=%s（注音模式按 Ctrl＋, . ' ; 與 Ctrl＋Shift＋/ 1 ; 9 0 打全形標點；關閉時交給應用程式）\n", onOff(s.CtrlPunctuation))
 	symbolWidth, _ := s.Value("shift-symbol-halfwidth")
 	fmt.Fprintf(w, "shift-symbol-halfwidth=%s（標點寬度：off 全形標點；on Shift＋符號打半形，例如 Shift＋, 打 ,、Shift＋9 打 (，[ ] 照舊打「」；all 所有符號鍵打按鍵上的字，例如 Shift＋- 打 _、[ 打 [，這時 Ctrl＋標點固定開、標準注音的聲調選填暫停。全形改按 Ctrl＋符號或 ↓）\n", symbolWidth)
+	fmt.Fprintf(w, "symbol-menu-key=%s（符號選單按鍵：shift_apostrophe 只有 Shift＋'；backtick 只有反引號；both 兩者都用。分類可寫在設定檔同層的 symbols.txt）\n", s.SymbolMenuKey)
 	if product.Zigen {
 		dayiKeys, _ := s.Value("dayi-keys")
 		fmt.Fprintf(w, "dayi-keys=%s（大易沒在打字時的 ' [ ] - \\ `：punctuation 打 ，。？、；：；address 打 號路街鄉鎮巷）\n", dayiKeys)

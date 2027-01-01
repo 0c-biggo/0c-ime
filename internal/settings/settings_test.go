@@ -465,7 +465,7 @@ func TestCorruptFileIsReportedAndCanBeQuarantined(t *testing.T) {
 func TestItemsListEveryKeyWithCurrentValue(t *testing.T) {
 	s := Default()
 	items := s.Items()
-	want := 29 + len(fuzzy.Pairs()) + len(ruleSpecs()) // 含 auto-candidates、right-accepts-rewrite、 simplified-hotkey（#192）、toneless（#150）、shift-symbol-halfwidth（#258）、cjk-latin-space（#273；#365 擴成三選一，沒有多一項）、zhuyin-error-hint（#300）、shift-tap-ms（#319）、personal-learning（#297）
+	want := 30 + len(fuzzy.Pairs()) + len(ruleSpecs()) // 含 auto-candidates、right-accepts-rewrite、 simplified-hotkey（#192）、toneless（#150）、shift-symbol-halfwidth（#258）、cjk-latin-space（#273；#365 擴成三選一，沒有多一項）、zhuyin-error-hint（#300）、shift-tap-ms（#319）、personal-learning（#297）、symbol-menu-key
 	if CapsLockEnglishSetting(runtime.GOOS) {
 		want++ // caps-lock-english（#173）只有 Windows、Linux
 	}

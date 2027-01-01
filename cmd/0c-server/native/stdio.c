@@ -26,6 +26,7 @@ typedef struct {
     zc_charfreq *chars;
     zc_writer *writer;
     zc_user_file *file;
+    zc_symbols_file symbols; // symbols.txt，與個人檔同層（同桌面引擎）
     zc_recall recall;
     zc_capture capture;
     zc_rerank_options rank;
@@ -39,6 +40,13 @@ typedef struct {
 
 static bool enabled(field *obj, const char *key) {
     return yyjson_get_bool(yyjson_obj_get(obj,key));
+}
+
+static zc_symbol_menu_key symbol_menu_key(field *obj) {
+    const char *value=zc_ipc_string(obj,"SymbolMenuKey");
+    if (value && !strcmp(value,"shift_apostrophe")) return ZC_SYMBOL_MENU_SHIFT_APOSTROPHE;
+    if (value && !strcmp(value,"backtick")) return ZC_SYMBOL_MENU_BACKTICK;
+    return ZC_SYMBOL_MENU_BOTH;
 }
 
 static size_t eval_score(void *host, const void *packed, size_t bytes, float *scores, size_t rows) {
@@ -128,6 +136,7 @@ static bool input_options(console *c, field *obj, zc_options *out) {
         .auto_candidates=enabled(obj,"AutoCandidates"),
         .right_accepts_rewrite=enabled(obj,"RightAcceptsRewrite"),
         .ctrl_punct=enabled(obj,"CtrlPunct"),
+        .symbol_menu_key=symbol_menu_key(obj),
         .shift_symbol_halfwidth=enabled(obj,"ShiftSymbolHalfwidth"),
         .all_symbols_halfwidth=enabled(obj,"AllSymbolsHalfwidth"),
         .cjk_latin_space=enabled(obj,"CJKLatinSpace"),
@@ -184,6 +193,10 @@ static bool configure(console *c, field *obj, const char *path) {
             return false;
         }
     }
+    zc_symbols_file_free(&c->symbols);
+    if (path) zc_symbols_file_init(&c->symbols,path);
+    options.symbol_file=zc_symbols_file_read;
+    options.symbol_host=&c->symbols;
     c->session=zc_session_new(c->model,zc_data_lm(c->data),options);
     return c->session!=NULL;
 }
@@ -465,6 +478,7 @@ int zc_host_stdio(int argc, char **argv) {
 done:
     free(line);
     zc_session_free(c.session);
+    zc_symbols_file_free(&c.symbols);
     zc_charfreq_free(c.chars);
     zc_supervisor_free(c.supervisor);
     zc_package_free(c.package);

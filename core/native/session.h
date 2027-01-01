@@ -40,6 +40,23 @@ typedef enum {
     ZC_KIND_ZHUYIN, ZC_KIND_QUICK, ZC_KIND_CANGJIE, ZC_KIND_LINGMI, ZC_KIND_TABLE, ZC_KIND_ARRAY, ZC_KIND_DAYI, ZC_KINDS
 } zc_input_kind;
 
+// 符號選單的呼叫鍵（設定 symbol_menu_key）。全零是兩者都用，行為與沒有此設定時相同。
+typedef enum {
+    ZC_SYMBOL_MENU_BOTH,            // Shift＋' 與反引號都開（預設）
+    ZC_SYMBOL_MENU_SHIFT_APOSTROPHE, // 只有 Shift＋'，反引號照一般按鍵
+    ZC_SYMBOL_MENU_BACKTICK         // 只有反引號（既有習慣），Shift＋' 照舊打「；」
+} zc_symbol_menu_key;
+
+// symbols.txt 的內容，由宿主讀檔後借給核心：data 借用到下次呼叫 symbol_file 或 session 結束，
+// 核心只在呼叫當下解析並複製需要的字串。present 為 false 表示檔案不存在；
+// stamp 是宿主的版本標記（例如修改時間與大小合成），沒變時核心用解析快取、不重讀。
+typedef struct {
+    const char *data;
+    size_t bytes;
+    uint64_t stamp;
+    bool present;
+} zc_symbol_file;
+
 typedef struct {
     zc_input_kind kind;
     zc_personal *root_words; // 字根產品共用的詞面紀錄與自訂詞，不用這份模型解碼字根
@@ -54,6 +71,11 @@ typedef struct {
     bool right_accepts_rewrite; // 句尾 → 也接受已顯示的改字建議，預設關閉
     bool error_hint, english_autocomplete, caps_lock_english, no_learning;
     bool shift_symbol_halfwidth, all_symbols_halfwidth, ctrl_punct;
+    zc_symbol_menu_key symbol_menu_key;
+    // symbols.txt 的來源（與設定檔同層，宿主決定路徑）：開符號選單時呼叫，改檔下次開表生效。
+    // NULL 表示不讀自訂檔，用內建目錄。symbol_host 是宿主自己的指標，核心不解讀。
+    zc_symbol_file (*symbol_file)(void *host);
+    void *symbol_host;
     bool disable_emoji, hide_equals; // 預設等號開啟 Emoji，第一項可選回等號
     bool mixed_input, vocab_keys; // vocab_keys 對應 Preview02 的組字加詞與反悔鍵
     const zc_english *dictionary;

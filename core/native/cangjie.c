@@ -422,7 +422,7 @@ static zc_root_result open_palette(zc_session *s, bool symbols) {
     zc_close_menu(s);
     s->py_n=0;
     s->root_choosing=false;
-    return result(zc_open_palette(s,symbols,s->cursor,0));
+    return result(zc_open_palette(s,symbols,false,s->cursor,0));
 }
 
 static bool moves(const char *k) {

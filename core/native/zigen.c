@@ -8,6 +8,8 @@ void zc_root_options(zc_options *o) {
     // 字根碼沒有聲調與近音。
     o->toneless=o->abbreviation=o->mixed_input=o->mixed_with_toneless=o->nine_segment=false;
     o->auto_candidates=false;
+    // 符號選單呼叫鍵只對注音有作用（字根版按 = 再按 Tab）；symbols.txt 分類兩版共用，不關。
+    o->symbol_menu_key=ZC_SYMBOL_MENU_BOTH;
     o->fuzzy_select=o->fuzzy_auto=0;
     o->spatial=(zc_spatial_options){0};
     o->rerank=NULL;

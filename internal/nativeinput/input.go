@@ -35,6 +35,7 @@ type Options struct {
 	EscKeepComposition, SpaceInsertsSpace, AdvanceAfterSelect bool
 	AutoCandidates, ChineseCompletionOff, RightAcceptsRewrite bool
 	CtrlPunct, ShiftSymbolHalfwidth, AllSymbolsHalfwidth      bool
+	SymbolMenuKey                                             string `json:",omitempty"` // shift_apostrophe、backtick 或 both（空字串同 both）
 	CJKLatinSpace, CJKDigitSpace, ZhuyinErrorHint             bool
 	NoLearning, CapsLockEnglish, OutputSimplified             bool
 }

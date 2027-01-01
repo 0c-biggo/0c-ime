@@ -57,7 +57,10 @@ zc_idle_keys zc_style_keys(const zc_options *o) {
     for (char k='!'; k<='~'; ++k) {
         bool phonetic=zc_phonetic_key(o->layout,k);
         bool punct=zc_punct(o->layout,k)!=NULL;
-        bool use=phonetic || punct || k=='`' || (k=='=' && !o->disable_emoji) ||
+        // 符號選單按鍵設成只有 Shift＋' 時，反引號沒在組字交還應用程式；微軟標點習慣的反引號前導不受影響。
+        bool backtick=k=='`' && (o->symbol_menu_key!=ZC_SYMBOL_MENU_SHIFT_APOSTROPHE ||
+                                  o->style.punctuation==ZC_PUNCT_MS);
+        bool use=phonetic || punct || backtick || (k=='=' && !o->disable_emoji) ||
                  (o->layout>=ZC_PINYIN && !o->table && k>='a' && k<='z');
         // 全形時原本交還宿主的可見鍵也要接收，交由 style_key 轉全形。
         keys.full_width[w++]=k;

@@ -166,7 +166,7 @@ func (p *ipcProbe) packSession(m *personal.Model, pack *datapack.Pack, flags int
 		"data_sha256": digest, "english_pack": english, "english_words": fmt.Sprint(s.English.Len()),
 		"document_context_weight": fmt.Sprintf("%g", s.Opt.DocumentContextWeight), "document_context": fmt.Sprint(!s.DocumentContextOff),
 		"keyboard_layout": keyboard.Name(), "ctrl_punctuation": fmt.Sprint(s.CtrlPunct), "ctrl_punctuation_keys": proto.CtrlPunctKeys,
-		"shift_symbol_halfwidth": fmt.Sprint(s.ShiftSymbolHalfwidth), "all_symbols_halfwidth": fmt.Sprint(s.AllSymbolsHalfwidth),
+		"shift_symbol_halfwidth": fmt.Sprint(s.ShiftSymbolHalfwidth), "all_symbols_halfwidth": fmt.Sprint(s.AllSymbolsHalfwidth), "symbol_menu_key": "both",
 		"cjk_latin_space": fmt.Sprint(s.CJKLatinSpace), "cjk_digit_space": fmt.Sprint(s.CJKDigitSpace),
 		"caps_lock_request": fmt.Sprint(s.CapsLockEnglish), "mixed_input": fmt.Sprint(s.MixedInput), "english_autocomplete": fmt.Sprint(s.EnglishAutocomplete),
 		"toneless": fmt.Sprint(s.Toneless), "zhuyin_error_hint": fmt.Sprint(s.ZhuyinErrorHint), "personal_learning": fmt.Sprint(!s.NoLearning),

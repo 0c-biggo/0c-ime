@@ -15,6 +15,13 @@ func Path(userStore string) string {
 	return filepath.Join(dir, FileName)
 }
 
+// SymbolsPath 回傳符號選單自訂檔 symbols.txt 的路徑：與設定檔同層。
+// Linux ~/.local/share/0c/symbols.txt、macOS ~/Library/Application Support/0c/symbols.txt、
+// Windows %LOCALAPPDATA%\Zuin\symbols.txt（資料目錄由各平台宿主決定，這裡只換檔名）。
+func SymbolsPath(userStore string) string {
+	return filepath.Join(filepath.Dir(Path(userStore)), "symbols.txt")
+}
+
 func linuxDataDir(dir, name string) bool {
 	return runtime.GOOS == "linux" && filepath.IsAbs(dir) && filepath.Base(dir) == name &&
 		filepath.Base(filepath.Dir(dir)) == "share" &&

@@ -62,6 +62,7 @@ func run() (err error) {
 	zhuyinErrorHint := flag.Bool("zhuyin-error-hint", true, "打錯注音時提示（#300）：按了聲調但讀音沒有字時不收聲調、畫面標示 [提示]，緊接著再按同一個聲調照舊原樣留下。重播需使用相同開關")
 	shiftSymbolHalfwidth := flag.Bool("shift-symbol-halfwidth", false, "注音模式的 Shift＋符號鍵打半形（#258），全形改用 Ctrl＋符號或 ↓。重播需使用相同開關")
 	allSymbolsHalfwidth := flag.Bool("all-symbols-halfwidth", false, "注音模式所有符號鍵打按鍵上的半形字元（#282，同設定 shift-symbol-halfwidth all），Ctrl＋標點固定開，倚天 41 鍵、漢語拼音和小鶴雙拼仍可使用聲調選填。重播需使用相同開關")
+	symbolMenuKey := flag.String("symbol-menu-key", "both", "符號選單呼叫鍵：shift_apostrophe（只有 Shift＋'）、backtick（只有反引號）或 both（兩者都用）；分類可寫在個人檔同層的 symbols.txt。重播需使用相同設定")
 	advanceAfterSelect := flag.Bool("advance-after-select", false, "選字後游標移到所選詞後面（前方模式往後移一個字）。重播需使用相同開關")
 	chineseCompletion := flag.Bool("chinese-completion", true, "顯示中文補全提示。重播需使用相同開關")
 	autoCandidates := flag.Bool("auto-candidates", false, "組字時自動顯示候選，輸入 :n ID 選字或 :x 收起。重播需使用相同開關")
@@ -100,6 +101,10 @@ func run() (err error) {
 	opts.CtrlPunct = *ctrlPunct || *allSymbolsHalfwidth
 	opts.ShiftSymbolHalfwidth = *shiftSymbolHalfwidth || *allSymbolsHalfwidth
 	opts.AllSymbolsHalfwidth = *allSymbolsHalfwidth
+	if !slices.Contains([]string{"shift_apostrophe", "backtick", "both"}, *symbolMenuKey) {
+		return fmt.Errorf("未知符號選單呼叫鍵 %q（shift_apostrophe、backtick、both）", *symbolMenuKey)
+	}
+	opts.SymbolMenuKey = *symbolMenuKey
 	opts.CJKLatinSpace = *cjkLatinSpace
 	opts.CJKDigitSpace = *cjkDigitSpace
 	opts.ZhuyinErrorHint = *zhuyinErrorHint

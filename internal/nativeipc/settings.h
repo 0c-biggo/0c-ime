@@ -25,5 +25,16 @@ bool zc_settings_change(const char *user_file, bool simplified, zc_settings_writ
 bool zc_settings_adopt_both(const char *user_file, zc_settings_write write);
 #endif
 bool zc_settings_info(const zc_settings *cfg, zc_ipc_info *out);
+// symbols.txt 與設定檔同層，路徑推導同 load（Linux 標準目錄 zuin 改 0c）。
+// 回傳 malloc 的字串，呼叫端 free；失敗回傳 NULL。
+char *zc_symbols_path(const char *user_file);
+
+// symbols.txt 的宿主讀檔快取：核心開符號選單時呼叫 zc_symbols_file_read（host 是這個結構），
+// 每次重讀檔案（上限 1MiB），stamp 是內容雜湊，改過檔下次開表生效，內容沒變核心不重解析。
+// 檔案不存在、讀不到或太大時 present 為 false 或 data 為 NULL，核心退回內建目錄。
+typedef struct { char *path; char *data; } zc_symbols_file;
+void zc_symbols_file_init(zc_symbols_file *file, const char *user_file);
+zc_symbol_file zc_symbols_file_read(void *host);
+void zc_symbols_file_free(zc_symbols_file *file);
 
 #endif

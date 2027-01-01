@@ -16,6 +16,13 @@ import (
 // 數字、- / 交還應用程式），由引擎回報，外殼不必各自維護每一種排列的按鍵表。session 的測試逐鍵比對實際的處理結果。
 // 只看設定不看個別輸入框：敏感欄位不開 Emoji 選單，那時 = 照舊交還應用程式（外殼以前也是只看設定）。
 func IdleKeys(l layout.Layout, mixedInput bool, emojiShortcut string) string {
+	return IdleKeysFor(l, mixedInput, emojiShortcut, "both")
+}
+
+// IdleKeysFor 同 IdleKeys，另外看符號選單按鍵設定：設成只有 Shift＋' 時，
+// 反引號沒在組字交還應用程式，不列入（微軟標點習慣的反引號前導不受影響，由引擎的風格清單處理）。
+// Shift＋' 本身是標點鍵，各排列本來就列入。
+func IdleKeysFor(l layout.Layout, mixedInput bool, emojiShortcut, symbolMenuKey string) string {
 	if l == nil {
 		l = layout.Standard
 	}
@@ -26,7 +33,7 @@ func IdleKeys(l layout.Layout, mixedInput bool, emojiShortcut string) string {
 		sym, phonetic := l.Symbol(r)
 		_, punct := l.Punct(r)
 		switch {
-		case r == '`', punct:
+		case r == '`' && symbolMenuKey != "shift_apostrophe", punct:
 		case layout.PinyinFamily(l) && zhuyin.PinyinLetter(r): // 漢語拼音的字母（#324）；數字只在拼音後面是聲調
 		case r == '=' && emojiShortcut == "equals" && !equalsPhonetic:
 		case mixed && mixedIdleSymbolKey(l, r): // #408：= + * % $ # @ | 跟混打關著時一樣交還應用程式（mixedKey）

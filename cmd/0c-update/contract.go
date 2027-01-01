@@ -262,6 +262,10 @@ func runningValues(info map[string]string) map[string]string {
 	case "false":
 		out["shift-symbol-halfwidth"] = "off"
 	}
+	switch info["symbol_menu_key"] { // 舊引擎沒有回報時不比較
+	case "shift_apostrophe", "backtick", "both":
+		out["symbol-menu-key"] = info["symbol_menu_key"]
+	}
 	switch info["dayi_address"] { // 只有靈犀字根的引擎回報
 	case "true":
 		out["dayi-keys"] = "address"

@@ -282,6 +282,11 @@ static bool decode(zc_settings *cfg, json *obj) {
     cfg->shift_ms=ms>=200 && ms<=600 && !(ms%100) ? (unsigned)ms : 300;
     o->document_context_off=!flag(obj,"document_context",true);
     o->shift_symbol_halfwidth=flag(obj,"shift_symbol_halfwidth",false);
+    // 符號選單呼叫鍵：不認得的值與缺欄位同預設 both。
+    o->symbol_menu_key=yyjson_equals_str(yyjson_obj_get(obj,"symbol_menu_key"),"shift_apostrophe") ?
+        ZC_SYMBOL_MENU_SHIFT_APOSTROPHE :
+        yyjson_equals_str(yyjson_obj_get(obj,"symbol_menu_key"),"backtick") ?
+        ZC_SYMBOL_MENU_BACKTICK : ZC_SYMBOL_MENU_BOTH;
     o->all_symbols_halfwidth=o->shift_symbol_halfwidth && flag(obj,"all_symbols_halfwidth",false);
     o->dayi_address=flag(obj,"dayi_address",false);
     o->cjk_latin_space=flag(obj,"cjk_latin_space",false);
@@ -370,32 +375,101 @@ static zc_settings_state read_document(const char *path, source *file) {
     return yyjson_is_obj(root) || yyjson_is_null(root) ? ZC_SETTINGS_OK : ZC_SETTINGS_CORRUPT;
 }
 
-static bool load(const char *user_file, zc_settings *out, source *file) {
-    if (!user_file || !out) return false;
-    *out=(zc_settings){0};
+// 與設定檔同層的檔案路徑：Linux 標準目錄 ~/.local/share/zuin 改用同層的 0c，
+// 所以 symbols.txt 在 ~/.local/share/0c/；macOS 與 Windows 的資料目錄由宿主給的
+// user_file 決定（~/Library/Application Support/0c/、%LOCALAPPDATA%\Zuin\），同層即可。
+// prefix 回傳 Linux 標準目錄的前綴長度（舊路徑 fallback 用），不是標準目錄時為 SIZE_MAX。
+static char *sibling_path(const char *user_file, const char *name, size_t *prefix) {
     const char *sep=strrchr(user_file,'/');
 #ifdef _WIN32
     const char *win=strrchr(user_file,'\\');
     if (win && (!sep || win>sep)) sep=win;
 #endif
     size_t n=sep ? (size_t)(sep-user_file)+1 : 0;
-    if (n>SIZE_MAX-32) return false;
+    if (n>SIZE_MAX-32) return NULL;
     char *path=malloc(n+32);
-    if (!path) return false;
+    if (!path) return NULL;
     memcpy(path,user_file,n);
     path[n]=0;
+    *prefix=SIZE_MAX;
+#ifdef __linux__
+    static const char old[]="/.local/share/zuin/", current[]="/.local/share/0c/";
+    if (path[0]=='/' && n>=sizeof(old)-1 && !strcmp(path+n-sizeof(old)+1,old))
+        *prefix=n-sizeof(old)+1;
+    else if (path[0]=='/' && n>=sizeof(current)-1 && !strcmp(path+n-sizeof(current)+1,current))
+        *prefix=n-sizeof(current)+1;
+    if (*prefix!=SIZE_MAX) strcpy(path+*prefix,current);
+#endif
+    strcat(path,name);
+    return path;
+}
+
+char *zc_symbols_path(const char *user_file) {
+    if (!user_file) return NULL;
+    size_t prefix;
+    return sibling_path(user_file,"symbols.txt",&prefix);
+}
+
+void zc_symbols_file_init(zc_symbols_file *file, const char *user_file) {
+    file->path=zc_symbols_path(user_file);
+    file->data=NULL;
+}
+
+void zc_symbols_file_free(zc_symbols_file *file) {
+    free(file->path);
+    free(file->data);
+    file->path=file->data=NULL;
+}
+
+zc_symbol_file zc_symbols_file_read(void *host) {
+    zc_symbols_file *file=host;
+    zc_symbol_file out={0};
+    if (!file->path) return out;
+    uint64_t size;
+    FILE *f=zc_pack_regular(file->path,&size,false);
+    if (!f) {
+        free(file->data);
+        file->data=NULL;
+        return out;
+    }
+    out.present=true;
+    if (size>(1u<<20)) { // 太大視為壞檔；stamp 帶大小，改小之後會重讀
+        fclose(f);
+        out.stamp=size^UINT64_C(0x9e3779b97f4a7c15);
+        return out;
+    }
+    char *data=malloc((size_t)size+1);
+    bool ok=data && fread(data,1,(size_t)size,f)==(size_t)size && fgetc(f)==EOF && !ferror(f);
+    fclose(f);
+    if (!ok) {
+        free(data);
+        return (zc_symbol_file){0};
+    }
+    data[size]=0;
+    uint64_t stamp=UINT64_C(1469598103934665603)^size; // FNV-1a，內容變了 stamp 就變
+    for (uint64_t i=0; i<size; ++i) {
+        stamp^=(unsigned char)data[i];
+        stamp*=UINT64_C(1099511628211);
+    }
+    free(file->data);
+    file->data=data;
+    out.data=data;
+    out.bytes=(size_t)size;
+    out.stamp=stamp;
+    return out;
+}
+
+static bool load(const char *user_file, zc_settings *out, source *file) {
+    if (!user_file || !out) return false;
+    *out=(zc_settings){0};
+    size_t prefix;
+    char *path=sibling_path(user_file,"settings.json",&prefix);
+    if (!path) return false;
     file->path=path;
 #ifdef __linux__
     static const char old[]="/.local/share/zuin/", current[]="/.local/share/0c/";
-    size_t prefix=0;
-    if (path[0]=='/' && n>=sizeof(old)-1 && !strcmp(path+n-sizeof(old)+1,old))
-        prefix=n-sizeof(old)+1;
-    else if (path[0]=='/' && n>=sizeof(current)-1 && !strcmp(path+n-sizeof(current)+1,current))
-        prefix=n-sizeof(current)+1;
-    else prefix=SIZE_MAX;
-    if (prefix!=SIZE_MAX) strcpy(path+prefix,current);
 #endif
-    strcat(path,"settings.json");
+    (void)prefix;
     out->state=read_document(path,file);
 #ifdef __linux__
     if (out->state==ZC_SETTINGS_MISSING && prefix!=SIZE_MAX) {

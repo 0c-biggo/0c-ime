@@ -116,6 +116,12 @@ struct zc_session {
     size_t run_start[ZC_CUSTOM_LENGTH], run_count;
     enum { NORMAL_MENU, ENGLISH_MENU, MIXED_MENU, SYLLABLE_MENU, PALETTE_MENU, SYMBOL_MENU } menu_kind;
     int tab;
+    bool symbol_shift; // 符號選單由 Shift＋' 開啟：分頁不列「最近」，預設第一頁是「常用」或自訂檔第一頁
+    // symbols.txt 的解析快取（palette.c 管）：custom_tabs 為 NULL 時用內建目錄。
+    struct zc_symbol_tab { char *name; char **items; size_t count; } *custom_tabs;
+    size_t custom_count;
+    uint64_t custom_stamp;
+    bool custom_loaded;
     bool palette_commit, palette_changed;
     zc_range kaomoji;
     mixed_choice choice;
@@ -205,7 +211,8 @@ bool zc_layout_rows(zc_session *s, size_t a, size_t b, size_t lo, size_t hi, uns
 void zc_unlock_reading(zc_session *s, size_t at);
 void zc_close_menu(zc_session *s);
 bool zc_offer(zc_session *s, zc_entry e, size_t at, size_t len, bool raw);
-bool zc_open_palette(zc_session *s, bool symbols, size_t at, size_t length);
+bool zc_open_palette(zc_session *s, bool symbols, bool shift, size_t at, size_t length);
+void zc_free_symbol_tabs(zc_session *s);
 bool zc_open_symbol_at(zc_session *s, const char *word, size_t at, size_t length);
 bool zc_cycle_palette(zc_session *s, int step);
 bool zc_palette_title(zc_session *s, zc_snapshot *out);

@@ -29,6 +29,13 @@ func TestShiftSymbolHalfwidthOffKeepsFullWidth(t *testing.T) {
 	for _, k := range halfShiftKeys {
 		s := newSession(t)
 		p, _ := layout.Standard.Punct([]rune(k)[0])
+		if k == "\"" {
+			// Shift＋' 開符號選單，原始定義的「；」是第一顆。
+			if snap := s.key(k); !snap.Handled || symbolTab(s) != "常用" || itemTexts(snap)[0] != p {
+				t.Fatalf("設定關閉時 Shift＋' 開選單、第一顆 %q：%+v", p, snap)
+			}
+			continue
+		}
 		if snap := s.key(k); !snap.Handled || snap.Text() != p {
 			t.Fatalf("設定關閉時 %q 照舊打 %q：%+v", k, p, snap)
 		}

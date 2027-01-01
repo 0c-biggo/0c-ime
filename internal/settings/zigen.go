@@ -12,6 +12,7 @@ var zhuyinOnly = []string{
 	"selection", "punctuation", "mixed-input", "auto-candidates", "right-accepts-rewrite", "toneless",
 	"keyboard-layout", "style-shift-delete",
 	"fuzzy-z-zh", "fuzzy-c-ch", "fuzzy-s-sh", "fuzzy-en-eng",
+	"symbol-menu-key",               // 字根版的符號選單按 = 再按 Tab，呼叫鍵只對注音有作用（symbols.txt 分類兩版共用）
 	"left-shift", PreviewRetiredKey, // 靈犀注音舊版的鍵
 }
 

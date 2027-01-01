@@ -53,7 +53,8 @@ type candState struct {
 	kind          string
 	direct        bool   // empty composition: selection commits once.
 	ids           []int  // stable palette IDs, independent of recent order.
-	symbols       string // 反引號符號選單的目前分頁（#290）；空字串表示不是符號選單
+	symbols       string // 符號選單的目前分頁（#290）；空字串表示不是符號選單
+	symbolShift   bool   // 符號選單由 Shift＋' 開啟：分頁不列「最近」，預設第一頁是「常用」或自訂檔第一頁
 	// split > 0 時是混合清單（#161）：items[:split] 是 start/length 的詞，items[split:] 接著列
 	// 游標那個字（位置 single）的單字候選，翻頁就看得到，不必先按 Tab 換到單字。
 	split  int
@@ -184,6 +185,19 @@ type Session struct {
 	// （含未按 Shift 的 [ ] ' \）都打鍵帽上的半形字元（all_symbols.go），全形標點用 Ctrl＋符號。開著時 ShiftSymbolHalfwidth
 	// 不起作用。零值時行為與沒有此功能時相同。
 	AllSymbolsHalfwidth bool
+	// SymbolMenuKey 由宿主依「符號選單按鍵」設定：shift_apostrophe（只有 Shift＋'）、
+	// backtick（只有反引號）或 both（兩者都開，預設）。空字串與不認得的值同 both，
+	// 行為與沒有此設定時相同（反引號照舊，Shift＋' 多一條近路）。
+	// 被關掉的入口照原行為：Shift＋' 打「；」，反引號照一般按鍵（組字中插字面、沒組字交還應用程式；
+	// 微軟參考的反引號前導與全形模式不受影響）。
+	SymbolMenuKey string
+	// SymbolFile 由宿主提供 symbols.txt 的內容（與設定檔同層，路徑由宿主決定）：
+	// 開符號選單時呼叫，Stamp 沒變就用解析快取，改完檔下次開表生效；
+	// 檔案不存在、空白或格式壞掉時用內建目錄。nil 表示不讀自訂檔。
+	SymbolFile   func() SymbolFile
+	symbolTabs   []symbols.Tab // 解析好的自訂分頁；nil 表示用內建目錄
+	symbolStamp  uint64
+	symbolLoaded bool
 	// CJKLatinSpace 由宿主依「中英文之間自動加空格」設定（#273，預設關）：送出時在同一次送出的文字裡，漢字與英文字母
 	// 直接相連的地方補一個半形空格（cjk_latin_space.go）。組字區照打的顯示；學習、前文與簡體對照都用補空格前的文字，
 	// 送給外殼的 Commit 是補過的（外殼核對前文時比對的就是它）。私人欄位不補。零值時不補。
@@ -825,6 +839,14 @@ func (s *Session) key(k string) (handled bool, commit string) {
 		s.openPalette()
 		return true, ""
 	}
+	if s.symbolMenuShiftKey(k) {
+		// Shift＋' 開符號選單（全鍵面通用）：原始定義的「；」是第一顆，後面是方向鍵符號，
+		// Tab 照舊換分類。組字中同反引號入口：插在游標處，未打完的注音先留著，選了才換掉。
+		// 放在混打之前，未送出的英文先定下來，同反引號。衝突習慣在 symbolMenuShiftKey 擋下。
+		s.flushMixed()
+		s.openSymbolMenu(true, s.cursor, 0, !s.comp.Empty())
+		return true, ""
+	}
 	if s.mixedKey(k) {
 		return true, ""
 	}
@@ -968,11 +990,13 @@ func (s *Session) key(k string) (handled bool, commit string) {
 		s.openCandidates(0)
 		return true, ""
 	}
-	if k == "`" {
+	if k == "`" && s.symbolMenuAllows(false) {
 		s.flushMixed()
-		s.openSymbolMenu(s.cursor, 0, !s.comp.Empty())
+		s.openSymbolMenu(false, s.cursor, 0, !s.comp.Empty())
 		return true, ""
 	}
+	// 符號選單按鍵設成只有 Shift＋' 時，反引號不開選單，往下照一般按鍵：
+	// 組字中插字面 `，沒組字交還應用程式。微軟參考的前導與全形模式在 styleKey 已先處理，不受影響。
 	runes := []rune(k)
 	if len(runes) != 1 {
 		return false, ""
@@ -2383,7 +2407,8 @@ func (s *Session) snapshot() proto.Snapshot {
 		lo := s.candidatePage() * s.pageSize()
 		for id := lo; id < min(lo+s.pageSize(), len(s.cand.items)); id++ {
 			item := proto.CandidateItem{ID: s.candidateID(id), Text: s.cand.items[id].Entry.Surface}
-			if s.cand.kind == "phrases" {
+			if s.cand.kind == "phrases" || s.cand.symbols != "" {
+				// 符號選單的自訂項目可以是慣用詞句，顯示同片語截斷，選取插入完整內容。
 				item.Text = phraseLabel(item.Text)
 			}
 			if id < len(s.cand.matched) {
