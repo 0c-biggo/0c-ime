@@ -13,6 +13,7 @@ import (
 
 func previewHost(t *testing.T, words sessionWords, options string) (*ipcHost, uint64) {
 	t.Helper()
+	zhuyinOnly(t, "打字時預覽候選")
 	root := hostDir(t)
 	hostSettings(t, root, []byte(`{"selection":"statistical","auto_candidates":true`+options+`}`))
 	h := runHost(t, nativeHost(t), root, sessionData(t, words))
@@ -182,6 +183,7 @@ func TestAutoCandidatesDefaultOff(t *testing.T) {
 }
 
 func TestAutoCandidatesTabCycle(t *testing.T) {
+	zhuyinOnly(t, "打字時預覽候選")
 	var cfg map[string]any
 	if err := json.Unmarshal(profileData(t, "mcbopomofo"), &cfg); err != nil {
 		t.Fatal(err)

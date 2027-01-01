@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/enginedir"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/vocabapi"
 )
 
@@ -28,7 +29,7 @@ func TestIPCEngineRedirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 預設資料包可以載入。若轉交，測試程式會回報傳入的字典與防重入標記。
-	script := filepath.Join(target, "0c-server")
+	script := filepath.Join(target, product.ID+"-server")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$ZC_ENGINE_REDIRECTED $@\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +99,8 @@ func TestIPCEngineVersionAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Linux 核心更新的版本目錄沒有 0c-mcp。僅放引擎、同版更新器和配對字典。
-	for _, name := range []string{"0c-server", "0c-update"} {
-		b, err := os.ReadFile(nativeBinary(t, name))
+	for bin, name := range map[string]string{"0c-server": product.ID + "-server", product.ID + "-update": product.ID + "-update"} {
+		b, err := os.ReadFile(nativeBinary(t, bin))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +120,7 @@ func TestIPCEngineVersionAPI(t *testing.T) {
 	if err := vocabapi.SaveConfig(base, cfg); err != nil {
 		t.Fatal(err)
 	}
-	h := &ipcHost{T: t, root: root, done: make(chan struct{}), current: filepath.Join(root, "0c/0c.sock"), legacy: filepath.Join(root, "zuin/zuin.sock")}
+	h := &ipcHost{T: t, root: root, done: make(chan struct{}), current: filepath.Join(root, product.LinuxRuntime), legacy: defaultLegacy(root)}
 	h.start(nativeHost(t))
 	if info := h.op("health").Info; info["api_state"] != "listening" || info["api_addr"] != cfg.Addr() {
 		t.Fatal(info)

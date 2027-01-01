@@ -103,7 +103,7 @@ func TestMarkCancelAndOtherKeys(t *testing.T) {
 	if snap := s.key(proto.KeyLeft); hasMarked(snap) || snap.Cursor.Rune != 0 {
 		t.Fatalf("其他按鍵取消標示後照常處理：%+v", snap)
 	}
-	if s.engine.vocab(proto.VocabRequest{Op: proto.VocabStatus}).Count != 0 {
+	if v := s.engine.vocab(proto.VocabRequest{Op: proto.VocabStatus}); v.Count != 0 || v.Stored != 0 {
 		t.Fatal("取消不加詞")
 	}
 	// 沒在組字：交還應用程式（照常選取文字）。
