@@ -3843,7 +3843,11 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         if (zc_by_char(s->opt.kind) && s->suggestion && !strcmp(k,"Tab")) return accept(s);
         zc_root_result r=zc_root_key(s,&k,out);
         if (r==ZC_ROOT_NEXT) {
+            // 同一鍵還要起下一個字，沿用這次按鍵的私密與學習限制。
+            bool private_input=s->privacy, blocked=s->local_blocked;
             if (!commit(s,false)) return false;
+            s->privacy=private_input;
+            s->local_blocked=blocked;
             zc_join_document(s);
             r=zc_root_key(s,&k,out);
         }
