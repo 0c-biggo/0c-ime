@@ -8,7 +8,11 @@ void zc_root_options(zc_options *o) {
     // 字根碼沒有聲調與近音。
     o->toneless=o->abbreviation=o->mixed_input=o->mixed_with_toneless=o->nine_segment=false;
     o->auto_candidates=false;
-    o->halfwidth_backslash=o->halfwidth_underscore=o->halfwidth_double_quote=false;
+    o->halfwidth_backslash=o->halfwidth_underscore=false;
+    // 倉頡、速成的 , . ; 直接打得出「，。；」，加 Shift 改打《》與半形雙引號。選了「靈犀」（classic）或其他標點操作就照原本的標點。
+    // 其他碼表不變：行列、大易的 , . ; 是字根，要靠 Shift 打「，。；」。
+    o->title_marks=o->halfwidth_double_quote=o->style.punctuation==ZC_PUNCT_DEFAULT &&
+        (o->kind==ZC_KIND_QUICK || o->kind==ZC_KIND_CANGJIE);
     o->fuzzy_select=o->fuzzy_auto=0;
     o->spatial=(zc_spatial_options){0};
     o->rerank=NULL;

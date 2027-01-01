@@ -109,7 +109,7 @@ func keywords(key string) []string {
 		return []string{"選字", "數量"}
 	case "style-punctuation":
 		if product.Zigen {
-			return []string{"逗號", "句號"}
+			return []string{"逗號", "句號", "引號", "分號"}
 		}
 		return []string{"微軟注音", "逗號", "句號"}
 	case "style-shift-letter":

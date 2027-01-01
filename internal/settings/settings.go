@@ -1356,6 +1356,7 @@ func (s Settings) valueHints(goos, key string) map[string]string {
 	case "style-punctuation":
 		if product.Zigen { // 大易的 ` 直接送出標點或地址
 			return map[string]string{
+				"0c":        "倉頡、速成按 Shift＋' 打半形 \"，Shift＋, . 打《》；其他同靈犀。",
 				"microsoft": "先按 ` 再按符號鍵打全形標點，大易除外；只參考常用規則，不是完整重現。",
 				"standard":  "參考小麥的標點規則，不是完整重現。",
 				"chewing":   "參考新酷音的標點規則，不是完整重現。",

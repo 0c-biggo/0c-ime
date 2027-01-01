@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 func TestProfilesMigrationAndCompleteRoundTrip(t *testing.T) {
@@ -281,5 +283,16 @@ func TestStyleRulesDisableOnlyConflictingFeatures(t *testing.T) {
 	}
 	if err := s.Set("style-shift-letter", "lower"); err == nil || !strings.Contains(err.Error(), "打小寫字母") {
 		t.Fatalf("混打開著時改成 Shift 小寫要擋並說明：%v", err)
+	}
+}
+
+// 「倉頡參考」只有靈犀字根有；注音版的 Shift＋' 用 halfwidth-double-quote。
+func TestZhuyinHasNoCangjiePunctuation(t *testing.T) {
+	if product.Zigen {
+		t.Skip("靈犀字根有這個選項")
+	}
+	s := Default()
+	if err := s.Set("style-punctuation", "classic"); err == nil {
+		t.Fatal("注音版接受了 classic")
 	}
 }
