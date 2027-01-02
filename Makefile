@@ -185,7 +185,7 @@ test-fast:
 	@test -n "$$FAST_RUN" && test -n "$(strip $(FAST_PKGS))" || { echo 'FAST_RUN 和 FAST_PKGS 不可為空' >&2; exit 1; }
 	@$(MAKE) $(if $(filter -j%,$(MAKEFLAGS)),,-j6) native-golden-drivers NATIVE_OUT="$(FAST_OUT)"
 	@set -eu; log=$$(mktemp); trap 'rm "$$log"' EXIT; \
-		ZC_NATIVE_BIN="$(abspath $(FAST_OUT))" $(GO) test -tags nativegolden -count=1 -v -run "$$FAST_RUN" $(FAST_PKGS) >"$$log" 2>&1 || { cat "$$log"; exit 1; }; \
+		ZC_NATIVE_BIN="$(abspath $(FAST_OUT))" $(GO) test -tags nativegolden$(PRODUCT_TEST_TAG) -count=1 -v -run "$$FAST_RUN" $(FAST_PKGS) >"$$log" 2>&1 || { cat "$$log"; exit 1; }; \
 		cat "$$log"; \
 		grep -q '^--- PASS: ' "$$log" || { echo '沒有執行通過的案例，請檢查 FAST_RUN 和 FAST_PKGS' >&2; exit 1; }
 
