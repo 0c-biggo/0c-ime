@@ -26,7 +26,7 @@ func builtinSession(t *testing.T, kind, preset string, flags int) *sessionBox {
 	return builtinWordsSession(t, kind, preset, flags, quickWords())
 }
 
-func builtinWordsSession(t *testing.T, kind, preset string, flags int, words map[string]float64) *sessionBox {
+func builtinPack(t *testing.T, kind string, words map[string]float64) string {
 	t.Helper()
 	data := quickPack(t, words)
 	read := func(name string) []byte {
@@ -56,6 +56,12 @@ func builtinWordsSession(t *testing.T, kind, preset string, flags int, words map
 	if err := os.WriteFile(filepath.Join(data, "zigen", kind+".bin"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return data
+}
+
+func builtinWordsSession(t *testing.T, kind, preset string, flags int, words map[string]float64) *sessionBox {
+	t.Helper()
+	data := builtinPack(t, kind, words)
 	p, ok := inputstyle.Get(preset)
 	if !ok {
 		t.Fatalf("沒有操作習慣 %s", preset)
