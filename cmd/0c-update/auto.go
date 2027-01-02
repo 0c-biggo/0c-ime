@@ -983,6 +983,8 @@ func statusMap(base, installed string, dial autoupdate.Dialer) map[string]any {
 				delete(values, key)
 			}
 			values["dayi_address"] = st.DayiAddress
+			values["double_backspace_ms"] = st.DoubleBackspaceMS
+			values["guess_auto_commit"] = st.GuessAutoCommit
 		} else {
 			values["halfwidth_backslash"] = st.HalfwidthBackslash
 			values["halfwidth_underscore"] = st.HalfwidthUnderscore

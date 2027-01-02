@@ -290,6 +290,9 @@ static bool decode(zc_settings *cfg, json *obj) {
     o->document_context_off=!flag(obj,"document_context",true);
     o->shift_symbol_halfwidth=flag(obj,"shift_symbol_halfwidth",false);
     o->all_symbols_halfwidth=o->shift_symbol_halfwidth && flag(obj,"all_symbols_halfwidth",false);
+    ms=yyjson_get_uint(yyjson_obj_get(obj,"double_backspace_ms"));
+    o->double_backspace_ms=(ms==100 || ms==130 || ms==150 || ms==170 || ms==200) ? (unsigned)ms : 0;
+    o->guess_auto_commit=flag(obj,"guess_auto_commit",false);
     o->dayi_address=flag(obj,"dayi_address",false);
     o->cjk_latin_space=flag(obj,"cjk_latin_space",false);
     o->cjk_digit_space=o->cjk_latin_space && flag(obj,"cjk_digit_space",false);

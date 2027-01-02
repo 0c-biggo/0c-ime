@@ -4,6 +4,7 @@ package settings
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,7 +26,7 @@ func TestZigenItems(t *testing.T) {
 			t.Errorf("Keys 還有 %s", key)
 		}
 	}
-	for goos, want := range map[string]int{"linux": 35, "windows": 36, "darwin": 36} {
+	for goos, want := range map[string]int{"linux": 37, "windows": 38, "darwin": 38} {
 		items := s.itemsOn(goos)
 		if len(items) != want {
 			t.Errorf("%s 有 %d 項，應為 %d", goos, len(items), want)
@@ -165,6 +166,108 @@ func TestZigenEveryItemCanBeSaved(t *testing.T) {
 	for _, it := range loaded.Items() {
 		if it.Value != want[it.Key] {
 			t.Errorf("%s 讀回 %s，存的是 %s", it.Key, it.Value, want[it.Key])
+		}
+	}
+}
+
+// 連按兩次 Backspace：預設關閉，只收選單裡的間隔。舊檔的怪值原樣留著。
+func TestZigenDoubleBackspace(t *testing.T) {
+	if v, _ := Default().Value("double-backspace"); v != "off" {
+		t.Fatalf("預設 %q", v)
+	}
+	for _, goos := range helpGOOS {
+		for _, it := range Default().itemsOn(goos) {
+			if it.Key == "double-backspace" && strings.Contains(it.Description, "多按會刪到前面的字") != (goos == "windows") {
+				t.Errorf("%s 的說明 %q", goos, it.Description)
+			}
+		}
+	}
+	path := filepath.Join(t.TempDir(), FileName)
+	for value, ms := range map[string]int{"100": 100, "130": 130, "150": 150, "170": 170, "200": 200, "off": 0} {
+		s := Default()
+		if err := s.Set("double-backspace", value); err != nil {
+			t.Fatal(err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		back, err := Load(path)
+		if v, _ := back.Value("double-backspace"); err != nil || v != value || back.DoubleBackspaceMS != ms {
+			t.Errorf("存 %s 讀回 %s（%d 毫秒）%v", value, v, back.DoubleBackspaceMS, err)
+		}
+	}
+	for _, bad := range []string{"250", "300", `"200"`, "-1", "null", "true"} {
+		if err := os.WriteFile(path, []byte(`{"schema":2,"double_backspace_ms":`+bad+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if err != nil || s.DoubleBackspaceMS != 0 {
+			t.Fatalf("%s：%d %v", bad, s.DoubleBackspaceMS, err)
+		}
+		if bad == "null" {
+			continue // JSON 的 null 等於沒有設定
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(path); !strings.Contains(string(b), `"double_backspace_ms": `+bad) {
+			t.Errorf("沒有保留 %s：%s", bad, b)
+		}
+	}
+	s := Default()
+	var se *SetError
+	if err := s.Set("double-backspace", "250"); !errors.As(err, &se) || se.Code != CodeInvalidValue {
+		t.Errorf("250：%v", err)
+	}
+}
+
+// 「打錯字根時自動送出猜測的字」預設關，讀不懂的值當關閉，存檔時保留原文。
+func TestZigenGuessAutoCommit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	for _, c := range []struct{ raw, want string }{{"true", "on"}, {"false", "off"}, {`"on"`, "off"}, {"1", "off"}} {
+		if err := os.WriteFile(path, []byte(`{"schema":1,"guess_auto_commit":`+c.raw+`}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if got, _ := s.Value("guess-auto-commit"); err != nil || got != c.want {
+			t.Fatalf("%s 讀成 %q %v", c.raw, got, err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(path); !strings.Contains(string(b), `"guess_auto_commit": `+c.raw) {
+			t.Errorf("存檔後沒有保留 %s：%s", c.raw, b)
+		}
+	}
+	s := Default()
+	if got, _ := s.Value("guess-auto-commit"); got != "off" {
+		t.Errorf("預設 %q", got)
+	}
+	var se *SetError
+	if err := s.Set("guess-auto-commit", "yes"); !errors.As(err, &se) || se.Code != CodeInvalidValue {
+		t.Errorf("yes：%v", err)
+	}
+	// 從讀不懂的值開始改，原文不留下。
+	for _, value := range []string{"on", "off"} {
+		if err := os.WriteFile(path, []byte(`{"schema":2,"guess_auto_commit":1}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Set("guess-auto-commit", value); err != nil {
+			t.Fatal(err)
+		}
+		if err := Save(path, s); err != nil {
+			t.Fatal(err)
+		}
+		back, err := Load(path)
+		if got, _ := back.Value("guess-auto-commit"); err != nil || got != value {
+			t.Errorf("存 %s 讀回 %q %v", value, got, err)
+		}
+		if b, _ := os.ReadFile(path); strings.Contains(string(b), `"guess_auto_commit": 1`) {
+			t.Errorf("改成 %s 後還留著原文：%s", value, b)
 		}
 	}
 }

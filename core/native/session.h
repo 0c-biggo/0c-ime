@@ -47,6 +47,8 @@ typedef struct {
     zc_personal *root_words; // 字根產品共用的詞面紀錄與自訂詞，不用這份模型解碼字根
     const zc_table *table; // 靈米以後的種類才有，借用到 session 結束
     const zc_lexicon *char_frequency; // 碼表猜字用的字頻：倉頡的詞庫，借用到 session 結束。沒有就看單獨成詞的頻率
+    bool guess_auto_commit; // 列出錯碼的猜測後，打下一個字根就送出反白的字，預設關閉。速成不適用
+    unsigned double_backspace_ms; // 這段時間內連按兩次 Backspace 清掉整個碼，0 是關閉。速成不適用
     bool dayi_address; // 大易的 ' [ ] - \ ` 打號路街鄉鎮巷，預設是標點
     zc_layout layout;
     zc_input_style style;
@@ -108,6 +110,7 @@ typedef struct {
     uint64_t context_id; // on=true 時回傳前一次提交的確認碼
     bool digit_known, digit_before; // 外殼可在未組字時告知游標前是否為半形數字
     bool restore; // ZC_TOGGLE 立即切回注音，外殼已確認中間沒有其他操作
+    uint64_t at_ms; // 收到按鍵的單調時間，0 表示不知道，不判斷連按
 } zc_request;
 
 enum { ZC_NINE_MAX=12 };

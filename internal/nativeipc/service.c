@@ -141,6 +141,10 @@ static void data_info(zc_service *s) {
 static const char *boolean(bool value) { return value ? "true" : "false"; }
 
 static bool input_info(const zc_options *o, zc_ipc_info *out) {
+#ifdef ZC_PRODUCT_ZIGEN
+    char erase[11];
+    snprintf(erase,sizeof(erase),"%u",o->double_backspace_ms);
+#endif
     static const char *const layouts[]={"standard","eten","hsu","pinyin","xiaohe"};
     if ((unsigned)o->layout>ZC_XIAOHE) return false;
     return zc_ipc_info_set(out,"keyboard_layout",layouts[o->layout]) &&
@@ -150,6 +154,8 @@ static bool input_info(const zc_options *o, zc_ipc_info *out) {
         zc_ipc_info_set(out,"all_symbols_halfwidth",boolean(o->all_symbols_halfwidth)) &&
 #ifdef ZC_PRODUCT_ZIGEN
         zc_ipc_info_set(out,"dayi_address",boolean(o->dayi_address)) &&
+        zc_ipc_info_set(out,"double_backspace_ms",erase) &&
+        zc_ipc_info_set(out,"guess_auto_commit",boolean(o->guess_auto_commit)) &&
 #endif
         zc_ipc_info_set(out,"cjk_latin_space",boolean(o->cjk_latin_space)) &&
         zc_ipc_info_set(out,"cjk_digit_space",boolean(o->cjk_digit_space)) &&

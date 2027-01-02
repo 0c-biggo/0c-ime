@@ -68,7 +68,7 @@ static void reset(zc_session *s) {
     clear_latin(s);
     if (s->nine) s->nine->count=0;
     s->py_n=s->sp_at=0;
-    s->root_quick=s->root_choosing=s->root_failed=false;
+    s->root_quick=s->root_choosing=s->root_failed=s->root_after_guess=false;
     zc_clear_tails(s);
     zc_forget_repair(s);
     s->repair_length=0;
@@ -3843,7 +3843,12 @@ static bool key(zc_session *s, const char *k, zc_snapshot *out) {
         if (zc_by_char(s->opt.kind) && s->suggestion && !strcmp(k,"Tab")) return accept(s);
         zc_root_result r=zc_root_key(s,&k,out);
         if (r==ZC_ROOT_NEXT) {
+            // 還是同一次按鍵，commit 清掉的這些要留著。
+            bool private_input=s->privacy, blocked=s->local_blocked, after_guess=s->root_after_guess;
             if (!commit(s,false)) return false;
+            s->privacy=private_input;
+            s->local_blocked=blocked;
+            s->root_after_guess=after_guess;
             zc_join_document(s);
             r=zc_root_key(s,&k,out);
         }
@@ -4538,6 +4543,14 @@ bool zc_handle(zc_session *s, zc_request r, zc_snapshot *out) {
     if (r.action!=ZC_VIEW && r.action!=ZC_DISPLAY && r.action!=ZC_CONTEXT) {
         s->retry_symbol=s->refused_symbol;
         s->refused_symbol.text[0]=0;
+    }
+    if (!s->py_n) s->root_after_guess=false;
+    if (r.action!=ZC_VIEW && r.action!=ZC_CONTEXT && r.action!=ZC_DISPLAY) {
+        s->now_ms=r.at_ms;
+        if (!r.at_ms || (r.action!=ZC_BACKSPACE && (r.action!=ZC_KEY || strcmp(r.key,"Backspace")))) {
+            s->erased_at=0;
+            s->spare_erases=0;
+        }
     }
     if (r.action!=ZC_KEY && r.action!=ZC_VIEW) s->marking=false;
     s->allow_rerank=r.action==ZC_SYMBOL || r.action==ZC_BACKSPACE ||

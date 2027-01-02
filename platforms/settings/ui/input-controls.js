@@ -5,7 +5,7 @@
   window.ZcInputControls = function ({ h, labels, candidates, resume }) {
     const segmented = new Set(['toggle-key', 'mode-memory', 'start-mode', 'selection', 'candidate-cursor',
       'candidate-layout', 'candidate-rows', 'candidate-size', 'style-page-size', 'dayi-keys']);
-    const dropdown = new Set(['keyboard-layout', 'selection-keys', 'shift-symbol-halfwidth', 'cjk-latin-space']);
+    const dropdown = new Set(['keyboard-layout', 'selection-keys', 'shift-symbol-halfwidth', 'cjk-latin-space', 'double-backspace']);
     const label = (item, value) => item.value_labels?.[value] || labels[value] || value;
     let lastTap = null;
     let fullPage = false;

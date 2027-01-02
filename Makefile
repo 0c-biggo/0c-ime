@@ -54,8 +54,9 @@ test-zigen:
 	GOOS=windows CGO_ENABLED=0 $(GO) build -tags zigen -o /dev/null ./cmd/0c-update
 	GOOS=darwin CGO_ENABLED=0 $(GO) build -tags zigen -o /dev/null ./cmd/0c-update
 	$(GO) test -tags zigen -run 'Zigen|HeaderMatches' ./cmd/... ./internal/...
-	$(MAKE) PRODUCT=zigen native-server
+	$(MAKE) PRODUCT=zigen native-golden-drivers
 	ZC_NATIVE_BIN="$(abspath build/native-zigen)" $(GO) test -tags zigen -run "^TestZigenVocabOffline$$" ./cmd/0c-update
+	ZC_NATIVE_BIN="$(abspath build/native-zigen)" $(GO) test -tags zigen,nativegolden -run "^TestZigen(DoubleBackspace|GuessCommit)" ./internal/nativecheck
 
 PRODUCT_CPPFLAGS := $(if $(PRODUCT),-DZC_PRODUCT_ZIGEN) -Iinternal/product
 PRODUCT_GOFLAGS  := $(if $(PRODUCT),-tags $(PRODUCT))
