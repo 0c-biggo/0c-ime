@@ -16,17 +16,17 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/settings"
 )
 
-// 預設（0c，設定裡是「倉頡參考」）時，倉頡、速成的 Shift＋' 從「；」改成半形雙引號，Shift＋, 和 Shift＋. 從「，。」改成《》，
-// 其他標點不變；選「靈犀」（classic）照原本的標點。行列的 , . ; 是字根，加 Shift 仍要打得出「，。；」。
+// 選「倉頡參考」時，倉頡、速成的 Shift＋' 從「；」改成半形雙引號，Shift＋, 和 Shift＋. 從「，。」改成《》，
+// 其他標點不變；預設「靈犀」（0c）照原本的標點。行列的 , . ; 是字根，加 Shift 仍要打得出「，。；」。
 func TestCangjiePunctuation(t *testing.T) {
 	const others = `;',.\<>?:!()[]{}_^~&`
 	data := builtinPack(t, "array", quickWords())
-	for _, style := range []string{"classic", "0c"} {
+	for _, style := range []string{"0c", "cangjie"} {
 		p, _ := inputstyle.Get("0c")
 		p.Rules.Punctuation = style
 		e := connectEngine(t, startStyledIPC(t, data, 0, filepath.Join(t.TempDir(), "user.json"), p, styleBits(p.Behavior, 0)))
 		for _, tc := range []struct{ kind, code, word string }{{"cangjie", "vnd", "好"}, {"quick", "of", "你"}, {"array", "a", "一"}} {
-			half := style != "classic" && tc.kind != "array"
+			half := style == "cangjie" && tc.kind != "array"
 			quote := "；"
 			if half {
 				quote = `"`
@@ -90,7 +90,7 @@ func TestCangjiePunctuation(t *testing.T) {
 			t.Errorf("%s 全形時按 \" 送出 %q", style, got)
 		}
 		title := "，。"
-		if style != "classic" {
+		if style == "cangjie" {
 			title = "《》"
 		}
 		if got := w.key("<").Commit + w.key(">").Commit + w.key(proto.KeyEnter).Commit; got != title {
@@ -118,7 +118,7 @@ func TestCangjiePunctuation(t *testing.T) {
 
 // 匯入的碼表不套用倉頡的標點。
 func TestCangjiePunctuationLeavesImportedTables(t *testing.T) {
-	for _, style := range []string{"classic", "0c"} {
+	for _, style := range []string{"0c", "cangjie"} {
 		p, _ := inputstyle.Get("0c")
 		p.Rules.Punctuation = style
 		user := filepath.Join(t.TempDir(), "user.json")
@@ -135,8 +135,8 @@ func TestCangjiePunctuationLeavesImportedTables(t *testing.T) {
 	}
 }
 
-// 設定檔存 classic 時和 0c 一樣能與聲調選填並用，引擎不會把設定當成不相容而退回唯讀。
-func TestCangjiePunctuationClassicKeepsToneless(t *testing.T) {
+// 設定檔存 cangjie 時和 0c 一樣能與聲調選填並用，引擎不會把設定當成不相容而退回唯讀。
+func TestCangjiePunctuationKeepsToneless(t *testing.T) {
 	if product.Zigen {
 		t.Skip("靈犀字根沒有聲調選填")
 	}
@@ -156,7 +156,7 @@ func TestCangjiePunctuationClassicKeepsToneless(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored := bytes.ReplaceAll(raw, []byte(`"punctuation": "0c"`), []byte(`"punctuation": "classic"`))
+	stored := bytes.ReplaceAll(raw, []byte(`"punctuation": "0c"`), []byte(`"punctuation": "cangjie"`))
 	if bytes.Equal(stored, raw) {
 		t.Fatal("設定檔沒有標點操作")
 	}

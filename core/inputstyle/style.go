@@ -43,7 +43,7 @@ func (r Rules) Validate() error {
 		{"shift_delete", r.ShiftDelete, []string{"0c", "tone"}},
 		{"up", r.Up, []string{"0c", "cycle"}},
 		{"candidate_tab", r.CandidateTab, []string{"length", "grid", "next"}},
-		{"punctuation", r.Punctuation, []string{"0c", "microsoft", "standard", "chewing", "classic"}},
+		{"punctuation", r.Punctuation, []string{"0c", "microsoft", "standard", "chewing", "cangjie"}},
 		{"shift_space", r.ShiftSpace, []string{"disabled", "fullwidth", "space", "single"}},
 		{"tab", r.Tab, []string{"0c", "cycle", "segment"}},
 		{"candidate_space", r.CandidateSpace, []string{"page", "select"}},

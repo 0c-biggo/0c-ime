@@ -28,7 +28,7 @@ typedef struct {
 // 對應 core/inputstyle.Rules。全零沿用未指定輸入樣式的行為。
 typedef struct {
     unsigned version;
-    enum { ZC_PUNCT_DEFAULT, ZC_PUNCT_MS, ZC_PUNCT_STANDARD, ZC_PUNCT_CHEWING, ZC_PUNCT_CLASSIC } punctuation;
+    enum { ZC_PUNCT_DEFAULT, ZC_PUNCT_MS, ZC_PUNCT_STANDARD, ZC_PUNCT_CHEWING, ZC_PUNCT_CANGJIE } punctuation;
     enum { ZC_SHIFT_DISABLED, ZC_SHIFT_WIDTH, ZC_SHIFT_SPACE, ZC_SHIFT_SINGLE } shift_space;
     enum { ZC_LETTER_INLINE, ZC_LETTER_COMMIT, ZC_LETTER_LOWER } shift_letter;
     enum { ZC_TAB_DEFAULT, ZC_TAB_CYCLE, ZC_TAB_SEGMENT } tab;

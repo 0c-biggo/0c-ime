@@ -20,9 +20,8 @@ func ruleSpecs() []ruleSpec {
 	punctuation := []string{"0c", "microsoft", "standard", "chewing"}
 	punctuationLabels := map[string]string{"0c": "靈犀", "microsoft": "微軟參考", "standard": "小麥參考", "chewing": "新酷音參考"}
 	if product.Zigen { // 注音版的 Shift＋' 另有開關（halfwidth-double-quote）
-		// 沒選過的設定檔存的是 0c，所以預設的「倉頡參考」用 0c，「靈犀」另外存 classic。
-		punctuation = slices.Insert(punctuation, 1, "classic")
-		punctuationLabels["0c"], punctuationLabels["classic"] = "倉頡參考", "靈犀"
+		punctuation = slices.Insert(punctuation, 1, "cangjie")
+		punctuationLabels["cangjie"] = "倉頡參考"
 	}
 	return []ruleSpec{
 		{"style-shift-space", "Shift＋空白", "按 Shift＋空白時做什麼。", []string{"disabled", "fullwidth", "space", "single"}, map[string]string{"disabled": "不使用", "fullwidth": "切換全半形", "space": "插入空白", "single": "開單字候選"}, func(r inputstyle.Rules) string { return r.ShiftSpace }, func(r *inputstyle.Rules, v string) { r.ShiftSpace = v }},

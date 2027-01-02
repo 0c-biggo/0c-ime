@@ -3018,7 +3018,7 @@ static bool menu_key(zc_session *s, const char *k) {
             return zc_open_palette(s,false,s->cursor,0);
         }
         if ((s->menu_kind==PALETTE_MENU && !strcmp(k,"=")) ||
-            (s->menu_kind==SYMBOL_MENU && (s->opt.style.punctuation==ZC_PUNCT_DEFAULT || s->opt.style.punctuation==ZC_PUNCT_CLASSIC) && !s->menu[0].length && !strcmp(k,"`"))) {
+            (s->menu_kind==SYMBOL_MENU && (s->opt.style.punctuation==ZC_PUNCT_DEFAULT || s->opt.style.punctuation==ZC_PUNCT_CANGJIE) && !s->menu[0].length && !strcmp(k,"`"))) {
             zc_close_menu(s);
             flush_latin(s,false);
             if (!flush_pending(s)) return false;

@@ -415,7 +415,7 @@ func styleConflicts() []styleConflict {
 		{"style-shift-letter", "mixed-input", "Shift＋英文字母送出組字時關閉", func(r inputstyle.Rules) bool { return r.ShiftLetter == "commit" }},
 		{"style-shift-letter", "mixed-input", "Shift＋英文字母打小寫時關閉", func(r inputstyle.Rules) bool { return r.ShiftLetter == "lower" }},
 		// 聲調選填用 ' 切字、\ 打頓號；微軟參考的半形 ' 會吃掉沒打完的音節，小麥與新酷音的 \ 是全形反斜線。
-		{"style-punctuation", "toneless", "標點操作不是靈犀時關閉", func(r inputstyle.Rules) bool { return r.Punctuation != "0c" && r.Punctuation != "classic" }},
+		{"style-punctuation", "toneless", "標點操作不是靈犀時關閉", func(r inputstyle.Rules) bool { return r.Punctuation != "0c" && r.Punctuation != "cangjie" }},
 	}
 }
 

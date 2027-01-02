@@ -20,7 +20,7 @@ bool zc_apply_style(zc_options *options, const char *json, size_t bytes) {
     bool ok=yyjson_get_uint(yyjson_obj_get(obj,"version"))==1 && (page>=8 && page<=10);
     zc_input_style r={.version=1};
 #define RULE(name,...) rule(obj,#name,(const char *const[]){__VA_ARGS__,NULL},&ok)
-    r.punctuation=RULE(punctuation,"0c","microsoft","standard","chewing","classic");
+    r.punctuation=RULE(punctuation,"0c","microsoft","standard","chewing","cangjie");
     r.shift_space=RULE(shift_space,"disabled","fullwidth","space","single");
     r.shift_letter=RULE(shift_letter,"inline","commit","lower");
     r.tab=RULE(tab,"0c","cycle","segment");

@@ -201,7 +201,7 @@ static bool compatible(json *r, values v, zc_options o) {
     }
     if (on(v,MIXED) && (o.style.shift_space==ZC_SHIFT_WIDTH || o.style.tab==ZC_TAB_SEGMENT ||
         o.style.shift_letter!=ZC_LETTER_INLINE)) return false;
-    return !on(v,TONELESS) || o.style.punctuation==ZC_PUNCT_DEFAULT || o.style.punctuation==ZC_PUNCT_CLASSIC;
+    return !on(v,TONELESS) || o.style.punctuation==ZC_PUNCT_DEFAULT || o.style.punctuation==ZC_PUNCT_CANGJIE;
 }
 
 // 驗證整份風格庫後才取用選中的快照。不認識的風格仍可從平面欄位打字。
