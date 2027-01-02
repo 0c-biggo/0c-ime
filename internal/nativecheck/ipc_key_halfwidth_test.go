@@ -12,6 +12,7 @@ import (
 
 // #145：實際給 C 服務的設定只改指定鍵。前後都能打字，其他標點仍照原設定。
 func TestIPCHostIndividualHalfwidth(t *testing.T) {
+	zhuyinOnly(t, "個別標點改用半形")
 	data := sessionData(t, sessiontest.Toneless)
 	for _, tc := range []struct{ field, key, punct, want string }{
 		{"halfwidth_backslash", `\`, "、", `你\——；，好`},
@@ -50,6 +51,7 @@ func TestIPCHostIndividualHalfwidth(t *testing.T) {
 
 // #145：同時選指定鍵時仍遵守一般注音、倚天單引號和混打英文字串的按法。
 func TestIPCHostIndividualHalfwidthLayouts(t *testing.T) {
+	zhuyinOnly(t, "個別標點改用半形")
 	data := englishBoundaryData(t)
 	for _, tc := range []struct{ settings, keys, want string }{
 		{`"mixed_input":true`, `C:\Users`, `C:\Users`},

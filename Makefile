@@ -16,12 +16,12 @@ help:
 	@echo 'make test-source-release  驗證 GitHub 原始碼與模型 tarball 流程'
 	@echo 'make test-arm64       在 arm64（qemu 或 Apple Silicon）跑 core 測試並對照 amd64 的解碼結果'
 	@echo 'make native-core      建置移植中的 C17 靜態函式庫（不切換桌面引擎）'
-	@echo 'make native-api        建置提供本機詞庫 API 的 0c-update'
+	@echo 'make native-api        建置提供本機詞庫 API 的 0c-update（PRODUCT=zigen 是 0c-zigen-update）'
 	@echo 'make native-cli        建置 C 引擎、CLI 與離線評測工具，輸出到 build/native'
 	@echo 'make native-server     建置 Unix 的 C17 常駐引擎，輸出到 build/native'
 	@echo 'make test-native-golden  用固定指令與預期回覆重播 C 引擎，不連入 Go 選字邏輯'
 	@echo 'make test-native-regression  僅用 C 核心執行固定回歸案例'
-	@echo 'make test-native      以相同按鍵與詞庫比對 C17 核心和 Go 實作'
+	@echo 'make test-native      以相同按鍵與詞庫比對 C17 核心和 Go 實作（PRODUCT=zigen 測靈犀字根的引擎）'
 	@echo 'python3 scripts/source_release.py --help  建立原始碼發佈檔與另附的模型檔'
 	@echo 'make build PREFIX=/usr && make install PREFIX=/usr DESTDIR=…  發行版的系統安裝（由套件管理員更新，見 platforms/linux-system）'
 	@echo 'python3 scripts/package_release.py --help  建立完整 Linux 套件'
@@ -59,6 +59,9 @@ test-zigen:
 
 PRODUCT_CPPFLAGS := $(if $(PRODUCT),-DZC_PRODUCT_ZIGEN) -Iinternal/product
 PRODUCT_GOFLAGS  := $(if $(PRODUCT),-tags $(PRODUCT))
+# 測試要和引擎用同一個產品標籤，預期值才對得上。
+comma := ,
+PRODUCT_TEST_TAG := $(addprefix $(comma),$(PRODUCT))
 NATIVE_OUT ?= build/native$(addprefix -,$(PRODUCT))
 NATIVE_FLAGS = -std=c17 -O2 -Wall -Wextra -pedantic $(CPPFLAGS) $(CFLAGS) $(NATIVE_CFLAGS)
 NATIVE_LIB = $(NATIVE_OUT)/lib0c-core.a
@@ -117,7 +120,7 @@ NATIVE_SERVICE = $(NATIVE_IPC) $(NATIVE_USER) $(wildcard internal/nativeuser/*.h
 NATIVE_VERSION ?= dev
 native-api:
 	@mkdir -p $(NATIVE_OUT)
-	CGO_ENABLED=0 $(GO) build $(PRODUCT_GOFLAGS) -o $(NATIVE_OUT)/0c-update ./cmd/0c-update
+	CGO_ENABLED=0 $(GO) build $(PRODUCT_GOFLAGS) -o $(NATIVE_OUT)/$(if $(PRODUCT),0c-$(PRODUCT),0c)-update ./cmd/0c-update
 
 NATIVE_CLI_PACKAGES = ./cmd/0c-cli ./cmd/0c-reading-eval ./cmd/0c-cross-eval ./cmd/0c-context-recall-eval ./cmd/0c-context-eval ./cmd/0c-recall-eval ./cmd/0c-incremental-cases ./cmd/0c-single-gate ./cmd/0c-personal-sim ./cmd/0c-personal-eval ./cmd/0c-eval ./cmd/0c-fuzzy-eval
 .PHONY: native-cli test-native-deps
@@ -182,7 +185,7 @@ test-fast:
 	@test -n "$$FAST_RUN" && test -n "$(strip $(FAST_PKGS))" || { echo 'FAST_RUN 和 FAST_PKGS 不可為空' >&2; exit 1; }
 	@$(MAKE) $(if $(filter -j%,$(MAKEFLAGS)),,-j6) native-golden-drivers NATIVE_OUT="$(FAST_OUT)"
 	@set -eu; log=$$(mktemp); trap 'rm "$$log"' EXIT; \
-		ZC_NATIVE_BIN="$(abspath $(FAST_OUT))" $(GO) test -tags nativegolden -count=1 -v -run "$$FAST_RUN" $(FAST_PKGS) >"$$log" 2>&1 || { cat "$$log"; exit 1; }; \
+		ZC_NATIVE_BIN="$(abspath $(FAST_OUT))" $(GO) test -tags nativegolden$(PRODUCT_TEST_TAG) -count=1 -v -run "$$FAST_RUN" $(FAST_PKGS) >"$$log" 2>&1 || { cat "$$log"; exit 1; }; \
 		cat "$$log"; \
 		grep -q '^--- PASS: ' "$$log" || { echo '沒有執行通過的案例，請檢查 FAST_RUN 和 FAST_PKGS' >&2; exit 1; }
 
@@ -196,7 +199,7 @@ test-vet:
 	$(GO) vet ./...
 
 test-native-golden: test-native-deps native-golden-drivers
-	ZC_NATIVE_BIN="$(abspath $(NATIVE_OUT))" $(GO) test -tags nativegolden -count=1 -v ./internal/nativecheck ./core/behavior ./internal/datapack
+	ZC_NATIVE_BIN="$(abspath $(NATIVE_OUT))" $(GO) test -tags nativegolden$(PRODUCT_TEST_TAG) -count=1 -v ./internal/nativecheck ./core/behavior ./internal/datapack
 
 # 交付的命令與獨立回歸都不能連入 Go 選字引擎。
 test-native-deps:
@@ -225,12 +228,12 @@ test-native: test-native-deps
 # 由子 make 建置並執行，讓 make -n 只列出指令。
 test-native-run: native-drivers test-native-regression
 	@set -eu; export ZC_NATIVE_BIN="$(abspath $(NATIVE_OUT))"; \
-		$(GO) test -tags nativegolden -count=1 -v $(NATIVE_CLI_PACKAGES) ./internal/fuzzyeval ./internal/nativeinput ./internal/eval ./internal/datapack ./core/behavior; \
-		$(GO) test -tags nativecheck -count=1 -v -run "^Test(Vocab|PersonalReset|ApplyReachesARealEngine|MacInstallGuard)" ./cmd/0c-update; \
+		$(GO) test -tags nativegolden$(PRODUCT_TEST_TAG) -count=1 -v $(NATIVE_CLI_PACKAGES) ./internal/fuzzyeval ./internal/nativeinput ./internal/eval ./internal/datapack ./core/behavior; \
+		$(GO) test -tags nativecheck$(PRODUCT_TEST_TAG) -count=1 -v -run "^Test(Vocab|PersonalReset|ApplyReachesARealEngine|MacInstallGuard)" ./cmd/0c-update; \
 		tags=nativecheck; if [ -z "$${ZC_NATIVE_DATA:-}" ]; then tags=nativecheck,nativegolden; fi; \
-		$(GO) test -tags "$$tags" -count=1 -v ./internal/nativecheck ./internal/servercheck; \
+		$(GO) test -tags "$$tags$(PRODUCT_TEST_TAG)" -count=1 -v ./internal/nativecheck ./internal/servercheck; \
 		if [ -n "$${ZUIN_TEST_NEURAL_WORKER:-}" ] && [ -n "$${ZUIN_TEST_NEURAL_PACKAGE:-}$${ZUIN_TEST_PUNCT_PACKAGE:-}" ]; then \
-			$(GO) test -tags nativecheck -count=1 -v -run "^TestPort" ./internal/neural; \
+			$(GO) test -tags nativecheck$(PRODUCT_TEST_TAG) -count=1 -v -run "^TestPort" ./internal/neural; \
 		fi
 
 test-native-asan:
@@ -295,7 +298,6 @@ SETTINGS_BIN ?=
 PAIRING_LOCK ?= models/pairing.lock.json
 # MODEL_DOWNLOAD=0：關掉設定程式的「下載模型」與沒有模型時的提醒（distribution.json 的 model_download）。
 MODEL_DOWNLOAD ?= 1
-comma := ,
 
 SYS_ID       := 0c$(addprefix -,$(PRODUCT))
 ZC_LIBEXEC   := $(LIBEXECDIR)/$(SYS_ID)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/0c-biggo/0c-ime/bridge/ipc"
 	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/internal/product"
 	"github.com/0c-biggo/0c-ime/internal/settings"
 )
 
@@ -17,6 +18,9 @@ import (
 func TestAutoCandidatesSettingInServer(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(strconv.FormatBool(enabled), func(t *testing.T) {
+			if enabled && product.Zigen {
+				t.Skip("靈犀字根沒有這項功能：打字時預覽候選")
+			}
 			dir := t.TempDir()
 			sock := filepath.Join(dir, "r.sock")
 			config := `{"selection":"statistical"}`

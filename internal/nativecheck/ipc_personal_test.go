@@ -107,7 +107,7 @@ func TestVocabLongWordAndHomophones(t *testing.T) {
 		t.Fatal("加入前不該剛好打得出來，測試沒有意義")
 	}
 	r := e.vocab(proto.VocabRequest{Op: proto.VocabAdd, Words: []vocab.Entry{{Text: armstrong, Readings: []string{armstrongReading}}, {Text: "世傑", Readings: []string{"ㄕˋ ㄐㄧㄝˊ"}}, {Text: "世介", Readings: []string{"ㄕˋ ㄐㄧㄝˋ"}}}})
-	if !r.OK || !r.Changed || r.Count != 3 || r.Batch == nil {
+	if !r.OK || !r.Changed || r.Count != vocabCount(3) || r.Stored != 3 || r.Batch == nil {
 		t.Fatalf("%+v", r)
 	}
 	// 19 音節超過系統詞的解碼上限 8，仍然一次打得出來。
@@ -160,13 +160,13 @@ func TestVocabRemoveUndoAndStatus(t *testing.T) {
 	e := vocabEngine(t, 0, "")
 	add := e.vocab(proto.VocabRequest{Op: proto.VocabAdd, Source: vocab.SourceAssistant, Words: []vocab.Entry{{Text: "世傑", Readings: []string{"ㄕˋ ㄐㄧㄝˊ"}}}})
 	rm := e.vocab(proto.VocabRequest{Op: proto.VocabRemove, Texts: []string{"世傑"}})
-	if !add.OK || add.Batch == nil || !rm.OK || rm.Batch == nil || rm.Count != 0 {
+	if !add.OK || add.Batch == nil || !rm.OK || rm.Batch == nil || rm.Count != 0 || rm.Stored != 0 {
 		t.Fatalf("%+v", rm)
 	}
 	if got := e.typeReading(e.open(proto.ModeZhuyin), "ㄕˋ ㄐㄧㄝˊ").Text(); got == "世傑" {
 		t.Fatal("刪除後立即生效")
 	}
-	if u := e.vocab(proto.VocabRequest{Op: proto.VocabUndo, Batch: rm.Batch.ID}); !u.OK || u.Count != 1 {
+	if u := e.vocab(proto.VocabRequest{Op: proto.VocabUndo, Batch: rm.Batch.ID}); !u.OK || u.Count != vocabCount(1) || u.Stored != 1 {
 		t.Fatalf("%+v", u)
 	}
 	bs := e.vocab(proto.VocabRequest{Op: proto.VocabBatches}).Batches
@@ -174,10 +174,10 @@ func TestVocabRemoveUndoAndStatus(t *testing.T) {
 		t.Fatalf("%+v", bs)
 	}
 	bad := e.vocab(proto.VocabRequest{Op: proto.VocabAdd, Words: []vocab.Entry{{Text: "a c", Readings: []string{"ㄅ"}}}})
-	if bad.OK || bad.Error == nil || bad.Error.Code != vocab.CodeInvalidWord || bad.Changed || bad.Count != 1 {
+	if bad.OK || bad.Error == nil || bad.Error.Code != vocab.CodeInvalidWord || bad.Changed || bad.Count != vocabCount(1) || bad.Stored != 1 {
 		t.Fatalf("%+v", bad)
 	}
-	if st := e.vocab(proto.VocabRequest{Op: proto.VocabStatus}); !st.OK || st.Limit != vocab.MaxWords || st.Version != 3 {
+	if st := e.vocab(proto.VocabRequest{Op: proto.VocabStatus}); !st.OK || st.Limit != vocabLimit() || st.Version != 3 {
 		t.Fatalf("%+v", st)
 	}
 	if l := e.vocab(proto.VocabRequest{Op: proto.VocabList, Query: "ㄕˋ"}); l.Total != 1 || len(l.Words) != 1 || l.Words[0].Text != "世傑" {
@@ -200,7 +200,7 @@ func TestVocabKeepLearnedPhrase(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	r := e.vocab(proto.VocabRequest{Op: proto.VocabKeep, Texts: []string{"世結"}})
-	if !r.OK || r.Count != 1 {
+	if !r.OK || r.Count != vocabCount(1) || r.Stored != 1 {
 		t.Fatalf("%+v", r)
 	}
 	if w, _ := e.vocabSnapshot().Lookup("世結"); w.Source != vocab.SourceLearned {
@@ -342,7 +342,7 @@ func TestVocabEnglishWords(t *testing.T) {
 		t.Fatalf("測試前提：沒加英文詞時 ls␣ 是孬，實得 %q", got)
 	}
 	add := e.vocab(proto.VocabRequest{Op: proto.VocabAdd, Words: []vocab.Entry{{Text: "ls"}, {Text: "kubectl"}, {Text: "世傑", Readings: []string{"ㄕˋ ㄐㄧㄝˊ"}}}})
-	if !add.OK || add.Count != 3 || !add.Changed {
+	if !add.OK || add.Count != vocabCount(3) || add.Stored != 3 || !add.Changed {
 		t.Fatalf("%+v", add)
 	}
 	if got := typeKeys("ls "); got != "ls " {
@@ -369,7 +369,7 @@ func TestVocabEnglishWords(t *testing.T) {
 	if _, ok := e.savedLearning().English["kubectl"]; !ok {
 		t.Fatal("測試前提：學到 kubectl")
 	}
-	if r := e.vocab(proto.VocabRequest{Op: proto.VocabRemove, Texts: []string{"ls", "kubectl"}}); !r.OK || r.Count != 1 {
+	if r := e.vocab(proto.VocabRequest{Op: proto.VocabRemove, Texts: []string{"ls", "kubectl"}}); !r.OK || r.Count != vocabCount(1) || r.Stored != 1 {
 		t.Fatalf("%+v", r)
 	}
 	e.advance(e.conn)
@@ -500,7 +500,7 @@ func TestResetPersonalClearsLearningKeepsVocab(t *testing.T) {
 	if r := e.vocab(proto.VocabRequest{Op: proto.VocabLearnedUndo, Undo: undo.Undo}); r.OK || r.Error == nil || r.Error.Code != vocab.CodeNotFound {
 		t.Fatalf("清除後不能用復原把清掉的詞放回來：%+v", r)
 	}
-	if r := e.vocab(proto.VocabRequest{Op: proto.VocabStatus}); r.Count != 1 {
+	if r := e.vocab(proto.VocabRequest{Op: proto.VocabStatus}); r.Count != vocabCount(1) || r.Stored != 1 {
 		t.Fatalf("自訂詞彙要留著：%+v", r)
 	}
 	if got := e.typeReading(e.open(proto.ModeZhuyin), "ㄕˋ ㄐㄧㄝˊ").Text(); got != "世傑" {

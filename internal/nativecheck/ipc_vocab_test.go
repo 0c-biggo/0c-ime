@@ -70,7 +70,7 @@ func TestIPCVocabEdits(t *testing.T) {
 	second := vocab.Entry{Text: "風警", Readings: []string{"ㄈㄥ ㄐㄧㄥˋ"}}
 	add := proto.VocabRequest{Op: "add", Source: "assistant", Words: []vocab.Entry{first, second, {Text: "PC"}, {Text: "pc"}, {Text: "P2"}, {Text: "p-3"}, {Text: "p.4"}}}
 	r := ask(add)
-	if !r.OK || r.Version != 1 || r.Count != 6 || r.Batch == nil || len(r.Batch.Changes) != 6 || r.Batch.Time != 1700000000 {
+	if !r.OK || r.Version != 1 || r.Count != vocabCount(6) || r.Stored != 6 || r.Batch == nil || len(r.Batch.Changes) != 6 || r.Batch.Time != 1700000000 {
 		t.Fatal(r)
 	}
 	ask(add)
@@ -137,7 +137,7 @@ func TestIPCVocabRejected(t *testing.T) {
 		{Text: "你", Readings: []string{" ㄅㄩ "}}, {Text: "abc", Readings: []string{"ㄚ"}}} {
 		ask(proto.VocabRequest{Op: "add", Words: []vocab.Entry{{Text: "first"}, bad}})
 	}
-	if r := ask(proto.VocabRequest{Op: "list"}); r.Count != 1 || r.Version != 1 || r.Words[0].Text != "五" {
+	if r := ask(proto.VocabRequest{Op: "list"}); r.Count != vocabCount(1) || r.Stored != 1 || r.Version != 1 || r.Words[0].Text != "五" {
 		t.Fatal(r)
 	}
 	ask(proto.VocabRequest{Op: "drain"})
@@ -351,7 +351,7 @@ func TestIPCVocabLimits(t *testing.T) {
 			single := proto.VocabRequest{Op: "add", Words: []vocab.Entry{{Text: "abc"}}}
 			res := ask(single)
 			if n == 9999 {
-				if !res.Changed || res.Count != 10000 || res.Stored != 10000 {
+				if !res.Changed || res.Count != vocabCount(10000) || res.Stored != 10000 {
 					t.Fatal(res)
 				}
 			} else {
@@ -360,12 +360,12 @@ func TestIPCVocabLimits(t *testing.T) {
 				}
 				ask(proto.VocabRequest{Op: "remove", Texts: []string{"word0"}})
 				page := ask(proto.VocabRequest{Op: "list", Offset: 9999})
-				if page.Count != 10000 || page.Stored != 10000 || len(page.Words) != 1 || page.Words[0].Text != "word10000" {
+				if page.Count != vocabCount(10000) || page.Stored != 10000 || len(page.Words) != 1 || page.Words[0].Text != "word10000" {
 					t.Fatal(page)
 				}
 				ask(single)
 				ask(proto.VocabRequest{Op: "remove", Texts: []string{"word1"}})
-				if r := ask(single); !r.Changed || r.Count != 10000 {
+				if r := ask(single); !r.Changed || r.Count != vocabCount(10000) || r.Stored != 10000 {
 					t.Fatal(r)
 				}
 			}
@@ -468,7 +468,7 @@ func TestIPCVocabRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = p.dial(p.legacy)
-	if v := exchange(t, c, ipc.Envelope{Op: "vocab", Vocab: &proto.VocabRequest{Op: "status"}}).Vocab; v == nil || v.Count != 1 {
+	if v := exchange(t, c, ipc.Envelope{Op: "vocab", Vocab: &proto.VocabRequest{Op: "status"}}).Vocab; v == nil || v.Count != vocabCount(1) || v.Stored != 1 {
 		t.Fatal(v)
 	}
 	if string(dataRead(t, root, "vocab.json")) != "external" {

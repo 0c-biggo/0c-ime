@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 func (h *ipcHost) modelState() map[string]string {
@@ -149,7 +151,7 @@ func TestIPCHostModels(t *testing.T) {
 			run := func(bin string) *ipcHost {
 				root := hostDir(t)
 				if tc.source == "user" {
-					models := filepath.Join(root, ".local/share/zuin/models", hash)
+					models := filepath.Join(root, product.LinuxData, "models", hash)
 					link(selectDir, filepath.Join(models, "select"))
 					link(punctDir, filepath.Join(models, "punct"))
 				}

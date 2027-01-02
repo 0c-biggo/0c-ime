@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/0c-biggo/0c-ime/internal/models"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 用更新器寫出的配對狀態驗證服務端的讀取，兩端對目錄排序和雜湊必須一致。
@@ -62,15 +63,17 @@ func TestModelRemindUpdater(t *testing.T) {
 	binary := serverBinary(t)
 	// 短路徑供預設的新舊 socket 使用。
 	home := t.TempDir()
-	base := filepath.Join(home, ".local/share/zuin")
+	base := filepath.Join(home, product.LinuxData)
 	dict := writeCompiledData(t, filepath.Join(base, "data"))
 	if err := os.MkdirAll(filepath.Join(base, "bin"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(home, "calls")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + strconv.Quote(marker) + "\n"
-	if err := os.WriteFile(filepath.Join(base, "bin/0c-update"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"0c-update", product.ID + "-update"} {
+		if err := os.WriteFile(filepath.Join(base, "bin", name), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	test := func(want string, args ...string) {
 		t.Helper()
@@ -86,6 +89,10 @@ func TestModelRemindUpdater(t *testing.T) {
 		if err == nil {
 			os.Remove(marker)
 		}
+	}
+	if product.Zigen {
+		test("") // 靈犀字根沒有模型，預設啟動也不呼叫更新器
+		return
 	}
 	test("models remind\n")
 	test("", "-socket", filepath.Join(home, "custom.sock"))

@@ -23,6 +23,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 	"github.com/0c-biggo/0c-ime/internal/neural/bundle"
 	"github.com/0c-biggo/0c-ime/internal/neural/qsel"
+	"github.com/0c-biggo/0c-ime/internal/product"
 )
 
 // 測試只啟動已建好的 C 服務與同目錄的更新程式。
@@ -467,12 +468,12 @@ func TestEnginePointerRedirectsDefaultLaunch(t *testing.T) {
 	}
 	binary := serverBinary(t)
 	home := t.TempDir()
-	base := filepath.Join(home, ".local/share/zuin")
+	base := filepath.Join(home, product.LinuxData)
 	ver := filepath.Join(base, "versions", "0.1.0-dev.99-test")
 	os.MkdirAll(filepath.Join(ver, "data"), 0o700)
 	// 目標「引擎」是一支腳本，記錄它收到的參數後結束，證明轉交發生且帶入配對字典。
 	marker := filepath.Join(home, "redirected")
-	os.WriteFile(filepath.Join(ver, "0c-server"), []byte("#!/bin/sh\necho \"$@\" > "+marker+"\n"), 0o755)
+	os.WriteFile(filepath.Join(ver, product.ID+"-server"), []byte("#!/bin/sh\necho \"$@\" > "+marker+"\n"), 0o755)
 	os.WriteFile(filepath.Join(ver, "data", "manifest.json"), []byte("{}"), 0o600)
 	os.WriteFile(filepath.Join(base, "engine.json"), []byte(`{"schema":1,"directory":"versions/0.1.0-dev.99-test","version":"0.1.0-dev.99"}`), 0o600)
 	cmd := serverCommand(binary, "-idle-exit", "1s")
