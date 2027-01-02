@@ -789,7 +789,7 @@ int run_driver(int argc, char **argv) {
             uint64_t context=0;
             if (doc) assert(sscanf(first,"%*u,%*u,%*u,%*u,%*u,%" SCNu64,&context)==1);
             zc_request req={(zc_action)action,second,index,on,privacy,group,length,neighbors,nn,doc && length,context,
-                            strstr(line,"digit")!=NULL,strstr(line,"digit1")!=NULL,strstr(line,"restore")!=NULL};
+                            strstr(line,"digit")!=NULL,strstr(line,"digit1")!=NULL,strstr(line,"restore")!=NULL,0};
             if (!strncmp(line,"keybox",6)) {
                 if (!zc_engine_handle(engine,strtoull(line+6,NULL,10),req,&v)) {
                     puts("invalid");

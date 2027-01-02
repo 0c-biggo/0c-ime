@@ -249,6 +249,7 @@ static bool respond(zc_ipc_client *c) {
         (!op || (yyjson_is_str(op) && strlen(yyjson_get_str(op))==yyjson_get_len(op))) &&
         (!version || (yyjson_is_int(version) && (!yyjson_is_uint(version) || yyjson_get_uint(version)<=INT64_MAX))) &&
         (!vocab || yyjson_is_obj(vocab)) && (!req || zc_ipc_request(req,&r,&simplified));
+    r.at_ms=c->server->opt.now(c->server->opt.host)/1000000;
     doc *d=valid ? yyjson_mut_doc_new(NULL) : NULL;
     value *reply=d ? yyjson_mut_obj(d) : NULL;
     char *json=NULL;

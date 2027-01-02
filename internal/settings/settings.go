@@ -119,6 +119,9 @@ type Settings struct {
 	ShiftSymbolHalfwidth bool `json:"shift_symbol_halfwidth"`
 	// DayiAddress：靈犀大易沒在打字時，' [ ] - \ ` 打號、路、街、鄉、鎮、巷，不打標點。只有靈犀字根讀寫這一欄。
 	DayiAddress bool `json:"dayi_address,omitempty"`
+	// DoubleBackspaceMS：打字根時，這段時間（毫秒）內連按兩次 Backspace 清掉整個碼。0 是關閉（預設，缺欄位時也是），
+	// 其他只接受 DoubleBackspaceChoices。速成最多留一碼，不適用。只有靈犀字根讀寫這一欄。
+	DoubleBackspaceMS int `json:"double_backspace_ms,omitempty"`
 	// AllSymbolsHalfwidth：「標點寬度」選「所有符號鍵打半形」（#282）：注音模式所有排列有全形標點的鍵（含未按 Shift 的
 	// [ ] ' \）都打鍵帽上的半形字元，全形標點用 Ctrl＋符號（這時 Ctrl＋標點固定開啟，標準注音的「不打聲調也能選字」暫停）。
 	// 只在 ShiftSymbolHalfwidth 也是 true 時成立：舊版只認得那一個欄位，讀到的是最接近的「Shift＋符號打半形」；
@@ -339,6 +342,24 @@ var ShiftTapChoices = []int{200, 300, 400, 500, 600}
 
 const DefaultShiftTapMS = 300
 
+// DoubleBackspaceChoices 是「連按兩次 Backspace」可選的間隔（毫秒），另外可以關閉。
+var DoubleBackspaceChoices = []int{100, 130, 150, 170, 200}
+
+// doubleBackspaceDescription：Windows 的外殼在沒有組字時不把 Backspace 交給引擎，多按的仍會刪到前面的字。
+func doubleBackspaceDescription(goos string) string {
+	if goos == "windows" {
+		return "打錯時連按兩下就清掉整個碼，多按會刪到前面的字；速成不適用。"
+	}
+	return "打錯時連按兩下就清掉整個碼；速成不適用，按 Esc 一樣能清除。"
+}
+
+func (s Settings) doubleBackspace() string {
+	if s.DoubleBackspaceMS == 0 {
+		return "off"
+	}
+	return strconv.Itoa(s.DoubleBackspaceMS)
+}
+
 // ShiftTapMillis 是引擎回報給外殼的單按時限（毫秒）；值不在選單裡（零值的 Settings）時是預設的 300。
 func (s Settings) ShiftTapMillis() int {
 	if slices.Contains(ShiftTapChoices, s.ShiftTapMS) {
@@ -443,6 +464,14 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 	}
 	if product.Zigen {
 		boolean("dayi_address", &s.DayiAddress)
+		if raw, ok := take("double_backspace_ms"); ok {
+			var ms int
+			if json.Unmarshal(raw, &ms) == nil && (ms == 0 || slices.Contains(DoubleBackspaceChoices, ms)) {
+				s.DoubleBackspaceMS = ms
+			} else {
+				kept["double_backspace_ms"] = raw
+			}
+		}
 	} else {
 		boolean("halfwidth_backslash", &s.HalfwidthBackslash)
 		boolean("halfwidth_underscore", &s.HalfwidthUnderscore)
@@ -563,6 +592,9 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 		if err := typed("dayi_address", s.DayiAddress); err != nil {
 			return nil, err
 		}
+		if err := typed("double_backspace_ms", s.DoubleBackspaceMS); err != nil {
+			return nil, err
+		}
 	} else {
 		if err := typed("halfwidth_backslash", s.HalfwidthBackslash); err != nil {
 			return nil, err
@@ -624,7 +656,7 @@ func (s Settings) notes() []string {
 	if s.extra != "" {
 		_ = json.Unmarshal([]byte(s.extra), &kept)
 	}
-	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "chinese_completion", "auto_candidates", "right_accepts_rewrite", "candidate_layout", "candidate_size", "candidate_rows", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "halfwidth_backslash", "halfwidth_underscore", "halfwidth_double_quote", "cjk_latin_space", "cjk_digit_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "caps_lock_off_on_zhuyin", "mode_switch_hint", "toneless", "dayi_address"} {
+	for _, key := range []string{"selection", "punctuation", "document_context", "mixed_input", "english_autocomplete", "left_shift", "esc_clear", "space_selects", "candidate_cursor", "advance_after_select", "chinese_completion", "auto_candidates", "right_accepts_rewrite", "candidate_layout", "candidate_size", "candidate_rows", "emoji_shortcut", "emoji_equals_first", "keyboard_layout", "selection_keys", "toggle_key", "shift_tap_ms", "mode_memory", "start_mode", "output_simplified", "simplified_hotkey", "ctrl_punctuation", "shift_symbol_halfwidth", "all_symbols_halfwidth", "halfwidth_backslash", "halfwidth_underscore", "halfwidth_double_quote", "cjk_latin_space", "cjk_digit_space", "zhuyin_error_hint", "personal_learning", "caps_lock_english", "caps_lock_off_on_zhuyin", "mode_switch_hint", "toneless", "dayi_address", "double_backspace_ms"} {
 		if raw, ok := kept[key]; ok {
 			out = append(out, fmt.Sprintf("%s：本版不認得 %s，暫用預設值，存檔時保留原值", strings.ReplaceAll(key, "_", "-"), raw))
 			delete(kept, key)
@@ -844,6 +876,12 @@ func (s Settings) valueLabels(key string) map[string]string {
 		return map[string]string{"off": "全形標點", "on": "Shift＋符號打半形", "all": "所有符號鍵打半形"}
 	case "dayi-keys":
 		return map[string]string{"punctuation": "標點", "address": "地址"}
+	case "double-backspace":
+		out := map[string]string{"off": "關閉"}
+		for _, ms := range DoubleBackspaceChoices {
+			out[strconv.Itoa(ms)] = strconv.FormatFloat(float64(ms)/1000, 'f', -1, 64) + " 秒內"
+		}
+		return out
 	case "cjk-latin-space": // #365
 		return map[string]string{"off": "關閉", "on": "中英文之間", "all": "中英文與數字之間"}
 	case "candidate-size": // #396
@@ -1128,6 +1166,12 @@ func specsOn(goos string) []spec {
 				}
 				return "punctuation"
 			}})
+		eraseValues := []string{"off"}
+		for _, ms := range DoubleBackspaceChoices {
+			eraseValues = append(eraseValues, strconv.Itoa(ms))
+		}
+		out = append(out, spec{"double-backspace", "連按兩次 Backspace 清除字根", doubleBackspaceDescription(goos), "off", eraseValues,
+			func(s Settings) string { return s.doubleBackspace() }})
 	}
 	for _, p := range fuzzy.Pairs() {
 		out = append(out, spec{"fuzzy-" + p.ID(), "模糊音 " + p.Symbols(), "把近音的字也列進候選，原音排在前面。", DefaultFuzzy, []string{"off", "select", "auto"},
@@ -1665,6 +1709,9 @@ func (s *Settings) set(key, value string) error {
 	case "dayi-keys":
 		s.DayiAddress = value == "address"
 		s.forget("dayi_address")
+	case "double-backspace":
+		s.DoubleBackspaceMS, _ = strconv.Atoi(value) // off 是 0，其他已核對過是選單裡的值
+		s.forget("double_backspace_ms")
 	case "cjk-latin-space":
 		// off：不補；on：中英文之間（#273）；all：中英文與數字之間（#365）。
 		s.CJKLatinSpace = value != "off"

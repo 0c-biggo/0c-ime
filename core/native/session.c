@@ -4539,6 +4539,13 @@ bool zc_handle(zc_session *s, zc_request r, zc_snapshot *out) {
         s->retry_symbol=s->refused_symbol;
         s->refused_symbol.text[0]=0;
     }
+    if (r.action!=ZC_VIEW && r.action!=ZC_CONTEXT && r.action!=ZC_DISPLAY) {
+        s->now_ms=r.at_ms;
+        if (!r.at_ms || (r.action!=ZC_BACKSPACE && (r.action!=ZC_KEY || strcmp(r.key,"Backspace")))) {
+            s->erased_at=0;
+            s->spare_erases=0;
+        }
+    }
     if (r.action!=ZC_KEY && r.action!=ZC_VIEW) s->marking=false;
     s->allow_rerank=r.action==ZC_SYMBOL || r.action==ZC_BACKSPACE ||
         (r.action==ZC_KEY && (strlen(r.key)==1 || !strcmp(r.key,"Backspace")));
