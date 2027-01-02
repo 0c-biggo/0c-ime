@@ -445,6 +445,37 @@ func TestDayiPalettes(t *testing.T) {
 	title(s, "")
 }
 
+// 大易同一鍵送出前字並開啟符號表時，私密欄位仍須隱藏 Emoji 提示。
+func TestDayiPrivateAfterSelection(t *testing.T) {
+	// 只需要一組同碼字與符號，未附大易碼表的版本也能跑這個案例。
+	tab, err := zigen.Dayi([]byte("cc\t比 麀\n"), []byte("=\t＝\n=,\t，\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := tab.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := quickPack(t, quickWords())
+	if err := os.WriteFile(filepath.Join(data, "zigen", "dayi.bin"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := connectEngine(t, startUserIPC(t, data, 0, filepath.Join(t.TempDir(), "user.json")))
+	for _, private := range []bool{false, true} {
+		s := &sessionBox{engine: e, id: e.openKind("dayi").Session}
+		for _, k := range []string{"c", "c", " ", "="} {
+			s.send(proto.Request{Type: proto.Key, Key: k, Private: private})
+		}
+		want := "Tab → Emoji"
+		if private {
+			want = ""
+		}
+		if c := s.last.Candidates; s.last.Commit != "比" || c == nil || c.Title != want {
+			t.Errorf("私密 %v，送出 %q，候選 %+v，預期提示 %q", private, s.last.Commit, c, want)
+		}
+	}
+}
+
 // 選到一半離開輸入框、切英文，或外殼關掉候選窗，送的是畫面上反白的字。
 func TestBuiltinTableSendsHighlighted(t *testing.T) {
 	leave := map[string]func(*sessionBox) proto.Snapshot{
